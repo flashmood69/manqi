@@ -54,10 +54,12 @@ jobs:
         run: npx playwright install --with-deps chromium webkit
 
       - name: End-to-end tests
+        id: e2e
         run: npm run test:e2e
 
       - name: Upload Playwright report
-        if: failure()
+        # Only when e2e itself failed (an earlier failure leaves no report to upload).
+        if: failure() && steps.e2e.outcome == 'failure'
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report
