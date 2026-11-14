@@ -27,6 +27,8 @@ beforeAll(async () => {
     scheduler: { lastTickAt: () => new Date() },
     logLevel: 'silent',
     https: null,
+    now: () => new Date(),
+    publicUrl: 'http://localhost:3000',
   } as const;
   app = buildApp({ ...common, webDir });
   notBuilt = buildApp({ ...common, webDir: path.join(tmp, 'missing') });

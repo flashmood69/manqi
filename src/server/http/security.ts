@@ -13,3 +13,23 @@ export function securityHeaders(options: { hsts: boolean }): Record<string, stri
   if (options.hsts) headers['strict-transport-security'] = 'max-age=31536000';
   return headers;
 }
+
+/**
+ * CSRF check for a mutating /api request (ARCHITECTURE §9): the browser's Origin must be the
+ * server itself (the Host the request was sent to, which also covers the Vite dev proxy) or the
+ * public URL. Requests without an Origin come from non-browser clients and are allowed unless
+ * they carry a session cookie, which only a browser would send.
+ */
+export function isAllowedOrigin(input: {
+  origin: string | undefined;
+  host: string | undefined;
+  publicOrigin: string;
+  hasSessionCookie: boolean;
+}): boolean {
+  const { origin, host, publicOrigin, hasSessionCookie } = input;
+  if (origin === undefined) return !hasSessionCookie;
+  if (origin === publicOrigin) return true;
+  if (!URL.canParse(origin)) return false;
+  const url = new URL(origin);
+  return (url.protocol === 'http:' || url.protocol === 'https:') && url.host === host;
+}

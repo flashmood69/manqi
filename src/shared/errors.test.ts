@@ -20,6 +20,7 @@ test('every code has an HTTP error status', () => {
     VALIDATION_FAILED: 400,
     BAD_REQUEST: 400,
     UNAUTHENTICATED: 401,
+    INVALID_CREDENTIALS: 401,
     FORBIDDEN: 403,
     NOT_FOUND: 404,
     VERSION_CONFLICT: 409,

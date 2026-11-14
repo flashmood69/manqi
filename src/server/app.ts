@@ -3,13 +3,18 @@
 
 import http from 'node:http';
 import https from 'node:https';
+import fastifyCookie from '@fastify/cookie';
+import fastifyRateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { AppError } from '../shared/errors.ts';
 import type { LogLevel } from './config.ts';
 import type { Db } from './db/connection.ts';
+import { readSessionCookie, registerAuthentication } from './http/auth.ts';
 import { registerErrorHandling, sendError, sendNotFound } from './http/errors.ts';
 import { registerHealthRoutes, type SchedulerStatus } from './http/health.ts';
-import { securityHeaders } from './http/security.ts';
+import { isAllowedOrigin, securityHeaders } from './http/security.ts';
 import { isPageRequest, registerWebApp } from './http/web.ts';
+import { authRoutes } from './modules/auth/routes.ts';
 
 /**
  * Log fields that may hold credentials (ARCHITECTURE §9: logs never contain passwords,
@@ -43,6 +48,10 @@ export type AppOptions = {
   logLevel: LogLevel;
   /** Built-in HTTPS (PEM contents); null when TLS is off or terminated by a reverse proxy. */
   https: { cert: string | Buffer; key: string | Buffer } | null;
+  /** The clock; read once per request into `request.now`. Tests pass a fixed one. */
+  now: () => Date;
+  /** Base URL users open ManQI with (MANQI_PUBLIC_URL): trusted Origin, Secure cookie on https. */
+  publicUrl: string;
   /** Log destination; default stdout. Tests pass a collector. */
   logStream?: { write: (line: string) => void };
 };
@@ -68,11 +77,39 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   registerErrorHandling(app);
+
+  // JSON is the only body type besides uploads: browsers send text/plain cross-site without a
+  // CORS preflight, so it must not be parsed (ARCHITECTURE §9, CSRF).
+  app.removeContentTypeParser('text/plain');
+
+  // Cookies are parsed on demand (readSessionCookie), so hook order does not depend on when
+  // the plugin loads; the plugin still serializes Set-Cookie.
+  app.register(fastifyCookie, { hook: false });
+  // Opt-in per route (login now; request portal and ingest later).
+  app.register(fastifyRateLimit, { global: false });
+
+  const publicOrigin = new URL(options.publicUrl).origin;
+  const cookie = { secure: publicOrigin.startsWith('https:') };
+  app.addHook('onRequest', async (request) => {
+    if (!request.url.startsWith('/api/')) return;
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) return;
+    const allowed = isAllowedOrigin({
+      origin: request.headers.origin,
+      host: request.headers.host,
+      publicOrigin,
+      hasSessionCookie: readSessionCookie(app, request) !== null,
+    });
+    if (!allowed) throw new AppError('FORBIDDEN', 'Cross-site request refused.');
+  });
+  registerAuthentication(app, { db: options.db, now: options.now, cookie });
+
   registerHealthRoutes(app, {
     db: options.db,
     dataDir: options.dataDir,
     scheduler: options.scheduler,
   });
+
+  app.register(authRoutes, { prefix: '/api/v1', db: options.db, cookie });
 
   const web = registerWebApp(app, options.webDir);
   app.setNotFoundHandler((request, reply) => {

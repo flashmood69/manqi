@@ -49,6 +49,9 @@ async function main(): Promise<void> {
     scheduler,
     logLevel: config.logLevel,
     https: tls,
+    // The one place that reads the real clock for requests; services get it as ctx.now.
+    now: () => new Date(),
+    publicUrl: config.publicUrl,
   });
   app = server;
   for (const warning of warnings) server.log.warn(warning);

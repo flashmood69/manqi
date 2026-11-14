@@ -28,7 +28,7 @@ export type TestApp = {
 export const TICKED_SCHEDULER = { lastTickAt: () => new Date('2026-11-14T10:00:00.000Z') };
 
 export type TestAppOptions = Partial<
-  Pick<AppOptions, 'logLevel' | 'logStream' | 'scheduler' | 'webDir'>
+  Pick<AppOptions, 'logLevel' | 'logStream' | 'scheduler' | 'webDir' | 'now' | 'publicUrl'>
 >;
 
 export async function createTestApp(options: TestAppOptions = {}): Promise<TestApp> {
@@ -41,6 +41,9 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     scheduler: options.scheduler ?? TICKED_SCHEDULER,
     logLevel: options.logLevel ?? 'silent',
     https: null,
+    // Tests that care about time pass a fixed or movable clock.
+    now: options.now ?? (() => new Date()),
+    publicUrl: options.publicUrl ?? 'http://localhost:3000',
     ...(options.logStream ? { logStream: options.logStream } : {}),
   });
   await app.ready();

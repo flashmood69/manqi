@@ -1,0 +1,161 @@
+// Passwords and server-side sessions (DECISIONS A-11, ARCHITECTURE §9).
+//
+// Passwords: crypto.scrypt, stored as `scrypt$N$r$p$<salt b64>$<key b64>` so the parameters can
+// be raised later without breaking existing hashes. Sessions: a random 32-byte token lives only
+// in the cookie; the database stores its SHA-256. Expiry slides: 14 days after the last use,
+// written at most every 5 minutes.
+
+import { createHash, randomBytes, type ScryptOptions, scrypt, timingSafeEqual } from 'node:crypto';
+import { newId } from '../../../shared/ids.ts';
+import type { SessionUser } from '../../../shared/schemas/auth.ts';
+import type { Db } from '../../db/connection.ts';
+
+export type AuthContext = { db: Db; now: Date };
+
+export const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+/** A session's expiry is pushed forward only when it was last refreshed longer ago than this. */
+export const SESSION_REFRESH_MS = 5 * 60 * 1000;
+
+const SCRYPT = { N: 2 ** 15, r: 8, p: 1 } as const;
+const SALT_BYTES = 16;
+const KEY_BYTES = 64;
+/** Limits for parameters read from a stored hash (bounds memory and CPU of a verification). */
+const MAX_N = 2 ** 17;
+const MAX_R_P = 16;
+
+function scryptAsync(password: string, salt: Buffer, keyLength: number, options: ScryptOptions) {
+  return new Promise<Buffer>((resolve, reject) => {
+    scrypt(password, salt, keyLength, options, (err, key) => (err ? reject(err) : resolve(key)));
+  });
+}
+
+/** scrypt needs 128·N·r bytes; Node's default limit (32 MiB) is exactly that for N=2^15, r=8. */
+function maxmem(N: number, r: number): number {
+  return 256 * N * r;
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(SALT_BYTES);
+  const key = await scryptAsync(password, salt, KEY_BYTES, {
+    ...SCRYPT,
+    maxmem: maxmem(SCRYPT.N, SCRYPT.r),
+  });
+  return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('base64')}$${key.toString('base64')}`;
+}
+
+const HASH_FORMAT = /^scrypt\$(\d+)\$(\d+)\$(\d+)\$([A-Za-z0-9+/]+={0,2})\$([A-Za-z0-9+/]+={0,2})$/;
+
+/** False for a wrong password and for any malformed or out-of-bounds stored hash. */
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const m = HASH_FORMAT.exec(stored);
+  if (!m) return false;
+  const [N, r, p] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const isPowerOfTwo = N >= 2 && (N & (N - 1)) === 0;
+  if (!isPowerOfTwo || N > MAX_N || r < 1 || r > MAX_R_P || p < 1 || p > MAX_R_P) return false;
+  const salt = Buffer.from(m[4] as string, 'base64');
+  const expected = Buffer.from(m[5] as string, 'base64');
+  const actual = await scryptAsync(password, salt, expected.length, {
+    N,
+    r,
+    p,
+    maxmem: maxmem(N, r),
+  });
+  return timingSafeEqual(actual, expected);
+}
+
+/** Verified when the email is unknown, so response time does not reveal which emails exist. */
+let dummyHash: Promise<string> | undefined;
+function getDummyHash(): Promise<string> {
+  dummyHash ??= hashPassword(randomBytes(16).toString('hex'));
+  return dummyHash;
+}
+
+function tokenHash(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+async function loadSessionUser(db: Db, userId: string): Promise<SessionUser> {
+  const user = await db
+    .selectFrom('users')
+    .select(['id', 'email', 'name', 'role', 'is_password_temporary'])
+    .where('id', '=', userId)
+    .executeTakeFirstOrThrow();
+  const sites = await db
+    .selectFrom('user_sites')
+    .select('site_id')
+    .where('user_id', '=', userId)
+    .orderBy('site_id')
+    .execute();
+  return { ...user, site_ids: sites.map((s) => s.site_id) };
+}
+
+export type LoginResult = { token: string; user: SessionUser };
+
+/**
+ * Checks the credentials and opens a session. Null for an unknown email, a wrong password or a
+ * disabled account; the caller answers all three the same way.
+ */
+export async function login(
+  ctx: AuthContext,
+  email: string,
+  password: string,
+): Promise<LoginResult | null> {
+  const row = await ctx.db
+    .selectFrom('users')
+    .select(['id', 'password_hash', 'disabled_at'])
+    .where('email', '=', email.toLowerCase())
+    .executeTakeFirst();
+  const ok = await verifyPassword(password, row?.password_hash ?? (await getDummyHash()));
+  if (!row || !ok || row.disabled_at !== null) return null;
+
+  const token = randomBytes(32).toString('base64url');
+  await ctx.db
+    .insertInto('sessions')
+    .values({
+      id: newId(),
+      token_hash: tokenHash(token),
+      user_id: row.id,
+      created_at: ctx.now,
+      last_seen_at: ctx.now,
+      expires_at: new Date(ctx.now.getTime() + SESSION_TTL_MS),
+    })
+    .execute();
+  return { token, user: await loadSessionUser(ctx.db, row.id) };
+}
+
+export type AuthenticateResult = {
+  user: SessionUser;
+  /** True when the expiry was pushed forward; the caller sends the cookie again. */
+  refreshed: boolean;
+};
+
+/** The user of a valid session, or null (unknown, expired, or the user is disabled). */
+export async function authenticate(
+  ctx: AuthContext,
+  token: string,
+): Promise<AuthenticateResult | null> {
+  const session = await ctx.db
+    .selectFrom('sessions')
+    .innerJoin('users', 'users.id', 'sessions.user_id')
+    .select(['sessions.id', 'sessions.user_id', 'sessions.last_seen_at'])
+    .where('sessions.token_hash', '=', tokenHash(token))
+    .where('sessions.expires_at', '>', ctx.now)
+    .where('users.disabled_at', 'is', null)
+    .executeTakeFirst();
+  if (!session) return null;
+
+  const refreshed = ctx.now.getTime() - session.last_seen_at.getTime() > SESSION_REFRESH_MS;
+  if (refreshed) {
+    await ctx.db
+      .updateTable('sessions')
+      .set({ last_seen_at: ctx.now, expires_at: new Date(ctx.now.getTime() + SESSION_TTL_MS) })
+      .where('id', '=', session.id)
+      .execute();
+  }
+  return { user: await loadSessionUser(ctx.db, session.user_id), refreshed };
+}
+
+/** Ends the session of this token, if any. */
+export async function logout(ctx: AuthContext, token: string): Promise<void> {
+  await ctx.db.deleteFrom('sessions').where('token_hash', '=', tokenHash(token)).execute();
+}

@@ -32,6 +32,8 @@ beforeAll(async () => {
     scheduler: ticked,
     logLevel: 'info',
     https: null,
+    now: () => new Date(),
+    publicUrl: 'http://localhost:3000',
     logStream: logs.stream,
   });
 
@@ -99,6 +101,8 @@ describe('/health', () => {
       scheduler: { lastTickAt: () => null },
       logLevel: 'silent',
       https: null,
+      now: () => new Date(),
+      publicUrl: 'http://localhost:3000',
     });
     try {
       const res = await other.inject({ method: 'GET', url: '/health/ready' });
@@ -122,6 +126,8 @@ describe('/health', () => {
       scheduler: ticked,
       logLevel: 'info',
       https: null,
+      now: () => new Date(),
+      publicUrl: 'http://localhost:3000',
       logStream: own.stream,
     });
     try {
@@ -152,6 +158,8 @@ describe('/health', () => {
       scheduler: ticked,
       logLevel: 'error',
       https: null,
+      now: () => new Date(),
+      publicUrl: 'http://localhost:3000',
       logStream: own.stream,
     });
     try {
