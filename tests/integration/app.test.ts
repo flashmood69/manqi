@@ -22,7 +22,14 @@ let app: ReturnType<typeof buildApp>;
 
 beforeAll(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'manqi-app-test-'));
-  app = buildApp({ db, dataDir, logLevel: 'info', https: null, logStream: logs.stream });
+  app = buildApp({
+    db,
+    dataDir,
+    webDir: path.join(dataDir, 'no-web-build'),
+    logLevel: 'info',
+    https: null,
+    logStream: logs.stream,
+  });
 
   // Routes that exercise the error handler and logging; real modules register theirs the same way.
   app.get('/test/app-error', () => {
@@ -88,6 +95,7 @@ describe('/health', () => {
     const other = buildApp({
       db: deadDb,
       dataDir,
+      webDir: dataDir,
       logLevel: 'info',
       https: null,
       logStream: own.stream,
@@ -115,6 +123,7 @@ describe('/health', () => {
     const other = buildApp({
       db,
       dataDir: path.join(dataDir, 'does-not-exist'),
+      webDir: dataDir,
       logLevel: 'error',
       https: null,
       logStream: own.stream,

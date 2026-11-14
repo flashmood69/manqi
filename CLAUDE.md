@@ -15,7 +15,7 @@ Read only the sections relevant to the current task, but always read ARCHITECTUR
 
 ## Non-negotiable rules
 
-1. **One process, few parts.** Never add a service, container, queue, cache, ORM or framework. Never add an npm dependency that is not in ARCHITECTURE §3. If one seems necessary, stop, propose it as a new entry in DECISIONS.md, and ask. ManQI is MIT-licensed: any proposed dependency must be MIT, ISC, BSD, 0BSD or Apache-2.0, or MPL-2.0 if used unmodified. Never GPL, LGPL, AGPL, SSPL or BUSL.
+1. **One process, few parts.** Never add a service, container, queue, cache, ORM or framework. Never add an npm dependency that is not in ARCHITECTURE §3. If one seems necessary, stop, propose it as a new entry in DECISIONS.md, and ask. ManQI is MIT-licensed: any proposed dependency (including transitive ones) must be MIT, ISC, BSD, 0BSD, Apache-2.0 or BlueOak-1.0.0, or MPL-2.0 if used unmodified. Never GPL, LGPL, AGPL, SSPL or BUSL.
 2. **PostgreSQL only, used well.** PostgreSQL 18+ is the only database (DECISIONS A-19). Access it through Kysely; follow ARCHITECTURE §6. In particular:
    - ids are `uuid`, generated in the app as UUIDv7 (offline clients create final ids);
    - `timestamptz` for instants (`*_at`), `date` for days (`*_on`), `numeric(14,3)` for quantities, `jsonb` for structured data, `boolean` for flags;
@@ -48,14 +48,14 @@ Read only the sections relevant to the current task, but always read ARCHITECTUR
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Server (watch) + Vite dev server; needs `docker compose up -d postgres` (works from the M1 web-skeleton task) |
+| `npm run dev` | Server (watch) + Vite dev server on http://localhost:5173; needs `docker compose up -d postgres` |
 | `npm run check` | Biome + `tsc --noEmit` + unit tests with coverage + integration tests on PostgreSQL. **Must pass before any task is done.** |
 | `npm test` | Unit tests only (fast loop; colocated `src/**/*.test.ts`) |
 | `npm run test:int` | Integration tests only (`tests/integration/`; needs `docker compose up -d postgres`) |
 | `npm run test:e2e` | Playwright (works from the M1 test-harness task) |
 | `npm run typecheck` | `tsc --noEmit` only |
 | `npm run lint` / `npm run format` | Biome check / Biome check with fixes applied |
-| `npm run build:web` | Build the SPA into `dist/web` (works from the M1 web-skeleton task) |
+| `npm run build:web` | Build the SPA into `dist/web` (served by `npm start`) |
 | `npm start` | Run the server (`node src/server/main.ts`, reads `.env` if present) |
 | `npm run manqi -- <cmd>` | CLI: `migrate`, `create-admin`, `backup` |
 | `npm run seed` | Load demo plant data (added in M3) |

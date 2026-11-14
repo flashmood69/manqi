@@ -3,11 +3,15 @@
 // configuration (before the logger exists) is reported as plain text on stderr.
 
 import { mkdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { createDb } from './db/connection.ts';
 import { migrateToLatest, pendingMigrations } from './db/migrate.ts';
+
+/** Built by `npm run build:web`; part of the install, not of the data directory. */
+const WEB_DIR = path.resolve(import.meta.dirname, '../../dist/web');
 
 function failPlain(message: string): never {
   process.stderr.write(`${message}\n`);
@@ -34,7 +38,13 @@ async function main(): Promise<void> {
     databaseUrl: config.databaseUrl,
     onPoolError: (err) => app?.log.error({ err }, 'Idle database connection failed'),
   });
-  const server = buildApp({ db, dataDir: config.dataDir, logLevel: config.logLevel, https: tls });
+  const server = buildApp({
+    db,
+    dataDir: config.dataDir,
+    webDir: WEB_DIR,
+    logLevel: config.logLevel,
+    https: tls,
+  });
   app = server;
   for (const warning of warnings) server.log.warn(warning);
 

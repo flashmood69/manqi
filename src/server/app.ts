@@ -6,9 +6,10 @@ import https from 'node:https';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { LogLevel } from './config.ts';
 import type { Db } from './db/connection.ts';
-import { registerErrorHandling } from './http/errors.ts';
+import { registerErrorHandling, sendError, sendNotFound } from './http/errors.ts';
 import { registerHealthRoutes } from './http/health.ts';
 import { securityHeaders } from './http/security.ts';
+import { isPageRequest, registerWebApp } from './http/web.ts';
 
 /**
  * Log fields that may hold credentials (ARCHITECTURE §9: logs never contain passwords,
@@ -35,6 +36,8 @@ const REDACT_PATHS = [
 export type AppOptions = {
   db: Db;
   dataDir: string;
+  /** The built SPA (`npm run build:web` → dist/web). */
+  webDir: string;
   logLevel: LogLevel;
   /** Built-in HTTPS (PEM contents); null when TLS is off or terminated by a reverse proxy. */
   https: { cert: string | Buffer; key: string | Buffer } | null;
@@ -64,5 +67,17 @@ export function buildApp(options: AppOptions): FastifyInstance {
 
   registerErrorHandling(app);
   registerHealthRoutes(app, { db: options.db, dataDir: options.dataDir });
+
+  const web = registerWebApp(app, options.webDir);
+  app.setNotFoundHandler((request, reply) => {
+    if (!isPageRequest(request)) return sendNotFound(request, reply);
+    if (web.built) return web.sendIndex(reply);
+    return sendError(
+      reply,
+      404,
+      'NOT_FOUND',
+      'The web app is not built. Run `npm run build:web`, or use `npm run dev` during development.',
+    );
+  });
   return app;
 }

@@ -1,3 +1,24 @@
 {
-  "app.name": "ManQI"
+  "app.name": "ManQI",
+  "app.skip_to_content": "Skip to content",
+  "nav.main": "Main navigation",
+  "nav.phone": "Quick navigation",
+  "nav.dashboard": "Dashboard",
+  "nav.work_orders": "Work orders",
+  "nav.requests": "Requests",
+  "nav.assets": "Assets",
+  "nav.pm": "Preventive maintenance",
+  "nav.parts": "Parts",
+  "nav.alerts": "Alerts",
+  "nav.reports": "Reports",
+  "nav.admin": "Admin",
+  "nav.my_work": "My work",
+  "nav.scan": "Scan QR",
+  "nav.more": "More",
+  "nav.all_sections": "All sections",
+  "nav.close": "Close",
+  "placeholder.body": "This section arrives in milestone {milestone}.",
+  "not_found.title": "Page not found",
+  "not_found.body": "There is no page at this address.",
+  "not_found.back": "Go to the dashboard"
 }

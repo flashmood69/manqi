@@ -1,6 +1,6 @@
 // Every error leaves the server as `{ error: { code, message, details } }` (ARCHITECTURE §8).
 
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import { AppError, type ErrorBody, type ErrorCode } from '../../shared/errors.ts';
 
@@ -47,8 +47,11 @@ export function registerErrorHandling(app: FastifyInstance): void {
     request.log.error({ err }, 'Unhandled error');
     return send(reply, 500, 'INTERNAL_ERROR', 'Internal server error');
   });
-
-  app.setNotFoundHandler((request, reply) =>
-    send(reply, 404, 'NOT_FOUND', `Route ${request.method} ${request.url} not found`),
-  );
 }
+
+/** The JSON 404 for unknown API routes and files. */
+export function sendNotFound(request: FastifyRequest, reply: FastifyReply): FastifyReply {
+  return send(reply, 404, 'NOT_FOUND', `Route ${request.method} ${request.url} not found`);
+}
+
+export { send as sendError };

@@ -57,7 +57,7 @@ Minimum install is **one process, one PostgreSQL database and one directory**. W
 
 ## 3. Technology Stack and Dependency Budget
 
-New runtime dependencies are not allowed without a DECISIONS.md entry. ManQI is MIT-licensed (DECISIONS B-17). Every library must therefore have a compatible license: MIT, ISC, BSD-2/3-Clause, 0BSD or Apache-2.0, or MPL-2.0 if used unmodified. GPL-family, SSPL, BUSL and other non-OSI licenses are not allowed.
+New runtime dependencies are not allowed without a DECISIONS.md entry. ManQI is MIT-licensed (DECISIONS B-17). Every library must therefore have a compatible license: MIT, ISC, BSD-2/3-Clause, 0BSD, Apache-2.0 or BlueOak-1.0.0 (DECISIONS A-21), or MPL-2.0 if used unmodified. GPL-family, SSPL, BUSL and other non-OSI licenses are not allowed.
 
 ### 3.1 Server runtime dependencies
 
@@ -101,7 +101,8 @@ TypeScript (strict), Vite (+ `@vitejs/plugin-react`, `vite-plugin-pwa` in `injec
 
 - Server code is executed directly by Node 26 (`node src/server/main.ts`) using built-in type stripping. **No server build step.**
 - `tsconfig.json`: `strict`, `erasableSyntaxOnly`, `verbatimModuleSyntax`, `allowImportingTsExtensions`, `noEmit`, `module: nodenext`. Consequences: no `enum`, no `namespace`, no constructor parameter properties, relative imports include the `.ts` extension, type-only imports use `import type`.
-- The browser app is built by Vite into `dist/web`, which the server serves.
+- The browser app is built by Vite (`index.html` at the repository root, code in `src/web/`) into `dist/web`, which the server serves (`src/server/http/web.ts`): hashed files under `/assets/` with a one-year immutable cache, `index.html` with `no-cache`, and `index.html` for every other GET that accepts HTML outside `/api` and `/health`, so client-side routes survive a reload. If `dist/web` is missing, page requests get a 404 that says to run `npm run build:web`.
+- Development: `npm run dev` (`scripts/dev.ts`) loads `.env`, runs the server with `node --watch` and the Vite dev server on port 5173, which forwards `/api` and `/health` to `MANQI_PORT`.
 - `npm run typecheck` (`tsc --noEmit`) is the type gate for both.
 
 ## 4. Repository Layout
@@ -113,6 +114,8 @@ manqi/
 ├── CLAUDE.md                  agent instructions
 ├── README.md                  install & run (written in M1)
 ├── package.json  tsconfig.json  biome.json  vite.config.ts  playwright.config.ts
+├── index.html  components.json   Vite entry page, shadcn/ui settings
+├── scripts/                   dev runner (`npm run dev`) and other tooling scripts
 ├── Dockerfile  compose.yaml  .env.example
 ├── deploy/                    systemd unit, Windows service (WinSW) config, reverse-proxy examples
 ├── docs/                      PRD, ARCHITECTURE, DECISIONS, IMPLEMENTATION_PLAN, contracts
@@ -248,7 +251,7 @@ Asset hierarchy is a single self-referencing `assets` tree (`kind` distinguishes
 - **Password reset:** an admin sets a temporary password, and the user must change it at next login. No email server is required.
 - **API keys (devices):** `mq_<prefix>_<secret>`; only the SHA-256 is stored, shown once at creation, scoped to sites, revocable, `last_used_at` tracked. They are also used as MQTT passwords.
 - **Uploads:** max 10 MB, allow-list (JPEG, PNG, WebP, PDF) verified by magic bytes, stored under a generated name and served only through an authorized route with `Content-Disposition` and `X-Content-Type-Options: nosniff`.
-- **Headers:** strict CSP (`default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` on every response (`src/server/http/security.ts`); HSTS (`max-age=31536000`) only when ManQI terminates TLS itself. Later tasks that need more (e.g. `img-src blob:` for photo previews) widen the CSP explicitly.
+- **Headers:** strict CSP (`default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'`; inline styles only because Radix overlays need them, DECISIONS A-22; the Vite build sets `assetsInlineLimit: 0` so no `data:` URIs are emitted), `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` on every response (`src/server/http/security.ts`); HSTS (`max-age=31536000`) only when ManQI terminates TLS itself. Later tasks that need more (e.g. `img-src blob:` for photo previews) widen the CSP explicitly.
 - **Rate limits:** login, public request portal, ingest (per key).
 - **Logs** never contain passwords, session ids, API keys or full telemetry payloads.
 

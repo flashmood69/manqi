@@ -4,7 +4,7 @@ import { securityHeaders } from './security.ts';
 test('strict headers without HSTS when ManQI does not terminate TLS', () => {
   expect(securityHeaders({ hsts: false })).toEqual({
     'content-security-policy':
-      "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'same-origin',
   });
