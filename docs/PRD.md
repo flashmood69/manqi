@@ -508,7 +508,7 @@ All open decisions have an answer in [DECISIONS.md](DECISIONS.md). The product o
 | OD-14 | Supported platforms | B-14 | Accepted |
 | OD-15 | Inventory transactions | B-15 | Accepted |
 | OD-16 | PDF reports | B-16 | Accepted |
-| OD-17 | License and support model | B-17 — MIT License | Accepted (contribution policy and support statement Open before public release) |
+| OD-17 | License and support model | B-17 — MIT License, DCO contributions, best-effort community support | Accepted |
 
 ## 16. Implementation and Release Readiness
 

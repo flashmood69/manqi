@@ -39,7 +39,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Developer reads ARCHITECTURE.md; confirms stack, single-process constraint and dependency budget. (Confirmed 2026-11-14.)
 - [ ] Create the git repository, CI system access (GitHub Actions or equivalent) and a test machine able to run Docker (for PostgreSQL/SQL Server containers). Setup guides: [Windows](dev/docker-on-windows.md), [Linux](dev/docker-on-linux.md).
 
-**Done when:** no `Open` decision blocks M1–M4. (B-17's contribution policy and support statement may stay open until release.)
+**Done when:** no `Open` decision blocks M1–M4.
 
 ---
 
@@ -296,7 +296,8 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [ ] Clean-install timing test (< 10 min to dashboard) on Docker and on Windows native.
 - [ ] User guides: technician quick start, manager guide, admin guide (short, task-oriented, in `docs/guides/`).
 - [ ] UAT with pilot users across PRD §16.3 scenarios; fix release blockers.
-- [ ] License compliance (B-17): verify every production dependency's license against the allowed list; generate `THIRD_PARTY_NOTICES` for the Docker image and SPA bundle; settle contribution policy and support statement.
+- [ ] License compliance (B-17): verify every production dependency's license against the allowed list; generate `THIRD_PARTY_NOTICES` for the Docker image and SPA bundle.
+- [ ] Community files and repository settings per B-17 (`README.md` final version, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`; private vulnerability reporting, Discussions, branch protection, DCO check). Do this earlier if the repository is made public before M16.
 - [ ] Release: version tag, release notes, known limitations.
 
 **Done when:** every item of PRD §16.5 has evidence (link to CI run, report or signed UAT sheet).

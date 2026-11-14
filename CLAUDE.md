@@ -81,6 +81,11 @@ On Windows (PowerShell) use `$env:TEST_DB='postgres'; npm run test:int`. Docker 
 
 Flag these in your summary: authentication/sessions/permissions, offline sync, migrations, IoT rule evaluation, file upload handling, export/import, anything that deletes data.
 
+## Commits
+
+- Commit only when the user asks. Every commit is signed off (`git commit -s`) per the DCO policy in DECISIONS B-17.
+- ManQI is an independent open-source project. Never put an organization's real data (asset lists, names, plant layouts, screenshots of real installations) in the repository; demo data is invented.
+
 ## Don't
 
 - Don't edit a migration that may already have been applied. Add a new one.
