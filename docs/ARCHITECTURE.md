@@ -307,7 +307,13 @@ The snapshot is replaced as a whole in IndexedDB. Technician screens always read
 
 ## 12. Background Jobs
 
-`src/server/jobs/scheduler.ts` ticks every 30 s and runs each registered job whose interval has elapsed (`job_state` stores the last run). Jobs are idempotent and safe to re-run after a crash.
+`src/server/jobs/scheduler.ts` ticks every 30 s and runs each registered job (`src/server/jobs/index.ts`) whose interval has elapsed since its last start, one after another (`job_state` stores the last run). Jobs are idempotent and safe to re-run after a crash.
+
+- A job is `{ name, intervalMs, run({ db, now, log }) }`. `now` comes from the scheduler's injected clock (the real clock only in `main.ts`), so tests drive jobs with a fake one.
+- Before running, a job is claimed with one atomic `INSERT … ON CONFLICT DO UPDATE … WHERE last_started_at <= now − interval` that also sets `last_status = 'running'`. A job therefore never runs twice, even when ticks overlap or a second process is started by mistake. A job left `running` by a crash runs again when next due.
+- Afterwards `last_finished_at` and `last_status` (`succeeded` or `failed`, with `last_error` shortened to 2,000 characters) are written; the full error is logged. A failing job does not stop the others, and an error outside a job (e.g. database down) is logged and retried on the next tick.
+- The scheduler starts after the HTTP server listens and stops first on shutdown, waiting for a running tick.
+- M1 registers one demo job, `system.heartbeat` (every 5 min, only logs at debug level), to be removed when the first real periodic job exists.
 
 | Job | Interval | Notes |
 |---|---|---|
@@ -354,7 +360,7 @@ Development and test only (also in `.env.example`): `MANQI_TEST_DATABASE_URL` (s
 
 HTTPS is required in production. Service workers, camera access and Web Push need a secure context (localhost is exempt for development).
 
-**Health:** `GET /health` (liveness) and `GET /health/ready` (database ping, MQTT state, free space in data dir, scheduler last tick). Both are public, so readiness answers only `{ "status": "ready" | "not_ready", "checks": { "<name>": { "status": "ok" | "error", … } } }` with HTTP 200 or 503; failure details go to the log. The database check times out after 2 s. Free space (`data_dir.free_bytes`) is reported only: low space never makes the instance "not ready", only a missing or unreadable data directory does. Each check is added by the task that builds its part (database and data directory in M1). Health requests are logged only at `warn` and above.
+**Health:** `GET /health` (liveness) and `GET /health/ready` (database ping, MQTT state, free space in data dir, scheduler last tick). Both are public, so readiness answers only `{ "status": "ready" | "not_ready", "checks": { "<name>": { "status": "ok" | "error", … } } }` with HTTP 200 or 503; failure details go to the log. The database check times out after 2 s. Free space (`data_dir.free_bytes`) is reported only: low space never makes the instance "not ready", only a missing or unreadable data directory does. Likewise `scheduler.last_tick_at` is reported only, because a long job (e.g. the nightly backup) delays ticks; the scheduler check fails only if it has never ticked, i.e. it is not running. Each check is added by the task that builds its part (database, data directory and scheduler in M1). Health requests are logged only at `warn` and above.
 
 **Logs** are JSON lines on stdout (Pino, through Fastify), one line per request start and completion. Credentials are redacted (`authorization`, `cookie`, `set-cookie` headers and `password`, `secret`, `token`, `api_key` fields). Only an invalid configuration, detected before the logger exists, is reported as plain text on stderr. The server listens on `0.0.0.0:MANQI_PORT` and shuts down cleanly on SIGINT/SIGTERM.
 

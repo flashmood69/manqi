@@ -7,7 +7,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { LogLevel } from './config.ts';
 import type { Db } from './db/connection.ts';
 import { registerErrorHandling, sendError, sendNotFound } from './http/errors.ts';
-import { registerHealthRoutes } from './http/health.ts';
+import { registerHealthRoutes, type SchedulerStatus } from './http/health.ts';
 import { securityHeaders } from './http/security.ts';
 import { isPageRequest, registerWebApp } from './http/web.ts';
 
@@ -38,6 +38,8 @@ export type AppOptions = {
   dataDir: string;
   /** The built SPA (`npm run build:web` → dist/web). */
   webDir: string;
+  /** Reported by /health/ready. */
+  scheduler: SchedulerStatus;
   logLevel: LogLevel;
   /** Built-in HTTPS (PEM contents); null when TLS is off or terminated by a reverse proxy. */
   https: { cert: string | Buffer; key: string | Buffer } | null;
@@ -66,7 +68,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   registerErrorHandling(app);
-  registerHealthRoutes(app, { db: options.db, dataDir: options.dataDir });
+  registerHealthRoutes(app, {
+    db: options.db,
+    dataDir: options.dataDir,
+    scheduler: options.scheduler,
+  });
 
   const web = registerWebApp(app, options.webDir);
   app.setNotFoundHandler((request, reply) => {

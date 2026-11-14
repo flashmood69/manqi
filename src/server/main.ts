@@ -1,5 +1,5 @@
-// Starts ManQI: configuration → HTTP app (logger) → database migrations → listen.
-// Scheduler and MQTT are added by later tasks. Logs are JSON lines on stdout; only an invalid
+// Starts ManQI: configuration → HTTP app (logger) → database migrations → listen → scheduler.
+// MQTT is added by a later task. Logs are JSON lines on stdout; only an invalid
 // configuration (before the logger exists) is reported as plain text on stderr.
 
 import { mkdir, readFile } from 'node:fs/promises';
@@ -9,6 +9,8 @@ import { buildApp } from './app.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { createDb } from './db/connection.ts';
 import { migrateToLatest, pendingMigrations } from './db/migrate.ts';
+import { JOBS } from './jobs/index.ts';
+import { createScheduler } from './jobs/scheduler.ts';
 
 /** Built by `npm run build:web`; part of the install, not of the data directory. */
 const WEB_DIR = path.resolve(import.meta.dirname, '../../dist/web');
@@ -38,10 +40,13 @@ async function main(): Promise<void> {
     databaseUrl: config.databaseUrl,
     onPoolError: (err) => app?.log.error({ err }, 'Idle database connection failed'),
   });
+  // The one place that reads the real clock for the scheduler; jobs get it as ctx.now.
+  const scheduler = createScheduler({ db, jobs: JOBS, now: () => new Date() });
   const server = buildApp({
     db,
     dataDir: config.dataDir,
     webDir: WEB_DIR,
+    scheduler,
     logLevel: config.logLevel,
     https: tls,
   });
@@ -67,14 +72,16 @@ async function main(): Promise<void> {
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {
       server.log.info({ signal }, 'Shutting down');
-      void server
-        .close()
+      void scheduler
+        .stop()
+        .then(() => server.close())
         .then(() => db.destroy())
         .then(() => process.exit(0));
     });
   }
 
   await server.listen({ port: config.port, host: '0.0.0.0' });
+  scheduler.start(server.log.child({ module: 'scheduler' }));
 }
 
 try {

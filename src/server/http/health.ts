@@ -1,6 +1,6 @@
 // Liveness and readiness (ARCHITECTURE §14, PRD PLT-06). Public and unauthenticated, so
 // failures are reported as "error" only; details go to the log.
-// MQTT, scheduler and backup checks are added by the tasks that build those parts.
+// MQTT and backup checks are added by the tasks that build those parts.
 
 import { statfs } from 'node:fs/promises';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
@@ -53,9 +53,20 @@ function atLeastWarn(level: string): Level {
   return index > LEVEL_ORDER.indexOf('warn') ? (LEVEL_ORDER[index] ?? 'warn') : 'warn';
 }
 
+/**
+ * Reported only: a long job (e.g. the nightly backup) delays ticks without making ManQI
+ * "not ready". Fails only when the scheduler has never ticked, i.e. it is not running.
+ */
+function checkScheduler(scheduler: SchedulerStatus): Check {
+  const last = scheduler.lastTickAt();
+  return { status: last ? 'ok' : 'error', last_tick_at: last ? last.toISOString() : null };
+}
+
+export type SchedulerStatus = { lastTickAt: () => Date | null };
+
 export function registerHealthRoutes(
   app: FastifyInstance,
-  deps: { db: Db; dataDir: string },
+  deps: { db: Db; dataDir: string; scheduler: SchedulerStatus },
 ): void {
   // Probed every few seconds by Docker or a load balancer: log only problems.
   const logLevel = atLeastWarn(app.log.level);
@@ -67,9 +78,9 @@ export function registerHealthRoutes(
       checkDatabase(deps.db, request.log),
       checkDataDir(deps.dataDir, request.log),
     ]);
-    const ready = database.status === 'ok' && data_dir.status === 'ok';
-    return reply
-      .status(ready ? 200 : 503)
-      .send({ status: ready ? 'ready' : 'not_ready', checks: { database, data_dir } });
+    const scheduler = checkScheduler(deps.scheduler);
+    const checks = { database, data_dir, scheduler };
+    const ready = Object.values(checks).every((check) => check.status === 'ok');
+    return reply.status(ready ? 200 : 503).send({ status: ready ? 'ready' : 'not_ready', checks });
   });
 }

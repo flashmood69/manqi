@@ -17,6 +17,9 @@ function captureLogs() {
 
 const db = createTestDb();
 const logs = captureLogs();
+const LAST_TICK = new Date('2026-11-14T10:00:00.000Z');
+const ticked = { lastTickAt: () => LAST_TICK };
+const SCHEDULER_OK = { status: 'ok', last_tick_at: '2026-11-14T10:00:00.000Z' };
 let dataDir: string;
 let app: ReturnType<typeof buildApp>;
 
@@ -26,6 +29,7 @@ beforeAll(async () => {
     db,
     dataDir,
     webDir: path.join(dataDir, 'no-web-build'),
+    scheduler: ticked,
     logLevel: 'info',
     https: null,
     logStream: logs.stream,
@@ -72,7 +76,7 @@ describe('/health', () => {
     expect(logs.lines.slice(before)).toEqual([]);
   });
 
-  test('readiness reports the database and the data directory', async () => {
+  test('readiness reports the database, the data directory and the scheduler', async () => {
     const res = await app.inject({ method: 'GET', url: '/health/ready' });
     expect(res.statusCode).toBe(200);
     const body = res.json();
@@ -81,9 +85,28 @@ describe('/health', () => {
       checks: {
         database: { status: 'ok' },
         data_dir: { status: 'ok', free_bytes: expect.any(Number) },
+        scheduler: SCHEDULER_OK,
       },
     });
     expect(body.checks.data_dir.free_bytes).toBeGreaterThan(0);
+  });
+
+  test('readiness is 503 when the scheduler has never ticked', async () => {
+    const other = buildApp({
+      db,
+      dataDir,
+      webDir: dataDir,
+      scheduler: { lastTickAt: () => null },
+      logLevel: 'silent',
+      https: null,
+    });
+    try {
+      const res = await other.inject({ method: 'GET', url: '/health/ready' });
+      expect(res.statusCode).toBe(503);
+      expect(res.json().checks.scheduler).toEqual({ status: 'error', last_tick_at: null });
+    } finally {
+      await other.close();
+    }
   });
 
   test('readiness is 503 when the database is unreachable, without leaking details', async () => {
@@ -96,6 +119,7 @@ describe('/health', () => {
       db: deadDb,
       dataDir,
       webDir: dataDir,
+      scheduler: ticked,
       logLevel: 'info',
       https: null,
       logStream: own.stream,
@@ -108,6 +132,7 @@ describe('/health', () => {
         checks: {
           database: { status: 'error' },
           data_dir: { status: 'ok', free_bytes: expect.any(Number) },
+          scheduler: SCHEDULER_OK,
         },
       });
       expect(res.body).not.toMatch(/ECONNREFUSED|127\.0\.0\.1/);
@@ -124,6 +149,7 @@ describe('/health', () => {
       db,
       dataDir: path.join(dataDir, 'does-not-exist'),
       webDir: dataDir,
+      scheduler: ticked,
       logLevel: 'error',
       https: null,
       logStream: own.stream,
@@ -133,7 +159,11 @@ describe('/health', () => {
       expect(res.statusCode).toBe(503);
       expect(res.json()).toEqual({
         status: 'not_ready',
-        checks: { database: { status: 'ok' }, data_dir: { status: 'error' } },
+        checks: {
+          database: { status: 'ok' },
+          data_dir: { status: 'error' },
+          scheduler: SCHEDULER_OK,
+        },
       });
       // The check failure is a warning; with MANQI_LOG_LEVEL=error it must stay quiet.
       expect(own.lines).toEqual([]);

@@ -199,8 +199,23 @@ describe('start-up (main.ts)', () => {
 
     const res = await fetch(`http://127.0.0.1:${env.MANQI_PORT}/health/ready`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ status: 'ready' });
+    expect(await res.json()).toMatchObject({
+      status: 'ready',
+      checks: { scheduler: { status: 'ok' } },
+    });
     expect(await pendingMigrations(fresh.db)).toEqual([]);
+
+    // The scheduler started and ran its demo job.
+    await expect
+      .poll(async () => {
+        const row = await fresh.db
+          .selectFrom('job_state')
+          .select('last_status')
+          .where('job_name', '=', 'system.heartbeat')
+          .executeTakeFirst();
+        return row?.last_status;
+      })
+      .toBe('succeeded');
     await server.stop();
   });
 

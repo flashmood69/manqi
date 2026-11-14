@@ -21,7 +21,13 @@ beforeAll(async () => {
   await writeFile(path.join(webDir, 'assets', 'index-abc123.js'), 'console.log(1)');
   await writeFile(path.join(webDir, 'robots.txt'), 'User-agent: *');
 
-  const common = { db, dataDir: tmp, logLevel: 'silent', https: null } as const;
+  const common = {
+    db,
+    dataDir: tmp,
+    scheduler: { lastTickAt: () => new Date() },
+    logLevel: 'silent',
+    https: null,
+  } as const;
   app = buildApp({ ...common, webDir });
   notBuilt = buildApp({ ...common, webDir: path.join(tmp, 'missing') });
   await Promise.all([app.ready(), notBuilt.ready()]);
