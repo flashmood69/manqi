@@ -225,6 +225,8 @@ Repository settings when going public: enable private vulnerability reporting, D
 
 The matrix in PRD §13 is the source for `src/shared/domain/permissions.ts`. Admin is global; all other roles are scoped to their assigned sites.
 
+Clarified 2026-11-14: technicians can view all work requests of their sites (read-only; convert/reject stays Manager/Admin). Requesters see only their own.
+
 ### B-20 Asset QR codes — Accepted
 
 QR content is the URL `${MANQI_PUBLIC_URL}/a/<ASSET-CODE>`. Any phone camera can open it, not just the in-app scanner. Signed-in users with access see the asset; others get the login page or, if the site's public portal is enabled, a "report a problem with this asset" form. Labels are printable from the asset list as an A4 sheet (PDF).

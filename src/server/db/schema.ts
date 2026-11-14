@@ -5,6 +5,7 @@
 // JavaScript array into a PostgreSQL array instead of JSON.
 
 import type { ColumnType, Generated } from 'kysely';
+import type { UserRole } from '../../shared/domain/permissions.ts';
 
 /** A column with a database default: optional on insert. */
 type WithDefault<T> = ColumnType<T, T | undefined, T>;
@@ -85,7 +86,7 @@ export type SitesTable = {
   archived_at: Date | null;
 };
 
-export type UserRole = 'admin' | 'manager' | 'technician' | 'requester';
+export type { UserRole };
 
 export type UsersTable = {
   id: string;
