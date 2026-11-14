@@ -1,0 +1,59 @@
+// The app under test (ARCHITECTURE §15): buildApp() on its own migrated PostgreSQL database
+// and a temporary data directory. One per test file:
+//
+//   let t: TestApp;
+//   beforeAll(async () => { t = await createTestApp(); });
+//   afterAll(() => t.close());
+//   … await t.app.inject({ method: 'GET', url: '/health/ready' })
+
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { type AppOptions, buildApp } from '../../src/server/app.ts';
+import type { Db } from '../../src/server/db/connection.ts';
+import { createMigratedDatabase } from './testDatabase.ts';
+
+export type TestApp = {
+  app: FastifyInstance;
+  db: Db;
+  /** Connection URL of this test file's database. */
+  databaseUrl: string;
+  dataDir: string;
+  /** Closes the app, drops the database and removes the data directory. */
+  close: () => Promise<void>;
+};
+
+/** A scheduler that has ticked, so /health/ready is "ready" without running jobs. */
+export const TICKED_SCHEDULER = { lastTickAt: () => new Date('2026-11-14T10:00:00.000Z') };
+
+export type TestAppOptions = Partial<
+  Pick<AppOptions, 'logLevel' | 'logStream' | 'scheduler' | 'webDir'>
+>;
+
+export async function createTestApp(options: TestAppOptions = {}): Promise<TestApp> {
+  const database = await createMigratedDatabase();
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'manqi-test-'));
+  const app = buildApp({
+    db: database.db,
+    dataDir,
+    webDir: options.webDir ?? path.join(dataDir, 'no-web-build'),
+    scheduler: options.scheduler ?? TICKED_SCHEDULER,
+    logLevel: options.logLevel ?? 'silent',
+    https: null,
+    ...(options.logStream ? { logStream: options.logStream } : {}),
+  });
+  await app.ready();
+
+  return {
+    app,
+    db: database.db,
+    databaseUrl: database.url,
+    dataDir,
+    close: async () => {
+      await app.close();
+      await database.drop();
+      await rm(dataDir, { recursive: true, force: true });
+    },
+  };
+}

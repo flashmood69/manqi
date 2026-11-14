@@ -11,8 +11,8 @@ Commands:
   migrate   Apply pending database migrations
 `;
 
-function describe(err: unknown): string {
-  if (err instanceof AggregateError && err.message === '') return describe(err.errors[0]);
+function describeError(err: unknown): string {
+  if (err instanceof AggregateError && err.message === '') return describeError(err.errors[0]);
   if (err instanceof Error) return err.message || err.name;
   return String(err);
 }
@@ -55,5 +55,5 @@ try {
     fail(USAGE.trimEnd(), 2);
   }
 } catch (err) {
-  fail(`manqi ${command} failed: ${describe(err)}`);
+  fail(`manqi ${command} failed: ${describeError(err)}`);
 }

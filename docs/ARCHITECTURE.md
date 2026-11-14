@@ -375,8 +375,12 @@ HTTPS is required in production. Service workers, camera access and Web Push nee
 | Unit | Vitest | `src/shared/**` (domain rules, schemas, csv, ids) | **100% lines/branches/functions/statements** for `src/shared/domain/**` |
 | Integration | Vitest + `app.inject()` | Every route: happy path, validation error, permission denial, cross-site denial, idempotent repeat | Runs against a real PostgreSQL 18: locally `docker compose up -d postgres`, in CI a `postgres:18` service container. Must pass. |
 | Component | Vitest + Testing Library | Non-trivial UI logic (offline outbox, forms) | Changed logic covered |
-| End-to-end | Playwright (Chromium + WebKit mobile viewport) on PostgreSQL | Critical journeys per milestone, offline mode via `context.setOffline`, axe accessibility scan on key screens | Must pass in CI |
+| End-to-end | Playwright on PostgreSQL: desktop Chromium, Chromium at phone size (Pixel 7) and WebKit at phone size (iPhone 15) | Critical journeys per milestone, offline mode via `context.setOffline`, axe accessibility scan on key screens | Must pass in CI |
 
-Test database isolation: the test setup migrates a template database once per run (`manqi_test_template`). Each test file then gets its own copy with `CREATE DATABASE … TEMPLATE manqi_test_template`, which takes milliseconds, and drops it afterwards. Tests in different files never share data.
+Test database isolation: the Vitest global setup (`tests/helpers/globalSetup.ts`) migrates a template database once per run (`manqi_test_template`), and stops the run with a clear message if PostgreSQL is not reachable. Each test file then gets its own copy with `CREATE DATABASE … TEMPLATE manqi_test_template`, which takes milliseconds, and drops it afterwards. Tests in different files never share data. The test server is `MANQI_TEST_DATABASE_URL` (default: the local compose `postgres`).
 
-Rules: integration tests never mock the database. Time is injected (`ctx.now`), never read from `Date.now()` inside services or domain code. Test data is built with small factory functions in `tests/factories.ts`.
+Helpers in `tests/helpers/`: `createTestApp()` (the app from `buildApp()` on a migrated copy with a temporary data directory; `close()` removes both), `createMigratedDatabase()`, and `createFreshDatabase()` (an empty database, for testing migrations and start-up).
+
+End-to-end runs: `npm run test:e2e` builds the SPA and starts the real server (`scripts/e2e-server.ts`) on port 3210 against a `manqi_e2e` database that is recreated on every run. Browsers are installed once with `npx playwright install chromium webkit`. Playwright's WebKit build for Windows needs system libraries that are not normally present, so the WebKit project runs only on Linux, macOS and in CI.
+
+Rules: integration tests never mock the database. Time is injected (`ctx.now`), never read from `Date.now()` inside services or domain code. Test data is built with small factory functions in `tests/factories.ts` (one per table, valid defaults, `overrides` for what the test cares about).

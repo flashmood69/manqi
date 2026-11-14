@@ -10,35 +10,52 @@ export const TEST_DATABASE_URL =
   process.env.MANQI_TEST_DATABASE_URL ||
   'postgres://manqi:manqi-dev-password@localhost:5432/postgres';
 
+/** Migrated once per test run by globalSetup.ts; copied for every test file. */
+export const TEMPLATE_DATABASE = 'manqi_test_template';
+
 function throwPoolError(err: Error): never {
   throw err;
 }
 
-/** A Kysely instance on the test server. Call `db.destroy()` in `afterAll`. */
+/** A Kysely instance on the test server's maintenance database. Call `db.destroy()`. */
 export function createTestDb(): Db {
   return createDb({ databaseUrl: TEST_DATABASE_URL, onPoolError: throwPoolError });
 }
 
+/** The test server URL pointing at another database on it. */
+export function databaseUrl(name: string): string {
+  const url = new URL(TEST_DATABASE_URL);
+  url.pathname = `/${name}`;
+  return url.toString();
+}
+
+/** The test server URL with the password hidden, for error messages. */
+export function describeTestServer(): string {
+  const url = new URL(TEST_DATABASE_URL);
+  if (url.password) url.password = '***';
+  return url.toString();
+}
+
 export type FreshDatabase = {
-  /** Connection URL of the new, empty database. */
+  /** Connection URL of the new database. */
   url: string;
   db: Db;
   /** Closes `db` and drops the database. */
   drop: () => Promise<void>;
 };
 
-/** Creates an empty database `manqi_test_<random>` on the test server. */
-export async function createFreshDatabase(): Promise<FreshDatabase> {
+async function createDatabase(template: string | null): Promise<FreshDatabase> {
   const name = `manqi_test_${randomUUID().replaceAll('-', '')}`;
   const admin = createTestDb();
-  await sql`create database ${sql.id(name)}`.execute(admin);
+  await (template
+    ? sql`create database ${sql.id(name)} template ${sql.id(template)}`
+    : sql`create database ${sql.id(name)}`
+  ).execute(admin);
 
-  const url = new URL(TEST_DATABASE_URL);
-  url.pathname = `/${name}`;
-  const db = createDb({ databaseUrl: url.toString(), onPoolError: throwPoolError });
-
+  const url = databaseUrl(name);
+  const db = createDb({ databaseUrl: url, onPoolError: throwPoolError });
   return {
-    url: url.toString(),
+    url,
     db,
     drop: async () => {
       await db.destroy();
@@ -46,4 +63,14 @@ export async function createFreshDatabase(): Promise<FreshDatabase> {
       await admin.destroy();
     },
   };
+}
+
+/** An empty database `manqi_test_<random>`, e.g. to test migrations themselves. */
+export function createFreshDatabase(): Promise<FreshDatabase> {
+  return createDatabase(null);
+}
+
+/** A fully migrated database, copied from the template in milliseconds. */
+export function createMigratedDatabase(): Promise<FreshDatabase> {
+  return createDatabase(TEMPLATE_DATABASE);
 }

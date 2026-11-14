@@ -1,17 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { migrateToLatest } from '../../src/server/db/migrate.ts';
 import { heartbeatJob } from '../../src/server/jobs/heartbeat.ts';
 import {
   createScheduler,
   type Job,
   type SchedulerLogger,
 } from '../../src/server/jobs/scheduler.ts';
-import { createFreshDatabase, type FreshDatabase } from '../helpers/testDatabase.ts';
+import { createMigratedDatabase, type FreshDatabase } from '../helpers/testDatabase.ts';
 
 let fresh: FreshDatabase;
 beforeAll(async () => {
-  fresh = await createFreshDatabase();
-  await migrateToLatest(fresh.db);
+  fresh = await createMigratedDatabase();
 });
 afterAll(() => fresh.drop());
 beforeEach(async () => {

@@ -40,6 +40,8 @@ export default defineConfig({
           name: 'integration',
           include: ['tests/integration/**/*.test.ts'],
           environment: 'node',
+          // Rebuilds the migrated template database once per run.
+          globalSetup: ['tests/helpers/globalSetup.ts'],
         },
       },
     ],

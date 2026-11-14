@@ -52,7 +52,7 @@ Read only the sections relevant to the current task, but always read ARCHITECTUR
 | `npm run check` | Biome + `tsc --noEmit` + unit tests with coverage + integration tests on PostgreSQL. **Must pass before any task is done.** |
 | `npm test` | Unit tests only (fast loop; colocated `src/**/*.test.ts`) |
 | `npm run test:int` | Integration tests only (`tests/integration/`; needs `docker compose up -d postgres`) |
-| `npm run test:e2e` | Playwright (works from the M1 test-harness task) |
+| `npm run test:e2e` | Playwright: builds the SPA, starts ManQI on a fresh `manqi_e2e` database (needs PostgreSQL; browsers once via `npx playwright install chromium webkit`) |
 | `npm run typecheck` | `tsc --noEmit` only |
 | `npm run lint` / `npm run format` | Biome check / Biome check with fixes applied |
 | `npm run build:web` | Build the SPA into `dist/web` (served by `npm start`) |
