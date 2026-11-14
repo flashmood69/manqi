@@ -207,7 +207,7 @@ ManQI supports exactly one database engine: **PostgreSQL 18+** (DECISIONS A-19, 
 
 ### 6.4 Migrations, backups and export
 
-- **Migrations:** Kysely `Migrator`, files `src/server/db/migrations/NNNN_short_name.ts`. Use the schema builder, and the `sql` tag for PostgreSQL-specific DDL (`CHECK`, partial indexes, sequences). Forward-only (no `down`); recovery is restoring a backup. A released migration is never edited; fixes are new migrations. Migrations run automatically at start-up (`MANQI_AUTO_MIGRATE=true`, the default) right after a pre-migration backup.
+- **Migrations:** Kysely `Migrator`, files `src/server/db/migrations/NNNN_short_name.ts`. Use the schema builder, and the `sql` tag for PostgreSQL-specific DDL (`CHECK`, partial indexes, sequences). Forward-only (no `down`); recovery is restoring a backup. A released migration is never edited; fixes are new migrations. Every migration is registered in `migrations/index.ts` (an explicit list, checked by a unit test against the folder). All pending migrations run in one transaction; Kysely's `kysely_migration_lock` table prevents two processes from migrating at once. Migrations run automatically at start-up (`MANQI_AUTO_MIGRATE=true`, the default) right after a pre-migration backup (M14), or with `manqi migrate`. With `MANQI_AUTO_MIGRATE=false`, start-up stops if migrations are pending and asks for `manqi migrate`.
 - **Types:** `src/server/db/schema.ts` holds the hand-written Kysely `Database` interface, kept in sync with the migrations. Integration tests against a real PostgreSQL catch mismatches.
 - **Automatic backups:** the `backup.daily` job (§12) and `manqi backup` run `pg_dump --format=custom` into `MANQI_DATA_DIR/backups`, keeping the last `backup.keep` (default 7). `pg_dump` must be the same major version as the server, or newer. The path is configurable (`MANQI_PG_DUMP`). If it is missing, `/health/ready` and the admin page report it. Restore uses `pg_restore` (documented in `docs/OPERATIONS.md`, M14). Copy `MANQI_DATA_DIR` (files + backups) off-host.
 - **Open-format export:** every list and report exports CSV and JSON (B-10). A full instance is exported with `pg_dump --format=plain` (SQL text) plus the files directory.
@@ -344,7 +344,7 @@ Configuration is environment variables only (`.env.example` documents all of the
 | `MANQI_MQTT_PORT` | `1883` | Embedded broker port |
 | `MANQI_MQTT_URL`, `MANQI_MQTT_USERNAME`, `MANQI_MQTT_PASSWORD` | — | External broker connection |
 | `MANQI_MQTT_TOPIC_PREFIX` | `manqi` | Topic root |
-| `MANQI_AUTO_MIGRATE` | `true` | Run migrations at start-up |
+| `MANQI_AUTO_MIGRATE` | `true` | Run migrations at start-up. When `false`, start-up refuses to continue while migrations are pending. |
 | `MANQI_LOG_LEVEL` | `info` | Pino log level |
 
 Development and test only (also in `.env.example`): `MANQI_TEST_DATABASE_URL` (server where integration tests create their databases; default the local compose `postgres`), and `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `MANQI_POSTGRES_HOST_PORT`, which configure the compose `postgres` service and are not read by the app.
