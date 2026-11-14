@@ -182,7 +182,9 @@ ManQI supports exactly one database engine: **PostgreSQL 18+** (DECISIONS A-19, 
 | Integers | `integer`; `bigint` only for counters that can exceed 2³¹ | `number` | |
 | Structured data | `jsonb` | parsed object, validated with zod on write | May be queried with JSON operators when useful. Anything filtered or sorted often becomes a real column. |
 
-`db/connection.ts` sets the `pg` type parsers once: `int8` → number, `numeric` → number, `date` → string.
+`db/connection.ts` sets the `pg` type parsers on ManQI's pool (not globally): `int8` → number, `numeric` → number, `date` → string. An `int8` value outside JavaScript's safe integer range (±2⁵³−1) makes the query fail instead of silently losing precision. Array types (`int8[]`, `numeric[]`, `date[]`) keep the `pg` defaults; avoid selecting them, or convert them explicitly.
+
+`db/errors.ts` recognizes constraint violations by SQLSTATE (`isUniqueViolation` 23505, `isForeignKeyViolation` 23503, `isCheckViolation` 23514), optionally for one named constraint, so services can turn them into API errors.
 
 ### 6.2 Query rules
 

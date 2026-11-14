@@ -4,8 +4,6 @@ import { defineConfig } from 'vitest/config';
 // The `test` section configures Vitest for unit and integration tests (ARCHITECTURE §15).
 export default defineConfig({
   test: {
-    // Temporary: no tests exist yet. Remove once the first unit and integration tests land.
-    passWithNoTests: true,
     projects: [
       {
         extends: true,
