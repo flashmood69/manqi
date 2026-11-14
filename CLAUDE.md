@@ -31,7 +31,7 @@ Read only the sections relevant to the current task, but always read ARCHITECTUR
 
 ## Code conventions
 
-- TypeScript strict. Node 24 runs `.ts` directly (type stripping), so:
+- TypeScript strict. Node 26 runs `.ts` directly (type stripping), so:
   - no `enum` or `namespace` (use `as const` objects + union types);
   - no constructor parameter properties and no decorators;
   - use `import type` for types and the `.ts` extension in relative imports.

@@ -29,7 +29,7 @@ flowchart LR
       DEV[Sensors and gateways]
       EXT[Optional external MQTT broker]
     end
-    subgraph APP["manqi process (Node.js 24)"]
+    subgraph APP["manqi process (Node.js 26)"]
       HTTP[HTTP API + static SPA<br/>Fastify]
       SSE[Real-time events<br/>Server-Sent Events]
       MQ[MQTT broker<br/>Aedes, embedded]
@@ -48,7 +48,7 @@ flowchart LR
 
 | Component | What it is |
 |---|---|
-| `manqi` process | One Node.js 24 LTS process serving the API, the built SPA, SSE, the embedded MQTT broker and the scheduler. |
+| `manqi` process | One Node.js 26 LTS process serving the API, the built SPA, SSE, the embedded MQTT broker and the scheduler. |
 | Database | SQLite (default, zero setup), PostgreSQL 18+ or SQL Server 2022+. |
 | Data directory | `MANQI_DATA_DIR` holds uploaded files, the SQLite file (if used) and automatic SQLite backups. |
 | TLS | Built-in HTTPS (certificate files in config) **or** an existing reverse proxy (IIS, nginx, Caddy, Traefik). |
@@ -77,7 +77,7 @@ New runtime dependencies are not allowed without a DECISIONS.md entry. ManQI is 
 | `luxon` | Time-zone-aware calendar math (site time zones, PM recurrence, DST). |
 | `openid-client` | OIDC single sign-on (P1; added only when that milestone starts). |
 
-Not used, on purpose: an ORM, NestJS, Express, Socket.io, Redis, BullMQ, MinIO/S3 SDK, Passport, JWT libraries, `uuid`, CSV libraries, `dotenv` (Node 24 has `--env-file`), `tsx`/`ts-node` (Node 24 runs TypeScript directly by type stripping).
+Not used, on purpose: an ORM, NestJS, Express, Socket.io, Redis, BullMQ, MinIO/S3 SDK, Passport, JWT libraries, `uuid`, CSV libraries, `dotenv` (Node 26 has `--env-file`), `tsx`/`ts-node` (Node 26 runs TypeScript directly by type stripping).
 
 ### 3.2 Browser dependencies
 
@@ -99,7 +99,7 @@ TypeScript (strict), Vite (+ `@vitejs/plugin-react`, `vite-plugin-pwa` in `injec
 
 ### 3.4 TypeScript execution model
 
-- Server code is executed directly by Node 24 (`node src/server/main.ts`) using built-in type stripping. **No server build step.**
+- Server code is executed directly by Node 26 (`node src/server/main.ts`) using built-in type stripping. **No server build step.**
 - `tsconfig.json`: `strict`, `erasableSyntaxOnly`, `verbatimModuleSyntax`, `allowImportingTsExtensions`, `noEmit`, `module: nodenext`. Consequences: no `enum`, no `namespace`, no constructor parameter properties, relative imports include the `.ts` extension, type-only imports use `import type`.
 - The browser app is built by Vite into `dist/web`, which the server serves.
 - `npm run typecheck` (`tsc --noEmit`) is the type gate for both.
@@ -338,7 +338,7 @@ One artifact, two ways to run it:
 | Mode | How |
 |---|---|
 | Docker | `compose.yaml` with the `manqi` service and a volume for `/data`. Optional profiles `postgres` and `mssql` add a database container. `docker compose up -d` gives a working instance on SQLite. |
-| Native (Linux) | Node 24 + `npm ci --omit=dev` + `npm run build:web`, run `node src/server/main.ts` under the provided **systemd** unit. |
+| Native (Linux) | Node 26 + `npm ci --omit=dev` + `npm run build:web`, run `node src/server/main.ts` under the provided **systemd** unit. |
 | Native (Windows Server) | Same, run as a Windows service with the provided **WinSW** XML. Works next to an existing SQL Server instance. IIS may be used as the TLS reverse proxy (response buffering off for `/api/v1/events`). |
 
 Configuration is environment variables only (`.env.example` documents all of them). Everything else is in the `settings` table and editable by admins.

@@ -386,7 +386,7 @@ The binding technical design is [ARCHITECTURE.md](ARCHITECTURE.md). Summary:
 
 | Layer | Technology |
 |---|---|
-| Language | TypeScript everywhere (Node.js 24 LTS server, browser) |
+| Language | TypeScript everywhere (Node.js 26 LTS server, browser) |
 | Frontend | React 19 SPA/PWA, Vite, Tailwind CSS + shadcn/ui, TanStack Query, `vite-plugin-pwa` (Workbox) |
 | Backend | Fastify, plain functions (routes → services) |
 | Database access | Kysely query builder; SQLite / PostgreSQL / SQL Server dialects; one migration set |

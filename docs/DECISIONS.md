@@ -20,13 +20,13 @@ To add a decision, append a row/section with the next number. Never renumber.
 
 | ID | Decision | Rationale | Status |
 |---|---|---|---|
-| A-01 | **TypeScript on Node.js 24 LTS** for the server, **React 19** SPA/PWA for the browser, in **one npm package**. | One language for a small team and for the coding agent; shared validation and domain rules between server and offline client. | Accepted |
+| A-01 | **TypeScript on Node.js 26 LTS** for the server, **React 19** SPA/PWA for the browser, in **one npm package**. | One language for a small team and for the coding agent; shared validation and domain rules between server and offline client. | Accepted |
 | A-02 | **Single process** per installation. No horizontal scaling. | Removes the need for Redis, a job queue, a separate MQTT broker, sticky sessions and distributed locks. | Accepted |
 | A-03 | **Kysely** query builder with SQLite, PostgreSQL and SQL Server dialects. No ORM. | The only mature TypeScript option where one set of migrations and queries targets all three engines. Prisma needs one schema per provider and has no JSON on SQL Server. ORMs hide SQL that must stay portable. | Accepted |
 | A-04 | Portable data conventions: app-generated UUIDv7 ids, ISO-8601 text timestamps, no booleans/enums/decimals/JSON queries/cascades/upserts. See ARCHITECTURE §6. | Each rule removes a known behavior difference between the three engines. | Accepted |
 | A-05 | **SQLite is the default** engine; PostgreSQL and SQL Server are selected by `MANQI_DB_CLIENT`. CI tests all three. | Zero-setup install for small sites, enterprise engines where IT requires them. | Accepted |
 | A-06 | **Fastify** HTTP server with plain functions (routes → services). No NestJS, no DI, no decorators. | Fewer concepts to learn and maintain. Decorators are incompatible with Node type stripping. | Accepted |
-| A-07 | Server runs `.ts` files directly with **Node 24 type stripping**; only the SPA is built (Vite). | No server build or transpile step. Fallback, if a blocker appears, is `tsx` (record a new decision). | Accepted |
+| A-07 | Server runs `.ts` files directly with **Node 26 type stripping**; only the SPA is built (Vite). | No server build or transpile step. Fallback, if a blocker appears, is `tsx` (record a new decision). | Accepted |
 | A-08 | Uploaded files in a **local directory** (`MANQI_DATA_DIR/files`) behind a small `FileStore` interface. | No object store (e.g. MinIO) to run. Backups are "copy one folder". An S3 implementation can be added later behind the same interface. | Accepted |
 | A-09 | **Embedded Aedes MQTT broker** in the app process; optional external broker via the `mqtt` client. | Meets IOT-03 with no extra container. | Accepted |
 | A-10 | **Server-Sent Events** for real-time invalidation. No Socket.io. | One-way updates are enough; built on plain HTTP; no client library. | Accepted |
