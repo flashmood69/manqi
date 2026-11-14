@@ -47,7 +47,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 **PRD:** PLT-01, PLT-03, PLT-06, NFR-15, NFR-16. **Goal:** an empty but complete skeleton running on PostgreSQL, with CI, tests and Docker in place.
 
-- [ ] Project scaffold per ARCHITECTURE §4: `package.json` (`"license": "MIT"`, `"engines": { "node": ">=26" }`) scripts (`dev`, `check`, `test`, `test:int`, `test:e2e`, `build:web`, `start`, `manqi`), strict `tsconfig.json` (§3.4), `biome.json`, `.env.example`, `.gitignore`.
+- [x] Project scaffold per ARCHITECTURE §4: `package.json` (`"license": "MIT"`, `"engines": { "node": ">=26" }`) scripts (`dev`, `check`, `test`, `test:int`, `test:e2e`, `build:web`, `start`, `manqi`), strict `tsconfig.json` (§3.4), `biome.json`, `.env.example`, `.gitignore`.
 - [ ] `config.ts`: parse and validate all env vars of ARCHITECTURE §14 with zod; clear startup error messages.
 - [ ] `db/connection.ts`: Kysely PostgreSQL dialect with a `pg` pool and the type parsers of ARCHITECTURE §6.1 (`int8`, `numeric` → number; `date` → string); `db/errors.ts` (`isUniqueViolation`, `isForeignKeyViolation`, `isCheckViolation` by SQLSTATE); `db/sql.ts` (`likeContains`). Integration tests for each helper.
 - [ ] Migration runner + migration `0001_platform` (`settings`, `job_state`, `audit_events`, `files`); `manqi migrate` CLI command; auto-migrate at start-up (the pre-migration backup is added in M14).

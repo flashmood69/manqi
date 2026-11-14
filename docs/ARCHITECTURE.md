@@ -345,6 +345,8 @@ Configuration is environment variables only (`.env.example` documents all of the
 | `MANQI_AUTO_MIGRATE` | `true` | Run migrations at start-up |
 | `MANQI_LOG_LEVEL` | `info` | Pino log level |
 
+Development and test only (also in `.env.example`): `MANQI_TEST_DATABASE_URL` (server where integration tests create their databases; default the local compose `postgres`), and `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `MANQI_POSTGRES_HOST_PORT`, which configure the compose `postgres` service and are not read by the app.
+
 HTTPS is required in production. Service workers, camera access and Web Push need a secure context (localhost is exempt for development).
 
 **Health:** `GET /health` (liveness) and `GET /health/ready` (database ping, MQTT state, free space in data dir, scheduler last tick). Logs are JSON lines on stdout.

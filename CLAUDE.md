@@ -48,13 +48,17 @@ Read only the sections relevant to the current task, but always read ARCHITECTUR
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Server (watch) + Vite dev server; needs `docker compose up -d postgres` |
+| `npm run dev` | Server (watch) + Vite dev server; needs `docker compose up -d postgres` (works from the M1 web-skeleton task) |
 | `npm run check` | Biome + `tsc --noEmit` + unit tests with coverage + integration tests on PostgreSQL. **Must pass before any task is done.** |
-| `npm test` | Unit tests only (fast loop) |
-| `npm run test:int` | Integration tests only (needs `docker compose up -d postgres`) |
-| `npm run test:e2e` | Playwright |
+| `npm test` | Unit tests only (fast loop; colocated `src/**/*.test.ts`) |
+| `npm run test:int` | Integration tests only (`tests/integration/`; needs `docker compose up -d postgres`) |
+| `npm run test:e2e` | Playwright (works from the M1 test-harness task) |
+| `npm run typecheck` | `tsc --noEmit` only |
+| `npm run lint` / `npm run format` | Biome check / Biome check with fixes applied |
+| `npm run build:web` | Build the SPA into `dist/web` (works from the M1 web-skeleton task) |
+| `npm start` | Run the server (`node src/server/main.ts`, reads `.env` if present) |
 | `npm run manqi -- <cmd>` | CLI: `migrate`, `create-admin`, `backup` |
-| `npm run seed` | Load demo plant data |
+| `npm run seed` | Load demo plant data (added in M3) |
 
 Start the database once per session with `docker compose up -d postgres`. Docker setup guides: `docs/dev/docker-on-windows.md`, `docs/dev/docker-on-linux.md`.
 
