@@ -112,6 +112,7 @@ Threshold + optional duration + optional hysteresis. One alert per firing episod
 - CSV import (UI, with dry-run validation report) for: sites, users, assets (with parent by code and custom fields as `cf.<name>` columns), parts and stock, sensors.
 - CSV and JSON export of every list view (respecting filters and permissions).
 - Full-instance export: `pg_dump` (plain SQL or custom format) plus a copy of the files directory (A-19, ARCHITECTURE §6.4). No custom export/import tool.
+- CSV format (decided 2026-11-14, `src/shared/csv.ts`): RFC 4180, UTF-8. **Export** uses commas, CRLF line endings and a UTF-8 BOM so Excel shows accented characters; numbers use `.` as decimal separator. Text cells starting with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'` so spreadsheets do not run them as formulas (OWASP CSV injection); numeric values are never prefixed. **Import** accepts comma or semicolon (detected from the header line, because Excel in many European locales saves with semicolons), any line ending and an optional BOM; blank lines are skipped; malformed quoting is reported with line and column. Excel users in semicolon locales open exports via *Data → From Text/CSV*.
 
 ### B-11 Notifications (closes OD-11) — Accepted
 

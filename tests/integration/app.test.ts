@@ -26,7 +26,11 @@ beforeAll(async () => {
 
   // Routes that exercise the error handler and logging; real modules register theirs the same way.
   app.get('/test/app-error', () => {
-    throw new AppError('NOT_FOUND', 404, 'Asset not found', { code: 'PUMP-01' });
+    throw new AppError('NOT_FOUND', 'Asset not found', { code: 'PUMP-01' });
+  });
+  app.get('/test/client-error/:status', (request) => {
+    const { status } = request.params as { status: string };
+    throw Object.assign(new Error(`Plugin error ${status}`), { statusCode: Number(status) });
   });
   app.post('/test/validate', (request) => {
     z.object({ name: z.string().min(1), qty: z.number() }).parse(request.body);
@@ -192,6 +196,24 @@ describe('error responses', () => {
     });
     expect(res.statusCode).toBe(413);
     expect(res.json().error.code).toBe('PAYLOAD_TOO_LARGE');
+  });
+
+  test('client errors from Fastify plugins keep their status and get a stable code', async () => {
+    const expected: Record<string, string> = {
+      '400': 'BAD_REQUEST',
+      '401': 'UNAUTHENTICATED',
+      '403': 'FORBIDDEN',
+      '409': 'VERSION_CONFLICT',
+      '418': 'BAD_REQUEST',
+      '429': 'RATE_LIMITED',
+    };
+    for (const [status, code] of Object.entries(expected)) {
+      const res = await app.inject({ method: 'GET', url: `/test/client-error/${status}` });
+      expect(res.statusCode).toBe(Number(status));
+      expect(res.json()).toEqual({
+        error: { code, message: `Plugin error ${status}`, details: {} },
+      });
+    }
   });
 
   test('an unknown route is 404 NOT_FOUND', async () => {

@@ -15,13 +15,16 @@ function send(
   return reply.status(status).send(body);
 }
 
-/** Fastify's own client errors (bad JSON, body too large, wrong content type …). */
-function codeForClientStatus(status: number): ErrorCode {
-  if (status === 404) return 'NOT_FOUND';
-  if (status === 413) return 'PAYLOAD_TOO_LARGE';
-  if (status === 415) return 'UNSUPPORTED_MEDIA_TYPE';
-  return 'BAD_REQUEST';
-}
+/** Client errors raised by Fastify or its plugins (bad JSON, body too large, rate limit …). */
+const CODE_FOR_CLIENT_STATUS: Record<number, ErrorCode> = {
+  401: 'UNAUTHENTICATED',
+  403: 'FORBIDDEN',
+  404: 'NOT_FOUND',
+  409: 'VERSION_CONFLICT',
+  413: 'PAYLOAD_TOO_LARGE',
+  415: 'UNSUPPORTED_MEDIA_TYPE',
+  429: 'RATE_LIMITED',
+};
 
 export function registerErrorHandling(app: FastifyInstance): void {
   app.setErrorHandler((err, request, reply) => {
@@ -36,7 +39,7 @@ export function registerErrorHandling(app: FastifyInstance): void {
     }
     const status = (err as { statusCode?: unknown }).statusCode;
     if (typeof status === 'number' && status >= 400 && status < 500) {
-      const code = codeForClientStatus(status);
+      const code = CODE_FOR_CLIENT_STATUS[status] ?? 'BAD_REQUEST';
       const message = err instanceof Error ? err.message : 'Bad request';
       request.log.info({ code }, message);
       return send(reply, status, code, message);

@@ -52,7 +52,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] `db/connection.ts`: Kysely PostgreSQL dialect with a `pg` pool and the type parsers of ARCHITECTURE §6.1 (`int8`, `numeric` → number; `date` → string); `db/errors.ts` (`isUniqueViolation`, `isForeignKeyViolation`, `isCheckViolation` by SQLSTATE); `db/sql.ts` (`likeContains`). Integration tests for each helper.
 - [x] Migration runner + migration `0001_platform` (`settings`, `job_state`, `audit_events`, `files`); `manqi migrate` CLI command; auto-migrate at start-up (the pre-migration backup is added in M14).
 - [x] `app.ts` Fastify factory: JSON error handler with stable error codes, request logging with redaction, security headers, `/health` and `/health/ready`.
-- [ ] Shared basics: `ids.ts` (UUIDv7 + tests), `errors.ts`, `i18n` `t()` helper with `en.json`, `csv.ts` (RFC 4180 parse/stringify + tests).
+- [x] Shared basics: `ids.ts` (UUIDv7 + tests), `errors.ts`, `i18n` `t()` helper with `en.json`, `csv.ts` (RFC 4180 parse/stringify + tests).
 - [ ] Web skeleton: Vite + React + router + Tailwind + shadcn setup, app shell layout (sidebar on desktop, bottom nav on phone), served by Fastify from `dist/web`; dev mode with Vite proxy.
 - [ ] Scheduler skeleton (`jobs/scheduler.ts`) with `job_state` and one demo job; injectable clock.
 - [ ] Test harness: `tests/helpers/testApp.ts` creates an app on a fresh PostgreSQL database per test file, cloned from a migrated template database (ARCHITECTURE §15); test database URL from `MANQI_TEST_DATABASE_URL` (default: the local compose `postgres`); factories file; Playwright config.

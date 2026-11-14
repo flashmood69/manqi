@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
-import { AppError, ERROR_CODES } from './errors.ts';
+import { AppError, ERROR_CODES, ERROR_STATUS } from './errors.ts';
 
-test('AppError carries code, HTTP status, message and details', () => {
-  const err = new AppError('NOT_FOUND', 404, 'Asset not found', { id: 'A-1' });
+test('AppError carries code, HTTP status from the code, message and details', () => {
+  const err = new AppError('NOT_FOUND', 'Asset not found', { id: 'A-1' });
   expect(err).toBeInstanceOf(Error);
   expect(err.name).toBe('AppError');
   expect(err.code).toBe('NOT_FOUND');
@@ -12,10 +12,25 @@ test('AppError carries code, HTTP status, message and details', () => {
 });
 
 test('AppError details default to an empty object', () => {
-  expect(new AppError('BAD_REQUEST', 400, 'Bad').details).toEqual({});
+  expect(new AppError('BAD_REQUEST', 'Bad').details).toEqual({});
+});
+
+test('every code has an HTTP error status', () => {
+  expect(ERROR_STATUS).toEqual({
+    VALIDATION_FAILED: 400,
+    BAD_REQUEST: 400,
+    UNAUTHENTICATED: 401,
+    FORBIDDEN: 403,
+    NOT_FOUND: 404,
+    VERSION_CONFLICT: 409,
+    PAYLOAD_TOO_LARGE: 413,
+    UNSUPPORTED_MEDIA_TYPE: 415,
+    RATE_LIMITED: 429,
+    INTERNAL_ERROR: 500,
+  });
 });
 
 test('error codes are unique UPPER_SNAKE strings', () => {
-  expect(new Set(ERROR_CODES).size).toBe(ERROR_CODES.length);
+  expect(ERROR_CODES).toEqual(Object.keys(ERROR_STATUS));
   for (const code of ERROR_CODES) expect(code).toMatch(/^[A-Z]+(_[A-Z]+)*$/);
 });

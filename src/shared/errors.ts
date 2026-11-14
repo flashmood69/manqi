@@ -1,17 +1,24 @@
 // API error codes and the error type services throw (ARCHITECTURE §8).
-// Codes are stable: clients and the offline outbox rely on them. Add new codes here.
+// Codes are stable: clients and the offline outbox rely on them. Each code has one HTTP
+// status. Feature-specific codes (e.g. WO_INVALID_TRANSITION) are added with their feature.
 // Error responses look like `{ "error": { "code", "message", "details" } }`.
 
-export const ERROR_CODES = [
-  'VALIDATION_FAILED',
-  'BAD_REQUEST',
-  'NOT_FOUND',
-  'PAYLOAD_TOO_LARGE',
-  'UNSUPPORTED_MEDIA_TYPE',
-  'INTERNAL_ERROR',
-] as const;
+export const ERROR_STATUS = {
+  VALIDATION_FAILED: 400,
+  BAD_REQUEST: 400,
+  UNAUTHENTICATED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  VERSION_CONFLICT: 409,
+  PAYLOAD_TOO_LARGE: 413,
+  UNSUPPORTED_MEDIA_TYPE: 415,
+  RATE_LIMITED: 429,
+  INTERNAL_ERROR: 500,
+} as const satisfies Record<string, number>;
 
-export type ErrorCode = (typeof ERROR_CODES)[number];
+export type ErrorCode = keyof typeof ERROR_STATUS;
+
+export const ERROR_CODES = Object.keys(ERROR_STATUS) as ErrorCode[];
 
 export type ErrorBody = {
   error: { code: ErrorCode; message: string; details: Record<string, unknown> };
@@ -23,16 +30,11 @@ export class AppError extends Error {
   readonly status: number;
   readonly details: Record<string, unknown>;
 
-  constructor(
-    code: ErrorCode,
-    status: number,
-    message: string,
-    details: Record<string, unknown> = {},
-  ) {
+  constructor(code: ErrorCode, message: string, details: Record<string, unknown> = {}) {
     super(message);
     this.name = 'AppError';
     this.code = code;
-    this.status = status;
+    this.status = ERROR_STATUS[code];
     this.details = details;
   }
 }
