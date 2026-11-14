@@ -13,7 +13,13 @@ export const TEST_DATABASE_URL =
 /** Migrated once per test run by globalSetup.ts; copied for every test file. */
 export const TEMPLATE_DATABASE = 'manqi_test_template';
 
-function throwPoolError(err: Error): never {
+/**
+ * Idle-connection errors of test pools fail the run, except 57P01 ("terminating connection due
+ * to administrator command"): `DROP DATABASE … WITH (FORCE)` sends it to a connection that the
+ * pool is still closing, which is expected when a test database is dropped (CI run #3).
+ */
+function throwPoolError(err: Error): void {
+  if ((err as { code?: unknown }).code === '57P01') return;
   throw err;
 }
 

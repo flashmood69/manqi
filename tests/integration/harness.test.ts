@@ -10,7 +10,7 @@ import {
   insertSetting,
 } from '../factories.ts';
 import { createTestApp, type TestApp } from '../helpers/testApp.ts';
-import { createTestDb, TEMPLATE_DATABASE } from '../helpers/testDatabase.ts';
+import { createFreshDatabase, createTestDb, TEMPLATE_DATABASE } from '../helpers/testDatabase.ts';
 
 let a: TestApp;
 let b: TestApp;
@@ -68,6 +68,27 @@ describe('createTestApp', () => {
     }
     await expect(stat(dataDir)).rejects.toThrow();
   });
+});
+
+test('a test pool tolerates its connections being terminated, as DROP … WITH (FORCE) does', async () => {
+  // Regression (CI run #3): dropping a test database can kill a connection the pool is still
+  // closing; PostgreSQL then sends 57P01, which must not become an unhandled error.
+  const fresh = await createFreshDatabase();
+  const admin = createTestDb();
+  try {
+    const { rows } = await sql<{ name: string }>`select current_database() as name`.execute(
+      fresh.db,
+    ); // also leaves an idle connection in the pool
+    await sql`
+      select pg_terminate_backend(pid) from pg_stat_activity where datname = ${rows[0]?.name}
+    `.execute(admin);
+    await new Promise((resolve) => setTimeout(resolve, 200)); // the idle client receives 57P01
+    const again = await sql<{ ok: number }>`select 1 as ok`.execute(fresh.db);
+    expect(again.rows).toEqual([{ ok: 1 }]);
+  } finally {
+    await admin.destroy();
+    await fresh.drop();
+  }
 });
 
 describe('factories', () => {
