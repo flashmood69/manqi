@@ -1,0 +1,90 @@
+# Continuous integration (IMPLEMENTATION_PLAN M1, ARCHITECTURE §15).
+# check:    npm run check (Biome, tsc, unit + integration tests on PostgreSQL 18), then e2e.
+# security: secret scan of the whole git history, audit of production dependencies.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        # Same development credentials as .env.example, so the tests' default
+        # MANQI_TEST_DATABASE_URL (postgres://manqi:…@localhost:5432/postgres) works as is.
+        env:
+          POSTGRES_USER: manqi
+          POSTGRES_PASSWORD: manqi-dev-password
+          POSTGRES_DB: manqi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U manqi -d manqi"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint, typecheck, unit and integration tests
+        run: npm run check
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium webkit
+
+      - name: End-to-end tests
+        run: npm run test:e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The secret scan covers every commit, not only the last one.
+          fetch-depth: 0
+
+      - name: Secret scan (gitleaks)
+        run: >-
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
+          git /repo --redact --verbose --no-banner
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Audit production dependencies
+        # High and critical findings fail the build; lower ones are listed (M16 fixes all
+        # high/critical before release).
+        run: npm audit --omit=dev --audit-level=high

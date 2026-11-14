@@ -383,4 +383,6 @@ Helpers in `tests/helpers/`: `createTestApp()` (the app from `buildApp()` on a m
 
 End-to-end runs: `npm run test:e2e` builds the SPA and starts the real server (`scripts/e2e-server.ts`) on port 3210 against a `manqi_e2e` database that is recreated on every run. Browsers are installed once with `npx playwright install chromium webkit`. Playwright's WebKit build for Windows needs system libraries that are not normally present, so the WebKit project runs only on Linux, macOS and in CI.
 
+CI (`.github/workflows/ci.yml`, GitHub Actions, on pushes to `main` and on pull requests): job `check` runs `npm ci` and `npm run check` against a `postgres:18` service container (credentials as in `.env.example`), then installs the Playwright browsers and runs `npm run test:e2e` in all three projects (WebKit included); the Playwright report is uploaded when it fails. Job `security` scans the whole git history for secrets with gitleaks (official container image, findings redacted) and runs `npm audit --omit=dev --audit-level=high`.
+
 Rules: integration tests never mock the database. Time is injected (`ctx.now`), never read from `Date.now()` inside services or domain code. Test data is built with small factory functions in `tests/factories.ts` (one per table, valid defaults, `overrides` for what the test cares about).
