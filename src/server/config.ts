@@ -1,0 +1,188 @@
+// Environment configuration (ARCHITECTURE §14). Everything else lives in the `settings` table.
+//
+// `parseConfig` is pure: it takes the environment and working directory and returns a typed
+// config plus warnings, or throws a ConfigError listing every problem. Error messages name
+// the variable and the rule, never the rejected value (URLs and passwords may hold secrets).
+
+import path from 'node:path';
+import { z } from 'zod';
+
+export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
+export const MQTT_MODES = ['embedded', 'external', 'off'] as const;
+export type MqttMode = (typeof MQTT_MODES)[number];
+
+export type Config = {
+  databaseUrl: string;
+  /** Absolute path. */
+  dataDir: string;
+  pgDump: string;
+  port: number;
+  /** Base URL without trailing slash, e.g. `https://manqi.example.com`. */
+  publicUrl: string;
+  /** Built-in HTTPS when set; `null` when TLS is terminated elsewhere or not used. */
+  tls: { certFile: string; keyFile: string } | null;
+  mqtt: {
+    mode: MqttMode;
+    port: number;
+    topicPrefix: string;
+    url: string | null;
+    username: string | null;
+    password: string | null;
+  };
+  autoMigrate: boolean;
+  logLevel: LogLevel;
+};
+
+export type ConfigResult = { config: Config; warnings: string[] };
+
+export class ConfigError extends Error {
+  readonly problems: string[];
+
+  constructor(problems: string[]) {
+    super(
+      [
+        'Invalid ManQI configuration:',
+        ...problems.map((p) => `  - ${p}`),
+        'See .env.example for every setting and its default.',
+      ].join('\n'),
+    );
+    this.name = 'ConfigError';
+    this.problems = problems;
+  }
+}
+
+function hasProtocol(value: string, protocols: string[]): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return protocols.includes(url.protocol) && url.hostname !== '';
+}
+
+function portSchema(defaultPort: number) {
+  return z
+    .string()
+    .refine(
+      (v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 65535,
+      'must be a whole number between 1 and 65535',
+    )
+    .transform(Number)
+    .default(defaultPort);
+}
+
+const envSchema = z.object({
+  MANQI_DATABASE_URL: z
+    .string({ error: 'is required' })
+    .refine(
+      (v) => hasProtocol(v, ['postgres:', 'postgresql:']),
+      'must be a PostgreSQL connection URL like postgres://user:password@host:5432/manqi',
+    ),
+  MANQI_DATA_DIR: z.string().default('./data'),
+  MANQI_PG_DUMP: z.string().default('pg_dump'),
+  MANQI_PORT: portSchema(3000),
+  MANQI_PUBLIC_URL: z
+    .string()
+    .refine((v) => hasProtocol(v, ['http:', 'https:']), 'must be an http:// or https:// URL')
+    .optional(),
+  MANQI_TLS_CERT_FILE: z.string().optional(),
+  MANQI_TLS_KEY_FILE: z.string().optional(),
+  MANQI_MQTT_MODE: z
+    .enum(MQTT_MODES, { error: `must be one of ${MQTT_MODES.join(', ')}` })
+    .default('embedded'),
+  MANQI_MQTT_PORT: portSchema(1883),
+  MANQI_MQTT_URL: z
+    .string()
+    .refine(
+      (v) => hasProtocol(v, ['mqtt:', 'mqtts:', 'ws:', 'wss:']),
+      'must be an mqtt://, mqtts://, ws:// or wss:// URL',
+    )
+    .optional(),
+  MANQI_MQTT_USERNAME: z.string().optional(),
+  MANQI_MQTT_PASSWORD: z.string().optional(),
+  MANQI_MQTT_TOPIC_PREFIX: z
+    .string()
+    .refine(
+      (v) => !/[+#]/.test(v) && !v.startsWith('/') && !v.endsWith('/'),
+      "must not contain '+' or '#' and must not start or end with '/'",
+    )
+    .default('manqi'),
+  MANQI_AUTO_MIGRATE: z
+    .enum(['true', 'false'], { error: 'must be true or false' })
+    .default('true')
+    .transform((v) => v === 'true'),
+  MANQI_LOG_LEVEL: z
+    .enum(LOG_LEVELS, { error: `must be one of ${LOG_LEVELS.join(', ')}` })
+    .default('info'),
+});
+
+export function parseConfig(env: Record<string, string | undefined>, cwd: string): ConfigResult {
+  // Only known variables; an empty value (`MANQI_PORT=` in .env) counts as unset.
+  const input: Record<string, string | undefined> = {};
+  for (const key of Object.keys(envSchema.shape)) {
+    const value = env[key];
+    input[key] = value === '' ? undefined : value;
+  }
+
+  const parsed = envSchema.safeParse(input);
+  const problems = parsed.success
+    ? []
+    : parsed.error.issues.map((i) => `${String(i.path[0])} ${i.message}`);
+
+  // Rules across variables only look at presence, so they run on the raw input and are
+  // reported together with the per-variable problems.
+  if (input.MANQI_TLS_CERT_FILE !== undefined && input.MANQI_TLS_KEY_FILE === undefined) {
+    problems.push('MANQI_TLS_KEY_FILE is required when MANQI_TLS_CERT_FILE is set');
+  }
+  if (input.MANQI_TLS_KEY_FILE !== undefined && input.MANQI_TLS_CERT_FILE === undefined) {
+    problems.push('MANQI_TLS_CERT_FILE is required when MANQI_TLS_KEY_FILE is set');
+  }
+  if (input.MANQI_MQTT_MODE === 'external' && input.MANQI_MQTT_URL === undefined) {
+    problems.push('MANQI_MQTT_URL is required when MANQI_MQTT_MODE is external');
+  }
+  if (!parsed.success || problems.length > 0) throw new ConfigError(problems);
+  const e = parsed.data;
+
+  const tls =
+    e.MANQI_TLS_CERT_FILE !== undefined && e.MANQI_TLS_KEY_FILE !== undefined
+      ? { certFile: e.MANQI_TLS_CERT_FILE, keyFile: e.MANQI_TLS_KEY_FILE }
+      : null;
+
+  // DECISIONS A-20: no production switch; an unset public URL falls back to localhost.
+  const warnings: string[] = [];
+  let publicUrl: string;
+  if (e.MANQI_PUBLIC_URL === undefined) {
+    publicUrl = `${tls ? 'https' : 'http'}://localhost:${e.MANQI_PORT}`;
+    warnings.push(
+      `MANQI_PUBLIC_URL is not set; using ${publicUrl}. QR codes and links in notifications will only work on this computer. Set MANQI_PUBLIC_URL to the address users open ManQI with.`,
+    );
+  } else {
+    publicUrl = e.MANQI_PUBLIC_URL.replace(/\/+$/, '');
+  }
+
+  return {
+    config: {
+      databaseUrl: e.MANQI_DATABASE_URL,
+      dataDir: path.resolve(cwd, e.MANQI_DATA_DIR),
+      pgDump: e.MANQI_PG_DUMP,
+      port: e.MANQI_PORT,
+      publicUrl,
+      tls,
+      mqtt: {
+        mode: e.MANQI_MQTT_MODE,
+        port: e.MANQI_MQTT_PORT,
+        topicPrefix: e.MANQI_MQTT_TOPIC_PREFIX,
+        url: e.MANQI_MQTT_URL ?? null,
+        username: e.MANQI_MQTT_USERNAME ?? null,
+        password: e.MANQI_MQTT_PASSWORD ?? null,
+      },
+      autoMigrate: e.MANQI_AUTO_MIGRATE,
+      logLevel: e.MANQI_LOG_LEVEL,
+    },
+    warnings,
+  };
+}
+
+/** Reads `process.env`. The caller (main/cli) logs `warnings` and exits on ConfigError. */
+export function loadConfig(): ConfigResult {
+  return parseConfig(process.env, process.cwd());
+}

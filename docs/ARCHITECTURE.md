@@ -328,7 +328,7 @@ One artifact, two ways to run it:
 | Native (Linux) | PostgreSQL 18 (distribution or PGDG packages) + Node 26 + `npm ci --omit=dev` + `npm run build:web`. Run `node src/server/main.ts` under the provided **systemd** unit. |
 | Native (Windows Server) | PostgreSQL 18 (official Windows installer, on the same machine or an existing server) + Node 26. Run as a Windows service with the provided **WinSW** XML. IIS may be used as the TLS reverse proxy (response buffering off for `/api/v1/events`). |
 
-Configuration is environment variables only (`.env.example` documents all of them). Everything else is in the `settings` table and editable by admins.
+Configuration is environment variables only (`.env.example` documents all of them). Everything else is in the `settings` table and editable by admins. `src/server/config.ts` validates them at start-up: empty values count as unset; the TLS certificate and key must be set together; `MANQI_MQTT_URL` (`mqtt://`, `mqtts://`, `ws://` or `wss://`) is required in `external` mode; any problem stops start-up with one message listing all of them.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -336,7 +336,7 @@ Configuration is environment variables only (`.env.example` documents all of the
 | `MANQI_DATA_DIR` | `./data` | Uploaded files and database backups |
 | `MANQI_PG_DUMP` | `pg_dump` (from `PATH`) | Path to `pg_dump` used by backups |
 | `MANQI_PORT` | `3000` | HTTP(S) port |
-| `MANQI_PUBLIC_URL` | — (required in production) | Base URL used in QR codes, push messages, OIDC |
+| `MANQI_PUBLIC_URL` | `http://localhost:<MANQI_PORT>`, with a start-up warning (DECISIONS A-20) | Base URL used in QR codes, push messages, OIDC. Set it on every real installation. |
 | `MANQI_TLS_CERT_FILE`, `MANQI_TLS_KEY_FILE` | — | Enable built-in HTTPS (and MQTT over TLS) |
 | `MANQI_MQTT_MODE` | `embedded` | `embedded` \| `external` \| `off` |
 | `MANQI_MQTT_PORT` | `1883` | Embedded broker port |
