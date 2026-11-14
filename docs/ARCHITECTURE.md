@@ -49,7 +49,7 @@ flowchart LR
 | Component | What it is |
 |---|---|
 | `manqi` process | One Node.js 24 LTS process serving the API, the built SPA, SSE, the embedded MQTT broker and the scheduler. |
-| Database | SQLite (default, zero setup), PostgreSQL 15+ or SQL Server 2019+. |
+| Database | SQLite (default, zero setup), PostgreSQL 18+ or SQL Server 2022+. |
 | Data directory | `MANQI_DATA_DIR` holds uploaded files, the SQLite file (if used) and automatic SQLite backups. |
 | TLS | Built-in HTTPS (certificate files in config) **or** an existing reverse proxy (IIS, nginx, Caddy, Traefik). |
 

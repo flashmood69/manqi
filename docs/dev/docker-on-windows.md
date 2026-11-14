@@ -18,7 +18,7 @@ You do **not** need Docker for everyday development on SQLite (`npm run dev`, `n
 
 | Word | Meaning |
 |---|---|
-| **Image** | A read-only package containing a program and everything it needs (e.g. "PostgreSQL 16"). Downloaded once, reused many times. |
+| **Image** | A read-only package containing a program and everything it needs (e.g. "PostgreSQL 18"). Downloaded once, reused many times. |
 | **Container** | A running (or stopped) instance of an image. Like a lightweight virtual machine for one program. |
 | **Volume** | Storage that belongs to a container and survives restarts. Deleting the volume deletes the database data. |
 | **Port mapping** | Connects a port on your PC (e.g. `localhost:5432`) to the port inside the container. |
@@ -119,7 +119,7 @@ This is a safe practice run. Everything is removed at the end.
 **PostgreSQL:**
 
 ```powershell
-docker run --name pg-try -e POSTGRES_PASSWORD=devpassword -p 5432:5432 -d postgres:16
+docker run --name pg-try -e POSTGRES_PASSWORD=devpassword -p 5432:5432 -d postgres:18
 docker ps
 docker logs pg-try
 ```
@@ -141,7 +141,7 @@ Type `SELECT version();` then `\q` to quit.
 **SQL Server** (needs 2 GB of free memory; the image is about 1.5 GB to download):
 
 ```powershell
-docker run --name mssql-try -e "ACCEPT_EULA=Y" -e "MSSQL_SA_PASSWORD=Dev_Passw0rd!" -e "MSSQL_PID=Developer" -p 1433:1433 -d mcr.microsoft.com/mssql/server:2022-latest
+docker run --name mssql-try -e "ACCEPT_EULA=Y" -e "MSSQL_SA_PASSWORD=Dev_Passw0rd!" -e "MSSQL_PID=Developer" -p 1433:1433 -d mcr.microsoft.com/mssql/server:2025-latest
 docker logs -f mssql-try
 ```
 

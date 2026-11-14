@@ -145,7 +145,7 @@ WCAG 2.2 level AA for all screens; automated axe checks in e2e on key screens pl
 ### B-14 Supported platforms (closes OD-14) — Accepted
 
 - **Server:** Linux x64/arm64 (Docker or native), Windows Server 2019+ (native), Raspberry Pi 4/5 with 4 GB+ (64-bit OS, SQLite, reduced workload — "best effort").
-- **Databases:** SQLite 3.45+ (bundled), PostgreSQL 15+, SQL Server 2019+ / Azure SQL.
+- **Databases:** SQLite 3.45+ (bundled), PostgreSQL 18+, SQL Server 2022+ (CI tests 2022 and 2025; development uses the newest, 2025). Azure SQL Database is expected to work because it runs the current SQL Server engine, but it is not tested and therefore "best effort". Rule: a database version is supported only if CI tests it. When a new major version of an engine is released, CI tests it alongside the current minimum before it is declared supported.
 - **Browsers:** latest two major versions of Chrome, Edge, Firefox, Safari; iOS Safari 16.4+ and Android Chrome for the PWA.
 
 ### B-15 Inventory transactions (closes OD-15) — Accepted
