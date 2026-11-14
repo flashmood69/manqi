@@ -55,7 +55,7 @@ Read only the sections relevant to the current task, but always read ARCHITECTUR
 | `npm run manqi -- <cmd>` | CLI: `migrate`, `create-admin`, `export`, `import`, `backup` |
 | `npm run seed` | Load demo plant data |
 
-On Windows (PowerShell) use `$env:TEST_DB='postgres'; npm run test:int`.
+On Windows (PowerShell) use `$env:TEST_DB='postgres'; npm run test:int`. Docker setup guides: `docs/dev/docker-on-windows.md`, `docs/dev/docker-on-linux.md`.
 
 ## Workflow for each task
 

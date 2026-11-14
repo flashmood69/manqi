@@ -37,7 +37,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 - [x] Product owner reads DECISIONS.md Part B; changes any Proposed default they disagree with. (All accepted 2026-11-14.)
 - [x] Developer reads ARCHITECTURE.md; confirms stack, single-process constraint and dependency budget. (Confirmed 2026-11-14.)
-- [ ] Create the git repository, CI system access (GitHub Actions or equivalent) and a test machine able to run Docker (for PostgreSQL/SQL Server containers).
+- [ ] Create the git repository, CI system access (GitHub Actions or equivalent) and a test machine able to run Docker (for PostgreSQL/SQL Server containers). Setup guides: [Windows](dev/docker-on-windows.md), [Linux](dev/docker-on-linux.md).
 
 **Done when:** no `Open` decision blocks M1–M4. (B-17's contribution policy and support statement may stay open until release.)
 
@@ -56,7 +56,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [ ] Web skeleton: Vite + React + router + Tailwind + shadcn setup, app shell layout (sidebar on desktop, bottom nav on phone), served by Fastify from `dist/web`; dev mode with Vite proxy.
 - [ ] Scheduler skeleton (`jobs/scheduler.ts`) with `job_state` and one demo job; injectable clock.
 - [ ] Test harness: `tests/helpers/testApp.ts` creates an app on a fresh database for the engine given by `TEST_DB` (default `sqlite`, temp file); factories file; Playwright config.
-- [ ] Dockerfile (node:24-slim, non-root, `/data` volume), `compose.yaml` with `postgres` and `mssql` profiles, `deploy/manqi.service` (systemd), `deploy/manqi-winsw.xml`.
+- [ ] Dockerfile (node:24-slim, non-root, `/data` volume), `compose.yaml` with `postgres` and `mssql` profiles (database ports published on `127.0.0.1` only; development credentials and host ports `5432`/`1433` overridable from `.env`; commands must match [dev/docker-on-windows.md](dev/docker-on-windows.md) Step 9 and [dev/docker-on-linux.md](dev/docker-on-linux.md) Step 7; document `:Z` for SELinux bind mounts), `deploy/manqi.service` (systemd), `deploy/manqi-winsw.xml`.
 - [ ] CI workflow: install → `npm run check` → integration matrix (`sqlite`, `postgres:16`, `mcr.microsoft.com/mssql/server:2022-latest`) → e2e → secret scan (gitleaks) → `npm audit --omit=dev`.
 - [ ] `README.md`: run locally, run tests, run with each database.
 
