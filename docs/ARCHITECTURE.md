@@ -217,12 +217,12 @@ ManQI supports exactly one database engine: **PostgreSQL 18+** (DECISIONS A-19, 
 
 ## 7. Data Model
 
-Conceptual tables for release 1. Every business table has `id`, `created_at`, `updated_at`. Site-owned tables have `site_id`. Mutable records edited by several users have `version`. The final column list is written in migration `0001` (M1–M3) and kept in `schema.ts`.
+Conceptual tables for release 1. Every business table has `id`, `created_at`, `updated_at`. Site-owned tables have `site_id`. Mutable records edited by several users have `version`. The final column list is written in the migrations (`0001_platform`, `0002_identity`, …) and kept in `schema.ts`.
 
 | Area | Tables |
 |---|---|
-| Organization & access | `sites` (code, name, IANA `time_zone`), `users` (email, name, `role`, password hash, `disabled_at`), `user_sites`, `sessions`, `api_keys` (name, prefix, hash, site scope, `revoked_at`, `last_used_at`), `settings` (`setting_key`, `setting_value` JSON) |
-| Configuration | `lookups` (`category`, code, label, `sort_order`, `archived_at`) — one table for criticality levels, failure problem/cause/remedy codes, labor categories, units |
+| Organization & access | `sites` (code, name, IANA `time_zone`, `archived_at`), `users` (email, name, `role` = admin/manager/technician/requester, password hash, `is_password_temporary`, `disabled_at`), `user_sites`, `sessions` (SHA-256 `token_hash`, `last_seen_at`, `expires_at`; deleted on logout/expiry, cascade with their user), `api_keys` (name, 8-character `[a-z0-9]` prefix, SHA-256 `key_hash`, `created_by`, `revoked_at`, `last_used_at`), `api_key_sites` (site scope, DECISIONS A-23), `settings` (`setting_key`, `setting_value` JSON) |
+| Configuration | `lookups` (`category` = criticality/failure_problem/failure_cause/failure_remedy/labor_category/unit, code unique per category even when archived, label, `sort_order`, `archived_at`) — one global table, no `site_id` (DECISIONS A-24) |
 | Assets | `asset_types` (name, `field_defs` JSON), `assets` (site, `parent_id`, `kind` = location/equipment/component, type, code, name, status, criticality, `custom_fields` JSON, `search_text`, `version`, `archived_at`) |
 | Work | `work_requests`, `work_orders` (number from sequence `work_order_number_seq`), `wo_checklist_items`, `wo_events` (append-only: status changes, notes, labor, photo links, part consumption references) |
 | PM | `pm_templates` (name, checklist JSON, estimated minutes), `pm_schedules` (asset, template, trigger, interval, anchor, `next_due_on`, meter fields, lead days, priority, assignee, `archived_at`) |

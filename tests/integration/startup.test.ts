@@ -45,7 +45,11 @@ describe('manqi migrate (cli.ts)', () => {
   test('applies pending migrations, then reports up to date', async () => {
     const env = { MANQI_DATABASE_URL: fresh.url };
     const first = await run('src/server/cli.ts', ['migrate'], env);
-    expect(first).toEqual({ code: 0, stdout: 'Applied migrations: 0001_platform\n', stderr: '' });
+    expect(first).toEqual({
+      code: 0,
+      stdout: 'Applied migrations: 0001_platform, 0002_identity\n',
+      stderr: '',
+    });
     expect(await pendingMigrations(fresh.db)).toEqual([]);
 
     const second = await run('src/server/cli.ts', ['migrate'], env);
@@ -185,16 +189,16 @@ describe('start-up (main.ts)', () => {
     expect(await server.exited).toBe(1);
     const fatal = server.logs.find((l) => l.level === 60);
     expect(fatal?.msg).toBe(
-      'The database has pending migrations (0001_platform) and MANQI_AUTO_MIGRATE is false. Run `npm run manqi -- migrate` first.',
+      'The database has pending migrations (0001_platform, 0002_identity) and MANQI_AUTO_MIGRATE is false. Run `npm run manqi -- migrate` first.',
     );
-    expect(await pendingMigrations(fresh.db)).toEqual(['0001_platform']);
+    expect(await pendingMigrations(fresh.db)).toEqual(['0001_platform', '0002_identity']);
   });
 
   test('migrates by default, creates the data directory and serves /health/ready', async () => {
     const env = await baseEnv();
     const server = startServer(env);
     const migrated = await server.waitForLog((l) => l.msg === 'Applied database migrations');
-    expect(migrated.migrations).toEqual(['0001_platform']);
+    expect(migrated.migrations).toEqual(['0001_platform', '0002_identity']);
     await server.waitForLog((l) => l.msg.startsWith('Server listening'));
 
     const res = await fetch(`http://127.0.0.1:${env.MANQI_PORT}/health/ready`);

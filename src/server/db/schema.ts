@@ -14,6 +14,13 @@ export type Database = {
   job_state: JobStateTable;
   audit_events: AuditEventsTable;
   files: FilesTable;
+  sites: SitesTable;
+  users: UsersTable;
+  user_sites: UserSitesTable;
+  sessions: SessionsTable;
+  api_keys: ApiKeysTable;
+  api_key_sites: ApiKeySitesTable;
+  lookups: LookupsTable;
 };
 
 export type SettingsTable = {
@@ -60,6 +67,95 @@ export type FilesTable = {
   owner_id: string | null;
   site_id: string | null;
   uploaded_by: string | null;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+  archived_at: Date | null;
+};
+
+export type SitesTable = {
+  id: string;
+  /** Upper-case. */
+  code: string;
+  name: string;
+  /** IANA time zone, e.g. `Europe/Rome`. */
+  time_zone: string;
+  version: WithDefault<number>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+  archived_at: Date | null;
+};
+
+export type UserRole = 'admin' | 'manager' | 'technician' | 'requester';
+
+export type UsersTable = {
+  id: string;
+  /** Lower-case. */
+  email: string;
+  name: string;
+  role: UserRole;
+  password_hash: string;
+  /** Set by an admin's temporary password: the user must change it at next login. */
+  is_password_temporary: WithDefault<boolean>;
+  disabled_at: Date | null;
+  version: WithDefault<number>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+};
+
+/** Sites of site-scoped users. Admins are global and need no rows. */
+export type UserSitesTable = {
+  user_id: string;
+  site_id: string;
+  created_at: WithDefault<Date>;
+};
+
+export type SessionsTable = {
+  id: Generated<string>;
+  /** SHA-256 (hex) of the opaque session id in the cookie; the id itself is never stored. */
+  token_hash: string;
+  user_id: string;
+  created_at: WithDefault<Date>;
+  last_seen_at: WithDefault<Date>;
+  expires_at: Date;
+};
+
+export type ApiKeysTable = {
+  id: Generated<string>;
+  name: string;
+  /** 8 characters `[a-z0-9]`: the `<prefix>` of `mq_<prefix>_<secret>` and the MQTT username. */
+  prefix: string;
+  /** SHA-256 (hex) of the full key. */
+  key_hash: string;
+  created_by: string;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+  revoked_at: Date | null;
+  last_used_at: Date | null;
+};
+
+/** Sites an API key may act on (DECISIONS A-23). */
+export type ApiKeySitesTable = {
+  api_key_id: string;
+  site_id: string;
+};
+
+export type LookupCategory =
+  | 'criticality'
+  | 'failure_problem'
+  | 'failure_cause'
+  | 'failure_remedy'
+  | 'labor_category'
+  | 'unit';
+
+/** Global (not per-site) configurable codes (DECISIONS A-24). */
+export type LookupsTable = {
+  id: string;
+  category: LookupCategory;
+  /** Upper-case; unique per category, archived rows included. */
+  code: string;
+  label: string;
+  sort_order: WithDefault<number>;
+  version: WithDefault<number>;
   created_at: WithDefault<Date>;
   updated_at: WithDefault<Date>;
   archived_at: Date | null;

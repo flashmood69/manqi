@@ -2,13 +2,21 @@
 // pass `overrides` for the fields a test cares about. Ids are UUIDv7 from newId(), times are
 // fixed. Add a factory with the migration that creates a table.
 
+import { createHash } from 'node:crypto';
 import type { Insertable, Selectable } from 'kysely';
 import type { Db } from '../src/server/db/connection.ts';
 import type {
+  ApiKeySitesTable,
+  ApiKeysTable,
   AuditEventsTable,
   FilesTable,
   JobStateTable,
+  LookupsTable,
+  SessionsTable,
   SettingsTable,
+  SitesTable,
+  UserSitesTable,
+  UsersTable,
 } from '../src/server/db/schema.ts';
 import { newId } from '../src/shared/ids.ts';
 
@@ -88,6 +96,129 @@ export async function insertFile(
       owner_id: null,
       site_id: null,
       uploaded_by: null,
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...overrides,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+/** A unique suffix for codes, emails and prefixes in factories. */
+function unique(): string {
+  return newId().slice(-12).replace('-', '');
+}
+
+export async function insertSite(
+  db: Db,
+  overrides: Partial<Insertable<SitesTable>> = {},
+): Promise<Selectable<SitesTable>> {
+  const suffix = unique().toUpperCase();
+  return db
+    .insertInto('sites')
+    .values({
+      id: newId(),
+      code: `S${suffix}`,
+      name: `Site ${suffix}`,
+      time_zone: 'Europe/Rome',
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...overrides,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+/** A user whose password hash is a placeholder: it never verifies. */
+export async function insertUser(
+  db: Db,
+  overrides: Partial<Insertable<UsersTable>> = {},
+): Promise<Selectable<UsersTable>> {
+  const suffix = unique();
+  return db
+    .insertInto('users')
+    .values({
+      id: newId(),
+      email: `user-${suffix}@example.test`,
+      name: `User ${suffix}`,
+      role: 'technician',
+      password_hash: 'test-placeholder-hash',
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...overrides,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertUserSite(
+  db: Db,
+  values: Pick<Insertable<UserSitesTable>, 'user_id' | 'site_id'> &
+    Partial<Insertable<UserSitesTable>>,
+): Promise<Selectable<UserSitesTable>> {
+  return db
+    .insertInto('user_sites')
+    .values({ created_at: FACTORY_NOW, ...values })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertSession(
+  db: Db,
+  values: Pick<Insertable<SessionsTable>, 'user_id'> & Partial<Insertable<SessionsTable>>,
+): Promise<Selectable<SessionsTable>> {
+  return db
+    .insertInto('sessions')
+    .values({
+      id: newId(),
+      token_hash: createHash('sha256').update(newId()).digest('hex'),
+      created_at: FACTORY_NOW,
+      last_seen_at: FACTORY_NOW,
+      expires_at: new Date(FACTORY_NOW.getTime() + 14 * 24 * 60 * 60 * 1000),
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertApiKey(
+  db: Db,
+  values: Pick<Insertable<ApiKeysTable>, 'created_by'> & Partial<Insertable<ApiKeysTable>>,
+): Promise<Selectable<ApiKeysTable>> {
+  return db
+    .insertInto('api_keys')
+    .values({
+      id: newId(),
+      name: 'Test device',
+      prefix: unique().slice(-8),
+      key_hash: createHash('sha256').update(newId()).digest('hex'),
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertApiKeySite(
+  db: Db,
+  values: Insertable<ApiKeySitesTable>,
+): Promise<Selectable<ApiKeySitesTable>> {
+  return db.insertInto('api_key_sites').values(values).returningAll().executeTakeFirstOrThrow();
+}
+
+export async function insertLookup(
+  db: Db,
+  overrides: Partial<Insertable<LookupsTable>> = {},
+): Promise<Selectable<LookupsTable>> {
+  const suffix = unique().toUpperCase();
+  return db
+    .insertInto('lookups')
+    .values({
+      id: newId(),
+      category: 'criticality',
+      code: `L${suffix}`,
+      label: `Lookup ${suffix}`,
       created_at: FACTORY_NOW,
       updated_at: FACTORY_NOW,
       ...overrides,

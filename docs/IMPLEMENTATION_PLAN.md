@@ -69,7 +69,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 **PRD:** IAM-01–04, IAM-06, WO-10 (foundation). **Decisions:** A-11, B-19.
 
-- [ ] Migration: `sites`, `users`, `user_sites`, `sessions`, `api_keys`, `lookups`.
+- [x] Migration: `sites`, `users`, `user_sites`, `sessions`, `api_keys`, `lookups`. (`0002_identity`; also `api_key_sites`, DECISIONS A-23/A-24.)
 - [ ] `shared/domain/permissions.ts`: the PRD §13 matrix as data + `can(user, action, resource)`; 100% tested, including site scoping.
 - [ ] Password hashing (scrypt) and session service; login/logout/me endpoints; session cookie; CSRF/Origin check; login rate limit.
 - [ ] First-run setup: one-time setup token printed at start on empty DB; `/setup` page; `manqi create-admin` CLI.
