@@ -1,58 +1,78 @@
-// Starts ManQI: configuration → database → migrations → (HTTP server, scheduler, MQTT: later
-// M1 tasks). Until the Fastify logger exists (app.ts task), messages are plain text lines.
+// Starts ManQI: configuration → HTTP app (logger) → database migrations → listen.
+// Scheduler and MQTT are added by later tasks. Logs are JSON lines on stdout; only an invalid
+// configuration (before the logger exists) is reported as plain text on stderr.
 
+import { mkdir, readFile } from 'node:fs/promises';
+import type { FastifyInstance } from 'fastify';
+import { buildApp } from './app.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { createDb } from './db/connection.ts';
 import { migrateToLatest, pendingMigrations } from './db/migrate.ts';
 
-function fail(message: string): never {
+function failPlain(message: string): never {
   process.stderr.write(`${message}\n`);
   process.exit(1);
 }
 
-function describe(err: unknown): string {
-  if (err instanceof AggregateError && err.message === '') return describe(err.errors[0]);
-  if (err instanceof Error) return err.message || err.name;
-  return String(err);
-}
+let app: FastifyInstance | undefined;
 
 async function main(): Promise<void> {
   let loaded: ReturnType<typeof loadConfig>;
   try {
     loaded = loadConfig();
   } catch (err) {
-    if (err instanceof ConfigError) fail(err.message);
+    if (err instanceof ConfigError) failPlain(err.message);
     throw err;
   }
   const { config, warnings } = loaded;
-  for (const warning of warnings) process.stdout.write(`Warning: ${warning}\n`);
+
+  const tls = config.tls
+    ? { cert: await readFile(config.tls.certFile), key: await readFile(config.tls.keyFile) }
+    : null;
 
   const db = createDb({
     databaseUrl: config.databaseUrl,
-    onPoolError: (err) => fail(`Database connection error: ${err.message}`),
+    onPoolError: (err) => app?.log.error({ err }, 'Idle database connection failed'),
   });
-  try {
-    // M14 adds the pre-migration backup here.
-    if (config.autoMigrate) {
-      const applied = await migrateToLatest(db);
-      if (applied.length > 0) {
-        process.stdout.write(`Applied migrations: ${applied.join(', ')}\n`);
-      }
-    } else {
-      const pending = await pendingMigrations(db);
-      if (pending.length > 0) {
-        fail(
-          `The database has pending migrations (${pending.join(', ')}) and MANQI_AUTO_MIGRATE is false. Run \`npm run manqi -- migrate\` first.`,
-        );
-      }
+  const server = buildApp({ db, dataDir: config.dataDir, logLevel: config.logLevel, https: tls });
+  app = server;
+  for (const warning of warnings) server.log.warn(warning);
+
+  // M14 adds the pre-migration backup here.
+  if (config.autoMigrate) {
+    const applied = await migrateToLatest(db);
+    if (applied.length > 0) server.log.info({ migrations: applied }, 'Applied database migrations');
+  } else {
+    const pending = await pendingMigrations(db);
+    if (pending.length > 0) {
+      server.log.fatal(
+        `The database has pending migrations (${pending.join(', ')}) and MANQI_AUTO_MIGRATE is false. Run \`npm run manqi -- migrate\` first.`,
+      );
+      process.exit(1);
     }
-  } finally {
-    await db.destroy();
   }
+
+  await mkdir(config.dataDir, { recursive: true });
+
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, () => {
+      server.log.info({ signal }, 'Shutting down');
+      void server
+        .close()
+        .then(() => db.destroy())
+        .then(() => process.exit(0));
+    });
+  }
+
+  await server.listen({ port: config.port, host: '0.0.0.0' });
 }
 
 try {
   await main();
 } catch (err) {
-  fail(`Start-up failed: ${describe(err)}`);
+  if (app) {
+    app.log.fatal({ err }, 'Start-up failed');
+    process.exit(1);
+  }
+  failPlain(`Start-up failed: ${err instanceof Error ? err.message : String(err)}`);
 }

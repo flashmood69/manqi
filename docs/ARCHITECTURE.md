@@ -233,7 +233,7 @@ Asset hierarchy is a single self-referencing `assets` tree (`kind` distinguishes
 
 - Base path `/api/v1`. JSON in and out. Field names `snake_case` (they match columns and the export format).
 - Request and response bodies are defined once as zod schemas in `src/shared/schemas` and used by both sides.
-- Errors: HTTP status + `{ "error": { "code": "WO_INVALID_TRANSITION", "message": "…", "details": {…} } }`. Codes are stable `UPPER_SNAKE` strings listed in `src/shared/errors.ts`.
+- Errors: HTTP status + `{ "error": { "code": "WO_INVALID_TRANSITION", "message": "…", "details": {…} } }`. Codes are stable `UPPER_SNAKE` strings listed in `src/shared/errors.ts`. Services throw `AppError(code, status, message, details)`; the error handler (`src/server/http/errors.ts`) also maps zod errors to `400 VALIDATION_FAILED` (`details.issues`: `path`, `message`), Fastify's client errors to `BAD_REQUEST`, `PAYLOAD_TOO_LARGE` or `UNSUPPORTED_MEDIA_TYPE`, unknown routes to `404 NOT_FOUND`, and anything else to `500 INTERNAL_ERROR` with a generic message (the error itself is only logged).
 - Lists: `?limit=50&offset=0&sort=-created_at&q=…` → `{ "items": [], "total": 123 }`.
 - Optimistic concurrency: mutating requests on versioned records send `version`. A mismatch returns `409 VERSION_CONFLICT` with the current record.
 - Idempotency: create/command endpoints accept an `op_id` (UUID). Repeats return the original result. Offline sync relies on this.
@@ -248,7 +248,7 @@ Asset hierarchy is a single self-referencing `assets` tree (`kind` distinguishes
 - **Password reset:** an admin sets a temporary password, and the user must change it at next login. No email server is required.
 - **API keys (devices):** `mq_<prefix>_<secret>`; only the SHA-256 is stored, shown once at creation, scoped to sites, revocable, `last_used_at` tracked. They are also used as MQTT passwords.
 - **Uploads:** max 10 MB, allow-list (JPEG, PNG, WebP, PDF) verified by magic bytes, stored under a generated name and served only through an authorized route with `Content-Disposition` and `X-Content-Type-Options: nosniff`.
-- **Headers:** strict CSP (`default-src 'self'`), HSTS when TLS is on, `Referrer-Policy: same-origin`.
+- **Headers:** strict CSP (`default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` on every response (`src/server/http/security.ts`); HSTS (`max-age=31536000`) only when ManQI terminates TLS itself. Later tasks that need more (e.g. `img-src blob:` for photo previews) widen the CSP explicitly.
 - **Rate limits:** login, public request portal, ingest (per key).
 - **Logs** never contain passwords, session ids, API keys or full telemetry payloads.
 
@@ -351,7 +351,9 @@ Development and test only (also in `.env.example`): `MANQI_TEST_DATABASE_URL` (s
 
 HTTPS is required in production. Service workers, camera access and Web Push need a secure context (localhost is exempt for development).
 
-**Health:** `GET /health` (liveness) and `GET /health/ready` (database ping, MQTT state, free space in data dir, scheduler last tick). Logs are JSON lines on stdout.
+**Health:** `GET /health` (liveness) and `GET /health/ready` (database ping, MQTT state, free space in data dir, scheduler last tick). Both are public, so readiness answers only `{ "status": "ready" | "not_ready", "checks": { "<name>": { "status": "ok" | "error", … } } }` with HTTP 200 or 503; failure details go to the log. The database check times out after 2 s. Free space (`data_dir.free_bytes`) is reported only: low space never makes the instance "not ready", only a missing or unreadable data directory does. Each check is added by the task that builds its part (database and data directory in M1). Health requests are logged only at `warn` and above.
+
+**Logs** are JSON lines on stdout (Pino, through Fastify), one line per request start and completion. Credentials are redacted (`authorization`, `cookie`, `set-cookie` headers and `password`, `secret`, `token`, `api_key` fields). Only an invalid configuration, detected before the logger exists, is reported as plain text on stderr. The server listens on `0.0.0.0:MANQI_PORT` and shuts down cleanly on SIGINT/SIGTERM.
 
 **Reference workload (sizing baseline, to be validated in M16):** 5 sites, 100 users (25 concurrent), 20,000 assets, 200,000 work orders, 300 sensors at 1 reading/min, with ManQI and PostgreSQL on one host of 2 vCPU / 4 GB RAM / 40 GB disk.
 

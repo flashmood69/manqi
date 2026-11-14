@@ -1,24 +1,32 @@
-import { execFile } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { pendingMigrations } from '../../src/server/db/migrate.ts';
 import { createFreshDatabase, type FreshDatabase } from '../helpers/testDatabase.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 
-type Run = { code: number; stdout: string; stderr: string };
-
-/** Runs a server entry point as a real process, like `npm start` / `npm run manqi`. */
-async function run(script: string, args: string[], env: Record<string, string>): Promise<Run> {
-  const cleanEnv = Object.fromEntries(
+/** The environment without the developer's own MANQI_* variables. */
+function envWith(vars: Record<string, string>): NodeJS.ProcessEnv {
+  const clean = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith('MANQI_')),
   );
+  return { ...clean, ...vars };
+}
+
+type Run = { code: number; stdout: string; stderr: string };
+
+/** Runs a short-lived entry point (`npm run manqi -- …`) as a real process. */
+async function run(script: string, args: string[], env: Record<string, string>): Promise<Run> {
   try {
     const { stdout, stderr } = await promisify(execFile)(
       process.execPath,
       [path.join(ROOT, script), ...args],
-      { cwd: ROOT, env: { ...cleanEnv, ...env } },
+      { cwd: ROOT, env: envWith(env) },
     );
     return { code: 0, stdout, stderr };
   } catch (err) {
@@ -60,70 +68,175 @@ describe('manqi migrate (cli.ts)', () => {
   });
 });
 
+// ── main.ts: a long-running server ──────────────────────────────
+
+type LogLine = Record<string, unknown> & { level: number; msg: string };
+
+type Server = {
+  logs: LogLine[];
+  stderr: () => string;
+  /** Resolves with the exit code. */
+  exited: Promise<number | null>;
+  waitForLog: (match: (line: LogLine) => boolean, timeoutMs?: number) => Promise<LogLine>;
+  stop: () => Promise<void>;
+};
+
+const running: ChildProcess[] = [];
+
+function startServer(env: Record<string, string>): Server {
+  const child = spawn(process.execPath, [path.join(ROOT, 'src/server/main.ts')], {
+    cwd: ROOT,
+    env: envWith(env),
+  });
+  running.push(child);
+
+  const logs: LogLine[] = [];
+  const waiters: Array<() => void> = [];
+  let stdoutBuffer = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+    stdoutBuffer += chunk;
+    let newline = stdoutBuffer.indexOf('\n');
+    while (newline >= 0) {
+      const text = stdoutBuffer.slice(0, newline);
+      stdoutBuffer = stdoutBuffer.slice(newline + 1);
+      if (text.trim() !== '') logs.push(JSON.parse(text));
+      newline = stdoutBuffer.indexOf('\n');
+    }
+    for (const wake of waiters.splice(0)) wake();
+  });
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    stderr += chunk;
+  });
+  const exited = new Promise<number | null>((resolve) => child.on('exit', (code) => resolve(code)));
+
+  return {
+    logs,
+    stderr: () => stderr,
+    exited,
+    waitForLog: (match, timeoutMs = 15_000) =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error(`log line not seen; logs: ${JSON.stringify(logs)} ${stderr}`)),
+          timeoutMs,
+        );
+        const check = () => {
+          const found = logs.find(match);
+          if (found) {
+            clearTimeout(timer);
+            resolve(found);
+          } else {
+            waiters.push(check);
+          }
+        };
+        check();
+        void exited.then(() => {
+          // Process ended: give pending stdout one last chance, then fail.
+          setTimeout(check, 50);
+        });
+      }),
+    stop: async () => {
+      if (child.exitCode === null) child.kill();
+      await exited;
+    },
+  };
+}
+
+afterEach(async () => {
+  for (const child of running.splice(0)) {
+    if (child.exitCode === null) child.kill();
+  }
+});
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as net.AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
 describe('start-up (main.ts)', () => {
   let fresh: FreshDatabase;
+  let dataDir: string;
   beforeAll(async () => {
     fresh = await createFreshDatabase();
+    dataDir = await mkdtemp(path.join(os.tmpdir(), 'manqi-startup-test-'));
   });
-  afterAll(() => fresh.drop());
+  afterAll(async () => {
+    await fresh.drop();
+    await rm(dataDir, { recursive: true, force: true });
+  });
 
-  test('with MANQI_AUTO_MIGRATE=false and pending migrations, refuses to start', async () => {
-    const result = await run('src/server/main.ts', [], {
+  async function baseEnv(): Promise<Record<string, string>> {
+    return {
       MANQI_DATABASE_URL: fresh.url,
       MANQI_PUBLIC_URL: 'http://localhost:3000',
-      MANQI_AUTO_MIGRATE: 'false',
-    });
-    expect(result.code).toBe(1);
-    expect(result.stderr).toBe(
-      'The database has pending migrations (0001_platform) and MANQI_AUTO_MIGRATE is false. Run `npm run manqi -- migrate` first.\n',
+      MANQI_DATA_DIR: path.join(dataDir, 'data'),
+      MANQI_MQTT_MODE: 'off',
+      MANQI_PORT: String(await freePort()),
+    };
+  }
+
+  test('with MANQI_AUTO_MIGRATE=false and pending migrations, refuses to start', async () => {
+    const server = startServer({ ...(await baseEnv()), MANQI_AUTO_MIGRATE: 'false' });
+    expect(await server.exited).toBe(1);
+    const fatal = server.logs.find((l) => l.level === 60);
+    expect(fatal?.msg).toBe(
+      'The database has pending migrations (0001_platform) and MANQI_AUTO_MIGRATE is false. Run `npm run manqi -- migrate` first.',
     );
     expect(await pendingMigrations(fresh.db)).toEqual(['0001_platform']);
   });
 
-  test('migrates automatically by default', async () => {
-    const result = await run('src/server/main.ts', [], {
-      MANQI_DATABASE_URL: fresh.url,
-      MANQI_PUBLIC_URL: 'http://localhost:3000',
-    });
-    expect(result).toEqual({
-      code: 0,
-      stdout: 'Applied migrations: 0001_platform\n',
-      stderr: '',
-    });
+  test('migrates by default, creates the data directory and serves /health/ready', async () => {
+    const env = await baseEnv();
+    const server = startServer(env);
+    const migrated = await server.waitForLog((l) => l.msg === 'Applied database migrations');
+    expect(migrated.migrations).toEqual(['0001_platform']);
+    await server.waitForLog((l) => l.msg.startsWith('Server listening'));
+
+    const res = await fetch(`http://127.0.0.1:${env.MANQI_PORT}/health/ready`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: 'ready' });
     expect(await pendingMigrations(fresh.db)).toEqual([]);
+    await server.stop();
   });
 
   test('with MANQI_AUTO_MIGRATE=false and an up-to-date database, starts', async () => {
-    const result = await run('src/server/main.ts', [], {
-      MANQI_DATABASE_URL: fresh.url,
-      MANQI_PUBLIC_URL: 'http://localhost:3000',
-      MANQI_AUTO_MIGRATE: 'false',
-    });
-    expect(result).toEqual({ code: 0, stdout: '', stderr: '' });
+    const env: Record<string, string> = { ...(await baseEnv()), MANQI_AUTO_MIGRATE: 'false' };
+    const server = startServer(env);
+    await server.waitForLog((l) => l.msg.startsWith('Server listening'));
+    const res = await fetch(`http://127.0.0.1:${env.MANQI_PORT}/health`);
+    expect(res.status).toBe(200);
+    expect(server.logs.some((l) => l.msg === 'Applied database migrations')).toBe(false);
+    await server.stop();
   });
 
-  test('prints configuration warnings', async () => {
-    const result = await run('src/server/main.ts', [], { MANQI_DATABASE_URL: fresh.url });
-    expect(result.code).toBe(0);
-    expect(result.stdout).toContain('Warning: MANQI_PUBLIC_URL is not set');
+  test('logs configuration warnings', async () => {
+    const env = await baseEnv();
+    const server = startServer({ ...env, MANQI_PUBLIC_URL: '' });
+    const warning = await server.waitForLog((l) => l.level === 40);
+    expect(warning.msg).toMatch(/^MANQI_PUBLIC_URL is not set; using http:\/\/localhost:\d+\./);
+    await server.waitForLog((l) => l.msg.startsWith('Server listening'));
+    await server.stop();
   });
 
-  test('invalid configuration exits with 1 before touching the database', async () => {
-    const result = await run('src/server/main.ts', [], {
-      MANQI_DATABASE_URL: fresh.url,
-      MANQI_PORT: 'abc',
-    });
-    expect(result.code).toBe(1);
-    expect(result.stderr).toContain('MANQI_PORT must be a whole number between 1 and 65535');
+  test('invalid configuration exits with 1 and a plain-text message', async () => {
+    const server = startServer({ ...(await baseEnv()), MANQI_PORT: 'abc' });
+    expect(await server.exited).toBe(1);
+    expect(server.stderr()).toContain('MANQI_PORT must be a whole number between 1 and 65535');
   });
 
-  test('an unreachable database exits with 1 and a readable message', async () => {
-    const result = await run('src/server/main.ts', [], {
+  test('an unreachable database exits with 1 and does not log the password', async () => {
+    const server = startServer({
+      ...(await baseEnv()),
       MANQI_DATABASE_URL: 'postgres://manqi:secret-pw@127.0.0.1:1/manqi',
-      MANQI_PUBLIC_URL: 'http://localhost:3000',
     });
-    expect(result.code).toBe(1);
-    expect(result.stderr).toMatch(/^Start-up failed: /);
-    expect(result.stderr).not.toContain('secret-pw');
+    expect(await server.exited).toBe(1);
+    const fatal = server.logs.find((l) => l.level === 60);
+    expect(fatal?.msg).toBe('Start-up failed');
+    expect(JSON.stringify(server.logs) + server.stderr()).not.toContain('secret-pw');
   });
 });
