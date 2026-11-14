@@ -335,9 +335,9 @@ One artifact, two ways to run it:
 
 | Mode | How |
 |---|---|
-| Docker | `compose.yaml` with two services: `manqi` (volume for `/data`) and `postgres` (`postgres:18`, volume mounted at `/var/lib/postgresql`). `docker compose up -d` gives a working instance. Developers start only the database with `docker compose up -d postgres`. |
-| Native (Linux) | PostgreSQL 18 (distribution or PGDG packages) + Node 26 + `npm ci --omit=dev` + `npm run build:web`. Run `node src/server/main.ts` under the provided **systemd** unit. |
-| Native (Windows Server) | PostgreSQL 18 (official Windows installer, on the same machine or an existing server) + Node 26. Run as a Windows service with the provided **WinSW** XML. IIS may be used as the TLS reverse proxy (response buffering off for `/api/v1/events`). |
+| Docker | `compose.yaml` with two services: `manqi` (volume for `/data`) and `postgres` (`postgres:18`, volume mounted at `/var/lib/postgresql`, port published on `127.0.0.1` only). `docker compose up -d` gives a working instance. Developers start only the database with `docker compose up -d postgres`. The `Dockerfile` builds the SPA in a build stage; the runtime image is `node:26-slim` plus `postgresql-client-18` from the PGDG apt repository (for `pg_dump`), runs as the unprivileged `node` user, and has a `/health` container health check. |
+| Native (Linux) | PostgreSQL 18 (distribution or PGDG packages) + Node 26 + `npm ci --omit=dev` + `npm run build:web`. Run `node src/server/main.ts` under the provided **systemd** unit (`deploy/manqi.service`: user `manqi`, settings in `/etc/manqi/manqi.env`, only `/var/lib/manqi` writable). |
+| Native (Windows Server) | PostgreSQL 18 (official Windows installer, on the same machine or an existing server) + Node 26. Run as a Windows service with the provided **WinSW** XML (`deploy/manqi-winsw.xml`). IIS may be used as the TLS reverse proxy (response buffering off for `/api/v1/events`). |
 
 Configuration is environment variables only (`.env.example` documents all of them). Everything else is in the `settings` table and editable by admins. `src/server/config.ts` validates them at start-up: empty values count as unset; the TLS certificate and key must be set together; `MANQI_MQTT_URL` (`mqtt://`, `mqtts://`, `ws://` or `wss://`) is required in `external` mode; any problem stops start-up with one message listing all of them.
 
@@ -356,7 +356,7 @@ Configuration is environment variables only (`.env.example` documents all of the
 | `MANQI_AUTO_MIGRATE` | `true` | Run migrations at start-up. When `false`, start-up refuses to continue while migrations are pending. |
 | `MANQI_LOG_LEVEL` | `info` | Pino log level |
 
-Development and test only (also in `.env.example`): `MANQI_TEST_DATABASE_URL` (server where integration tests create their databases; default the local compose `postgres`), and `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `MANQI_POSTGRES_HOST_PORT`, which configure the compose `postgres` service and are not read by the app.
+Development and test only (also in `.env.example`): `MANQI_TEST_DATABASE_URL` (server where integration tests create their databases; default the local compose `postgres`), and `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `MANQI_POSTGRES_HOST_PORT`, `MANQI_HOST_PORT`, which configure the compose services and are not read by the app. In Docker the app's `MANQI_DATABASE_URL` is built from the `POSTGRES_*` values in `compose.yaml`.
 
 HTTPS is required in production. Service workers, camera access and Web Push need a secure context (localhost is exempt for development).
 

@@ -1,0 +1,48 @@
+# ManQI as a systemd service on Linux (ARCHITECTURE §14, native mode).
+#
+# Assumed layout (adjust the paths below if yours differ):
+#   /opt/manqi              the ManQI release: `npm ci --omit=dev && npm run build:web` done
+#   /etc/manqi/manqi.env    settings (see .env.example); MANQI_DATA_DIR=/var/lib/manqi
+#   /var/lib/manqi          uploaded files and backups, owned by the `manqi` user
+#
+# Install:
+#   sudo useradd --system --home /var/lib/manqi --shell /usr/sbin/nologin manqi
+#   sudo install -d -o manqi -g manqi -m 750 /var/lib/manqi
+#   sudo install -d -m 750 -g manqi /etc/manqi        # then create /etc/manqi/manqi.env (mode 640)
+#   sudo cp deploy/manqi.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now manqi
+#   journalctl -u manqi -f                            # logs (JSON lines)
+
+[Unit]
+Description=ManQI maintenance management
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=manqi
+Group=manqi
+WorkingDirectory=/opt/manqi
+EnvironmentFile=/etc/manqi/manqi.env
+ExecStart=/usr/bin/node src/server/main.ts
+Restart=on-failure
+RestartSec=5
+# main.ts stops the scheduler, closes connections and exits on SIGTERM.
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# Hardening: the process may write only to its data directory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/manqi
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

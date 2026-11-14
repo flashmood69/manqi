@@ -1,0 +1,60 @@
+# ManQI with Docker Compose (ARCHITECTURE §14).
+#
+#   docker compose up -d postgres      development: only the database (then `npm run dev`)
+#   docker compose up -d --build       ManQI + database, then open http://localhost:3000
+#   docker compose down                stop and remove containers, keep the data
+#   docker compose down -v             delete everything, including the database data
+#
+# Settings come from `.env` next to this file (copy `.env.example`); without it the defaults
+# below are used. The defaults are development values: on a real installation set at least
+# POSTGRES_PASSWORD and MANQI_PUBLIC_URL in `.env`. Use letters and digits in the password,
+# because it is placed in a connection URL.
+#
+# Data lives in named volumes. If you replace one with a folder on the host (a bind mount,
+# e.g. `./data:/data`) on Fedora/RHEL or another SELinux system, add `:Z` (`./data:/data:Z`),
+# otherwise the container is denied access to the folder.
+
+name: manqi
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-manqi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-manqi-dev-password}
+      POSTGRES_DB: ${POSTGRES_DB:-manqi}
+    ports:
+      # Only reachable from this computer. Docker-published ports bypass ufw/firewalld.
+      - "127.0.0.1:${MANQI_POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      # PostgreSQL 18+ images keep their data under /var/lib/postgresql (not …/data).
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  manqi:
+    build: .
+    image: manqi:local
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      MANQI_DATABASE_URL: postgres://${POSTGRES_USER:-manqi}:${POSTGRES_PASSWORD:-manqi-dev-password}@postgres:5432/${POSTGRES_DB:-manqi}
+      MANQI_PUBLIC_URL: ${MANQI_PUBLIC_URL:-}
+      MANQI_LOG_LEVEL: ${MANQI_LOG_LEVEL:-info}
+      # Not built yet (M12); the MQTT port is published when it is.
+      MANQI_MQTT_MODE: "off"
+    ports:
+      # Reachable from the network on purpose: technicians' phones must open it.
+      - "${MANQI_HOST_PORT:-3000}:3000"
+    volumes:
+      - manqi-data:/data
+
+volumes:
+  postgres-data:
+  manqi-data:

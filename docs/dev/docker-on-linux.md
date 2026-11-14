@@ -174,7 +174,7 @@ Milestone M1 adds `compose.yaml` to the repository with two services, `postgres`
 | Start PostgreSQL for development | `docker compose up -d postgres` |
 | See what is running | `docker compose ps` |
 | Follow the database log | `docker compose logs -f postgres` |
-| Open a SQL prompt | `docker compose exec postgres psql -U postgres` |
+| Open a SQL prompt | `docker compose exec postgres psql -U manqi` (the `POSTGRES_USER` from `.env`) |
 | Run the app in development | `npm run dev` |
 | Run all checks / integration tests | `npm run check` / `npm run test:int` |
 | Stop the database (keep data) | `docker compose stop` |

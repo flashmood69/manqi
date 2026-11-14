@@ -1,0 +1,40 @@
+<!--
+  ManQI as a Windows service with WinSW (https://github.com/winsw/winsw, MIT), ARCHITECTURE §14.
+
+  Assumed layout (adjust the paths below if yours differ):
+    C:\ManQI\app          the ManQI release, with production dependencies installed (npm ci,
+                          omitting dev dependencies) and the SPA built (npm run build:web)
+    C:\ManQI\manqi.env    settings (see .env.example), e.g. MANQI_DATA_DIR=C:\ManQI\data
+    C:\ManQI\data         uploaded files and backups
+    PostgreSQL 18 from the official Windows installer (service "postgresql-x64-18"),
+    on this machine or another server (then remove the <depend> line).
+
+  Install (PowerShell as Administrator, in C:\ManQI):
+    1. Download WinSW-x64.exe from the WinSW releases page, save it as C:\ManQI\manqi.exe.
+    2. Copy this file to C:\ManQI\manqi.xml (same name as the .exe).
+    3. .\manqi.exe install ; .\manqi.exe start
+  Logs (JSON lines) are written next to manqi.exe.
+-->
+<service>
+  <id>manqi</id>
+  <name>ManQI</name>
+  <description>ManQI maintenance management</description>
+
+  <executable>C:\Program Files\nodejs\node.exe</executable>
+  <arguments>--env-file="C:\ManQI\manqi.env" src\server\main.ts</arguments>
+  <workingdirectory>C:\ManQI\app</workingdirectory>
+
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <depend>postgresql-x64-18</depend>
+
+  <!-- WinSW stops the process with Ctrl+C; main.ts then shuts down cleanly. -->
+  <stoptimeout>30 sec</stoptimeout>
+  <onfailure action="restart" delay="10 sec" />
+  <resetfailure>1 hour</resetfailure>
+
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+</service>
