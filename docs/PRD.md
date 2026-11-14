@@ -17,7 +17,7 @@ The initial release combines core CMMS capabilities with an IoT ingestion and al
 
 The product's defining commitments are straightforward self-hosting, usable mobile workflows that tolerate intermittent connectivity, MQTT and REST-based sensor ingestion, and exportable data in open formats.
 
-ManQI is deliberately small to operate: it runs as **one application process** with **one database**, which can be SQLite (default, zero setup), PostgreSQL or Microsoft SQL Server, chosen by configuration. A small team must be able to install, back up, upgrade and maintain it.
+ManQI is deliberately small to operate: it runs as **one application process** with **one database**, **PostgreSQL**. With Docker, one command starts both. A small team must be able to install, back up, upgrade and maintain it.
 
 ## 2. Problem and Opportunity
 
@@ -52,7 +52,7 @@ Give small-to-mid-sized maintenance organizations a practical, self-hosted syste
 | Information must lead to action | Prioritize planning, scheduling, follow-up, reports, and measures that support maintenance decisions. |
 | Traceable data | Associate changes and work activity with individual accounts and maintain an audit history. |
 | Few moving parts | One process, one database, one data directory. Every additional component or library must justify its maintenance cost. |
-| Database-portable | Identical behavior on SQLite, PostgreSQL and SQL Server; an installation can move between them with a built-in tool. |
+| One database, used well | PostgreSQL only: one engine to develop, test, back up and operate, used with its native features. |
 
 ## 4. Goals, Outcomes, and Non-Goals
 
@@ -102,7 +102,7 @@ The implementation-principles document includes industry benchmarks as contextua
 |---|---|---|
 | Field Technician (primary) | Find assigned work quickly; inspect asset history; work with poor connectivity; record labor, findings, parts, notes, checklists, and photo evidence. | Mobile PWA, offline access and queued sync, QR scanning, large controls, assignment notifications, fast completion. |
 | Maintenance Manager / Planner | Review asset condition and backlog; define PM; prioritize, plan, schedule, and assign work; follow up on execution; report performance. | Asset hierarchy, work-order management, PM templates and schedules, workload and compliance dashboards, approval/verification workflow, exports. |
-| IT / Systems Administrator | Deploy and maintain the instance; manage users, access, storage, integrations, backups, and upgrades. | Docker or native (Linux/Windows service) deployment, choice of SQLite/PostgreSQL/SQL Server, administration controls, MQTT/REST configuration, audit log, backup/export, security and operational documentation. |
+| IT / Systems Administrator | Deploy and maintain the instance; manage users, access, storage, integrations, backups, and upgrades. | Docker or native (Linux/Windows service) deployment with PostgreSQL, automatic backups, administration controls, MQTT/REST configuration, audit log, backup/export, security and operational documentation. |
 | Work Requester | Submit a maintenance need without requiring a full technician or manager account. | Request portal, request acknowledgement/status as configured. |
 | Operations / Production stakeholder | Identify equipment criticality, coordinate equipment availability, and participate in work prioritization and readiness. | Site-scoped asset and work information, request/workflow visibility, reports. |
 | Implementation core team / trainer | Define the operating process, validate data, test workflows, train users, and support go-live. | Configurable setup, documented workflows, data import/export, testable acceptance criteria and reporting. |
@@ -121,7 +121,7 @@ Priority key: **P0** = required for initial release; **P1** = desirable for init
 | Basic parts and inventory | P0 | Catalog, asset links, stock levels, low-stock/reorder-point notifications, work-order consumption logging. |
 | Reporting and exports | P0 | Operations dashboard, PM, MTTR, workload/completion metrics, CSV and PDF report exports. |
 | Identity, roles, and audit | P0 | Local authentication, role-based access, site scoping, individual accounts, audit log. |
-| Platform and portability | P0 | Single-process deployment (Docker or native), SQLite/PostgreSQL/SQL Server selectable, CSV import, full-instance export/import, automatic SQLite backups. |
+| Platform and operations | P0 | Single-process deployment (Docker Compose or native) on PostgreSQL, CSV import, CSV/JSON export, automatic daily database backups. |
 | External identity providers | P1 | Optional OIDC single sign-on (Google, Microsoft Entra ID, Keycloak, Authentik; LDAP through an OIDC provider). GitHub OAuth and direct LDAP are Later. |
 | Modbus-TCP and OPC-UA | Later | Not required for initial release; planned via bridge/integration. |
 | Corporate finance/procurement/payroll integrations | Later / TBD | The implementation reference describes these integration contexts, but they are not specified as initial ManQI features. |
@@ -245,15 +245,15 @@ MQTT equivalent: topic `manqi/PUMP-03/pressure`, payload `4.2` or `{"v": 4.2, "a
 | IAM-05 | P1 | The system may support optional OpenID Connect single sign-on (e.g. Google, Microsoft Entra ID, Keycloak; LDAP directories through an OIDC provider). | An admin configures one OIDC provider; users are matched by email to existing accounts (no auto-provisioning unless enabled); local admin login remains available for recovery. |
 | IAM-06 | P0 | The system shall maintain an audit log of security-sensitive and business-record changes. | The audit log records actor, action, target, and timestamp and is protected from ordinary-user modification. |
 
-### 7.9 Platform, Portability, and Operations
+### 7.9 Platform and Operations
 
 | ID | Priority | Requirement | Acceptance criteria |
 |---|---:|---|---|
-| PLT-01 | P0 | The system shall run on SQLite, PostgreSQL or Microsoft SQL Server, selected by configuration, with identical functional behavior. | The full automated integration test suite passes on all three engines in CI for every release. |
-| PLT-02 | P0 | The system shall provide a full-instance export and import in an open format that also moves an installation between database engines. | Exporting a seeded SQLite instance and importing it into empty PostgreSQL and SQL Server databases yields identical row counts, checksums of files, and passing smoke tests. |
+| PLT-01 | P0 | The system shall run on PostgreSQL 18 or later, without requiring extensions or superuser rights. | The full automated integration test suite passes on every PostgreSQL version declared supported (DECISIONS B-14) in CI for every release. |
+| PLT-02 | P0 | A full instance shall be exportable in open formats. | The documented procedure (`pg_dump` plain SQL + files directory) is exercised: restoring it into an empty PostgreSQL database and data directory yields a working instance with identical row counts and file checksums. |
 | PLT-03 | P0 | The system shall run as a single application process, deployable as a Docker container or as a native Linux (systemd) or Windows service. | Documented install procedures for each mode are executed successfully on a clean machine. |
 | PLT-04 | P0 | Administrators shall be able to import sites, users, assets, parts/stock and sensors from CSV with a dry-run validation report. | Invalid rows are reported with row number and reason; nothing is written in dry-run; a valid file imports atomically. |
-| PLT-05 | P0 | SQLite installations shall be backed up automatically each day, keeping the last 7 backups; restore shall be documented. | A restore from an automatic backup is exercised in the release test. |
+| PLT-05 | P0 | The database shall be backed up automatically each day (`pg_dump`), keeping the last 7 backups by default; restore shall be documented. | A restore from an automatic backup is exercised in the release test; a missing or failing backup is visible on the admin page and in the readiness check. |
 | PLT-06 | P0 | The system shall expose liveness and readiness health endpoints and structured logs. | Readiness reports database, MQTT, disk space and scheduler state; logs contain no secrets. |
 
 ## 8. Key User Workflows
@@ -336,13 +336,13 @@ flowchart LR
 flowchart TD
     U[Administrator] --> RUN{Docker container<br/>or native service}
     RUN --> APP[manqi process:<br/>API + PWA hosting + MQTT broker<br/>+ scheduler + real-time events]
-    APP --> DB[(SQLite file, PostgreSQL<br/>or SQL Server)]
+    APP --> DB[(PostgreSQL 18+)]
     APP --> DIR[(Data directory:<br/>uploaded files, backups)]
     PWA[Browser / PWA] -->|HTTPS + SSE| APP
     DEV[Devices and gateways] -->|MQTT or HTTPS| APP
 ```
 
-Minimum server guidance is 2 vCPU, 2 GB RAM, 40 GB storage for the reference workload in ARCHITECTURE §14; it is validated in the hardening milestone.
+Minimum server guidance is 2 vCPU, 4 GB RAM, 40 GB storage (ManQI and PostgreSQL on one host) for the reference workload in ARCHITECTURE §14; it is validated in the hardening milestone.
 
 ## 9. Information Architecture and Data Concepts
 
@@ -378,7 +378,7 @@ Core records should support stable identifiers, timestamps, site scope, ownershi
 
 ### 9.2 Data Portability
 
-CSV and JSON export are product principles. Every list view exports CSV and JSON; reports export CSV and PDF; a full-instance export (JSON Lines per table + manifest + attachments) is importable into any supported database engine (PLT-02, DECISIONS B-10, A-17). The physical data model is defined in ARCHITECTURE §7.
+CSV and JSON export are product principles. Every list view exports CSV and JSON; reports export CSV and PDF; a full instance is exported as a `pg_dump` plus the files directory (PLT-02, DECISIONS B-10, A-19). The physical data model is defined in ARCHITECTURE §7.
 
 ## 10. Technical and Deployment Constraints
 
@@ -389,7 +389,7 @@ The binding technical design is [ARCHITECTURE.md](ARCHITECTURE.md). Summary:
 | Language | TypeScript everywhere (Node.js 26 LTS server, browser) |
 | Frontend | React 19 SPA/PWA, Vite, Tailwind CSS + shadcn/ui, TanStack Query, `vite-plugin-pwa` (Workbox) |
 | Backend | Fastify, plain functions (routes → services) |
-| Database access | Kysely query builder; SQLite / PostgreSQL / SQL Server dialects; one migration set |
+| Database | PostgreSQL 18+ via the Kysely query builder and `pg` driver |
 | IoT | Embedded Aedes MQTT broker + REST ingest; optional external broker |
 | Real time | Server-Sent Events |
 | Files | Local data directory |
@@ -398,9 +398,9 @@ The binding technical design is [ARCHITECTURE.md](ARCHITECTURE.md). Summary:
 
 ### 10.1 Deployment Requirements
 
-- Provide Docker (`compose.yaml`, SQLite by default, optional PostgreSQL/SQL Server profiles) and native Linux/Windows service installation guides (PLT-03).
+- Provide Docker (`compose.yaml` with app + PostgreSQL) and native Linux/Windows service installation guides (PLT-03).
 - Keep secrets and administrator credentials out of source-controlled configuration; first-admin bootstrap uses a one-time setup token or CLI.
-- Document the data directory, backup/restore per engine, upgrade/migration, health checks, and recovery procedures before production use.
+- Document the data directory, backup/restore, upgrade/migration, health checks, and recovery procedures before production use.
 - Support Linux servers/VMs, Windows Server, and Raspberry Pi 4/5 (best effort) per DECISIONS B-14; validate sizing against the reference workload.
 - Require HTTPS in production (built-in TLS or existing reverse proxy) because PWA service workers, camera and push need a secure context.
 - Provide a path to use external MQTT brokers while keeping the default installation self-contained.
@@ -422,8 +422,8 @@ The binding technical design is [ARCHITECTURE.md](ARCHITECTURE.md). Summary:
 | NFR-11 | Retention | Apply configurable 90-day default raw telemetry retention and retain hourly/daily aggregates permanently, subject to documented storage and backup behavior. |
 | NFR-12 | Accessibility | WCAG 2.2 AA (DECISIONS B-13): accessible labels, keyboard interaction, sufficient contrast, semantic controls. |
 | NFR-13 | Performance and scale | Meet the targets in DECISIONS B-12 on the reference workload (ARCHITECTURE §14). |
-| NFR-14 | Availability and recovery | Product supports RPO 24 h / RTO 4 h through automatic SQLite backups or documented native backups; operators may set stricter objectives. |
-| NFR-15 | Database portability | All features behave identically on SQLite, PostgreSQL and SQL Server; portability rules in ARCHITECTURE §6 are enforced by review and a three-engine CI matrix. |
+| NFR-14 | Availability and recovery | Product supports RPO 24 h / RTO 4 h through automatic daily `pg_dump` backups; operators may set stricter objectives. |
+| NFR-15 | Database | PostgreSQL is the only supported engine (DECISIONS A-19); database conventions in ARCHITECTURE §6 are enforced by review and CI. |
 | NFR-16 | Simplicity | Runtime dependencies are limited to the budget in ARCHITECTURE §3; any addition requires a recorded decision. A new team member can run the app and the tests from a clean checkout in under 30 minutes. |
 
 ## 12. Analytics and KPI Definitions
@@ -448,7 +448,7 @@ Final matrix for release 1 (DECISIONS B-19). Admin is global; other roles act on
 
 | Capability | Admin | Manager | Technician | Requester |
 |---|:-:|:-:|:-:|:-:|
-| Users, sites, settings, API keys, integrations, export/import | ✓ | – | – | – |
+| Users, sites, settings, API keys, integrations, backups | ✓ | – | – | – |
 | Asset types, lookups (criticality, failure codes, labor categories) | ✓ | ✓ | – | – |
 | Create / edit / archive assets, print QR labels | ✓ | ✓ | – | – |
 | View assets and asset history | ✓ | ✓ | ✓ | name/code only (for requests) |
@@ -481,7 +481,6 @@ The unauthenticated request portal (DECISIONS B-05) is a distinct intake path an
 | Unclear product sizing | Instability on small hardware | Benchmark representative user, asset, photo, and telemetry loads against the proposed minimum profile. |
 | Ambiguous role/approval lifecycle | Inconsistent operations or privilege escalation | Finalize a permission matrix, state transitions, verification ownership, and request intake controls. |
 | Identity stack ambiguity | Integration complexity and implementation rework | Resolved: server-side sessions + OIDC only (DECISIONS A-11, A-12). |
-| Database portability drift | A feature works on one engine and fails on another | Portable conventions (ARCHITECTURE §6), single migration set, mandatory three-engine CI matrix. |
 | Component sprawl over time | Maintenance burden exceeds the small team's capacity | Dependency budget (ARCHITECTURE §3), decision required for every new component, single-process constraint. |
 | AI-generated code quality | Plausible but wrong logic, security gaps | Small milestone tasks, tests first, 100% coverage on domain rules, human review of auth/sync/migration changes (CLAUDE.md). |
 | Operational reporting lacks trustworthy inputs | Misleading KPIs | Define metrics and required fields before build; surface data-quality caveats and avoid unsupported benchmarks as targets. |
@@ -501,7 +500,7 @@ All open decisions have an answer in [DECISIONS.md](DECISIONS.md). The product o
 | OD-07 | Sensor data contract | B-07 | Accepted |
 | OD-08 | Rule semantics | B-08 | Accepted |
 | OD-09 | Authentication and SSO | A-11, A-12 | Accepted |
-| OD-10 | Import and portability | B-10, A-17 | Accepted |
+| OD-10 | Import and portability | B-10, A-19 | Accepted |
 | OD-11 | Notifications | B-11 | Accepted |
 | OD-12 | Production targets | B-12 | Accepted |
 | OD-13 | Accessibility target | B-13 | Accepted |
@@ -555,7 +554,7 @@ The initial release is ready for production evaluation when:
 - PM schedules generate traceable work without unintended duplicates.
 - Reports have documented definitions and reconcile against sample source records.
 - Backup, restore, upgrade, and service-health procedures are documented and exercised.
-- The integration suite passes on SQLite, PostgreSQL and SQL Server, and an export → import between engines has been exercised.
+- The integration suite passes on every supported PostgreSQL version, and a full export/restore (PLT-02) has been exercised.
 - Security review, dependency review, and file-upload validation are complete.
 - Clean-install timing has been tested against the under-10-minute goal and documented prerequisites.
 - Technician usability testing has evaluated the under-60-second representative completion goal.

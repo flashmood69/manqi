@@ -11,6 +11,7 @@
 - **Accepted**: binding; implement as written.
 - **Proposed**: a concrete default chosen so development is never blocked. The coding agent implements it as written. The product owner confirms or changes it at the milestone's human checkpoint. A changed decision updates this file first, then the code.
 - **Open**: must be decided by a human before the milestone listed. The agent must not guess. It stops and asks.
+- **Superseded by X**: no longer applies; decision X replaces it. Kept for history.
 
 To add a decision, append a row/section with the next number. Never renumber.
 
@@ -22,9 +23,9 @@ To add a decision, append a row/section with the next number. Never renumber.
 |---|---|---|---|
 | A-01 | **TypeScript on Node.js 26 LTS** for the server, **React 19** SPA/PWA for the browser, in **one npm package**. | One language for a small team and for the coding agent; shared validation and domain rules between server and offline client. | Accepted |
 | A-02 | **Single process** per installation. No horizontal scaling. | Removes the need for Redis, a job queue, a separate MQTT broker, sticky sessions and distributed locks. | Accepted |
-| A-03 | **Kysely** query builder with SQLite, PostgreSQL and SQL Server dialects. No ORM. | The only mature TypeScript option where one set of migrations and queries targets all three engines. Prisma needs one schema per provider and has no JSON on SQL Server. ORMs hide SQL that must stay portable. | Accepted |
-| A-04 | Portable data conventions: app-generated UUIDv7 ids, ISO-8601 text timestamps, no booleans/enums/decimals/JSON queries/cascades/upserts. See ARCHITECTURE §6. | Each rule removes a known behavior difference between the three engines. | Accepted |
-| A-05 | **SQLite is the default** engine; PostgreSQL and SQL Server are selected by `MANQI_DB_CLIENT`. CI tests all three. | Zero-setup install for small sites, enterprise engines where IT requires them. | Accepted |
+| A-03 | **Kysely** query builder with SQLite, PostgreSQL and SQL Server dialects. No ORM. | The only mature TypeScript option where one set of migrations and queries targets all three engines. Prisma needs one schema per provider and has no JSON on SQL Server. ORMs hide SQL that must stay portable. | Superseded by A-19 (Kysely stays, PostgreSQL dialect only) |
+| A-04 | Portable data conventions: app-generated UUIDv7 ids, ISO-8601 text timestamps, no booleans/enums/decimals/JSON queries/cascades/upserts. See ARCHITECTURE §6. | Each rule removes a known behavior difference between the three engines. | Superseded by A-19 |
+| A-05 | **SQLite is the default** engine; PostgreSQL and SQL Server are selected by `MANQI_DB_CLIENT`. CI tests all three. | Zero-setup install for small sites, enterprise engines where IT requires them. | Superseded by A-19 |
 | A-06 | **Fastify** HTTP server with plain functions (routes → services). No NestJS, no DI, no decorators. | Fewer concepts to learn and maintain. Decorators are incompatible with Node type stripping. | Accepted |
 | A-07 | Server runs `.ts` files directly with **Node 26 type stripping**; only the SPA is built (Vite). | No server build or transpile step. Fallback, if a blocker appears, is `tsx` (record a new decision). | Accepted |
 | A-08 | Uploaded files in a **local directory** (`MANQI_DATA_DIR/files`) behind a small `FileStore` interface. | No object store (e.g. MinIO) to run. Backups are "copy one folder". An S3 implementation can be added later behind the same interface. | Accepted |
@@ -35,9 +36,10 @@ To add a decision, append a row/section with the next number. Never renumber.
 | A-13 | **Offline = technician module only**, using a full "work package" snapshot plus a command outbox. See ARCHITECTURE §10. | Bounded, testable scope; append-only commands remove overwrite conflicts. | Accepted |
 | A-14 | **In-process scheduler** with idempotent jobs and DB unique constraints. No cron library. | Single process (A-02) makes this safe. | Accepted |
 | A-15 | **Biome** for lint + format; **Vitest** for unit/integration/component tests; **Playwright** for e2e. No Jest, ESLint or Prettier. | One tool per job. | Accepted |
-| A-16 | Docker image **and** native run (systemd on Linux, WinSW service on Windows) from the same source tree. | Matches both container and Windows/SQL Server environments. | Accepted |
-| A-17 | Built-in **`manqi export` / `manqi import`** (JSON Lines + manifest + files) to move a whole instance between engines and as the open-format full export. | Makes "switch database" an operation, not a project. | Accepted |
+| A-16 | Docker image **and** native run (systemd on Linux, WinSW service on Windows) from the same source tree. | Matches both container-based and Windows-server environments. | Accepted |
+| A-17 | Built-in **`manqi export` / `manqi import`** (JSON Lines + manifest + files) to move a whole instance between engines and as the open-format full export. | Makes "switch database" an operation, not a project. | Superseded by A-19 (full export = `pg_dump` + files directory) |
 | A-18 | UI text through a minimal `t()` helper with an English dictionary from day one. Additional languages are *Later*. Dates/numbers formatted with `Intl`. | Retro-fitting i18n is expensive; doing it now costs almost nothing. | Accepted |
+| A-19 | **PostgreSQL 18+ is the only supported database** (decided 2026-11-14). Kysely with the PostgreSQL dialect and the `pg` driver; native PostgreSQL types and features per ARCHITECTURE §6 (uuid, timestamptz, boolean, numeric, jsonb, `CHECK`-constrained text for enumerations, sequences, `RETURNING`, `ON CONFLICT`). Automatic daily `pg_dump` backups. Docker installs ship app + PostgreSQL in one `compose.yaml`. Replaces A-03, A-04, A-05 and A-17. | ManQI is developed and maintained by one developer with a coding agent. One engine means one set of behaviors to test, one CI job, no portability helpers, and a schema that uses the database properly. Trade-offs accepted: no zero-setup SQLite install (Docker Compose still gives a one-command install); organizations standardized on SQL Server must run PostgreSQL for ManQI. | Accepted |
 
 ---
 
@@ -108,7 +110,7 @@ Threshold + optional duration + optional hysteresis. One alert per firing episod
 
 - CSV import (UI, with dry-run validation report) for: sites, users, assets (with parent by code and custom fields as `cf.<name>` columns), parts and stock, sensors.
 - CSV and JSON export of every list view (respecting filters and permissions).
-- Full-instance export/import via `manqi export|import` (A-17), including attachments and audit history.
+- Full-instance export: `pg_dump` (plain SQL or custom format) plus a copy of the files directory (A-19, ARCHITECTURE §6.4). No custom export/import tool.
 
 ### B-11 Notifications (closes OD-11) — Accepted
 
@@ -133,7 +135,7 @@ On the reference workload (ARCHITECTURE §14):
 - dashboard < 1 s;
 - sustained ingestion ≥ 50 readings/s with bursts of 500;
 - PWA first load on 4G < 3 s;
-- clean install to dashboard < 10 minutes (Docker + SQLite);
+- clean install to dashboard < 10 minutes (Docker Compose: app + PostgreSQL);
 - backup RPO 24 h (daily automatic backup), RTO 4 h (documented restore).
 
 No availability SLA is promised by the product; it depends on the operator.
@@ -144,8 +146,8 @@ WCAG 2.2 level AA for all screens; automated axe checks in e2e on key screens pl
 
 ### B-14 Supported platforms (closes OD-14) — Accepted
 
-- **Server:** Linux x64/arm64 (Docker or native), Windows Server 2019+ (native), Raspberry Pi 4/5 with 4 GB+ (64-bit OS, SQLite, reduced workload — "best effort").
-- **Databases:** SQLite 3.45+ (bundled), PostgreSQL 18+, SQL Server 2022+ (CI tests 2022 and 2025; development uses the newest, 2025). Azure SQL Database is expected to work because it runs the current SQL Server engine, but it is not tested and therefore "best effort". Rule: a database version is supported only if CI tests it. When a new major version of an engine is released, CI tests it alongside the current minimum before it is declared supported.
+- **Server:** Linux x64/arm64 (Docker or native), Windows Server 2019+ (native), Raspberry Pi 4/5 with 4 GB+ (64-bit OS, ManQI and PostgreSQL on the same device, reduced workload — "best effort").
+- **Database:** PostgreSQL 18+ only (A-19); CI tests 18. Managed PostgreSQL services (Azure, AWS, Google Cloud) are expected to work because ManQI needs no extensions or superuser rights, but they are not tested and therefore "best effort". Rule: a PostgreSQL version is supported only if CI tests it. When a new major version is released, CI tests it alongside the current minimum before it is declared supported.
 - **Browsers:** latest two major versions of Chrome, Edge, Firefox, Safari; iOS Safari 16.4+ and Android Chrome for the PWA.
 
 ### B-15 Inventory transactions (closes OD-15) — Accepted
@@ -172,7 +174,7 @@ Obligations this creates for ManQI releases:
 1. **Third-party notices.** Release artifacts (the Docker image and the built SPA bundle) contain third-party code, so each release ships a `THIRD_PARTY_NOTICES` file listing every bundled package with its license text. It is generated at release time (M16).
 2. **MPL-2.0 (`web-push`).** It is used unmodified as a separate package, which is allowed. If ManQI ever modifies its source files, those modified files must stay under MPL-2.0 and be published.
 3. **Apache-2.0 dependencies** (e.g. Playwright, TypeScript, the Roboto fonts bundled by pdfmake). Keep their `NOTICE` content in `THIRD_PARTY_NOTICES` where they ship in a release artifact.
-4. **Not part of the distribution.** The SQL Server container image used by the optional `mssql` Compose profile and in CI is pulled by the operator under Microsoft's own terms. ManQI does not redistribute it. The Debian-based Node base image's system packages are separate programs aggregated in the image, not linked into ManQI.
+4. **Not part of the distribution.** The PostgreSQL container image used by `compose.yaml` and in CI is pulled by the operator under the PostgreSQL License (permissive). ManQI does not redistribute it. The Debian-based Node base image's system packages, including the PostgreSQL client tools (`pg_dump`), are separate programs aggregated in the image, not linked into ManQI.
 5. **New dependencies** must keep this compatibility. Allowed: MIT, ISC, BSD-2/3-Clause, 0BSD, Apache-2.0, MPL-2.0 (unmodified). Not allowed: GPL, LGPL, AGPL, SSPL, BUSL, "Commons Clause" or any non-OSI license.
 
 **Project status and ownership.** ManQI is an independent spare-time project. Copyright stays with its contributors ("The ManQI contributors"). Any organization, including the author's employer, uses it under the same MIT license as everyone else; no separate transfer or agreement is needed. Organization-specific setup lives in each installation's configuration and data, never in this repository. The repository must never contain an organization's real data (asset lists, names, plant layouts, screenshots of real installations).
@@ -182,7 +184,7 @@ Obligations this creates for ManQI releases:
 - **Inbound = outbound.** Every contribution is accepted under the MIT License, the same license the project is distributed under. There is no separate contributor license agreement (CLA).
 - **Developer Certificate of Origin (DCO 1.1, <https://developercertificate.org>).** Every commit carries a `Signed-off-by: Name <email>` line (`git commit -s`). By adding it, the contributor certifies they have the right to submit the code under the project license. This matters for contributors whose employers may have rights to their work: the sign-off confirms they checked. Use a name you are known by and an email you control (GitHub's `noreply` address is fine).
 - CI checks sign-offs on pull requests once the repository accepts outside contributions.
-- Contributions follow `CLAUDE.md` rules (portability, tests, dependency budget) whether written by hand or with an AI agent. The contributor remains responsible for code generated by tools they use.
+- Contributions follow `CLAUDE.md` rules (database conventions, tests, dependency budget) whether written by hand or with an AI agent. The contributor remains responsible for code generated by tools they use.
 
 **Support statement.**
 
@@ -195,7 +197,7 @@ Obligations this creates for ManQI releases:
 
 | File | Content |
 |---|---|
-| `README.md` | What ManQI is, screenshot, quick start (Docker + SQLite), links to docs, license badge |
+| `README.md` | What ManQI is, screenshot, quick start (Docker Compose), links to docs, license badge |
 | `CONTRIBUTING.md` | Dev setup (links to `docs/dev/`), workflow, DCO sign-off, PR checklist mirroring the CLAUDE.md Definition of Done |
 | `CODE_OF_CONDUCT.md` | Contributor Covenant 2.1, with a contact address for reports |
 | `SECURITY.md` | Supported versions and private vulnerability reporting, as above |

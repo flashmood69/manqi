@@ -10,9 +10,9 @@
 
 ## Why you need Docker for ManQI
 
-ManQI must work on three databases: SQLite, PostgreSQL and SQL Server (see [ARCHITECTURE §6](../ARCHITECTURE.md)). SQLite needs nothing: it is just a file. To test against **PostgreSQL** and **SQL Server** on your PC without installing them permanently, you run them in **Docker containers**. Each one starts with one command, can be thrown away and recreated at any time, and doesn't touch the rest of your system.
+ManQI stores its data in **PostgreSQL** (see [ARCHITECTURE §6](../ARCHITECTURE.md)). Instead of installing PostgreSQL permanently on your PC, you run it in a **Docker container**. It starts with one command, can be thrown away and recreated at any time, and doesn't touch the rest of your system.
 
-You do **not** need Docker for everyday development on SQLite (`npm run dev`, `npm test`). You need it when you run the integration tests on the other two databases, or when you try the ManQI Docker image itself.
+You need Docker for everyday development: `npm run dev` and the integration tests (`npm run check`) talk to that PostgreSQL container. Only the fast unit tests (`npm test`) run without it. Docker is also how ManQI itself is installed for users.
 
 ## Five words you need to know
 
@@ -22,7 +22,7 @@ You do **not** need Docker for everyday development on SQLite (`npm run dev`, `n
 | **Container** | A running (or stopped) instance of an image: an isolated process on your machine with its own filesystem and network. |
 | **Volume** | Storage that belongs to a container and survives restarts. Deleting the volume deletes the database data. |
 | **Port mapping** | Connects a port on your PC (e.g. `localhost:5432`) to the port inside the container. |
-| **Compose** | A file (`compose.yaml`) describing several containers. `docker compose up` starts them all. ManQI's file has **profiles** (`postgres`, `mssql`), so you start only the database you need. |
+| **Compose** | A file (`compose.yaml`) describing several containers. `docker compose up` starts them all. ManQI's file has two services, `manqi` (the app) and `postgres` (the database); during development you start only `postgres`. |
 
 ---
 
@@ -35,8 +35,8 @@ free -h           # memory
 df -h ~           # free disk space
 ```
 
-- **Architecture.** PostgreSQL runs on both `x86_64` and `aarch64`. **The SQL Server image runs only on `x86_64`.** On an ARM machine (e.g. a Raspberry Pi or an ARM laptop), test SQL Server in CI or on an x86_64 machine instead.
-- **Memory and disk.** 8 GB RAM or more; the SQL Server container alone needs 2 GB. At least 20 GB of free disk space.
+- **Architecture.** Both `x86_64` and `aarch64` (ARM, e.g. a Raspberry Pi) work: the PostgreSQL and Node images exist for both.
+- **Memory and disk.** 8 GB RAM or more. At least 20 GB of free disk space.
 - **sudo.** You need administrator rights (`sudo`) to install Docker.
 
 ## Step 2 — Docker Engine, not Docker Desktop
@@ -153,62 +153,43 @@ docker exec -it pg-try psql -U postgres
 
 Type `SELECT version();` then `\q` to quit.
 
-**SQL Server** (x86_64 only; needs 2 GB of free memory; the image is about 1.5 GB to download):
-
-```bash
-docker run --name mssql-try -e "ACCEPT_EULA=Y" -e 'MSSQL_SA_PASSWORD=Dev_Passw0rd!' -e "MSSQL_PID=Developer" -p 127.0.0.1:1433:1433 -d mcr.microsoft.com/mssql/server:2025-latest
-docker logs -f mssql-try
-```
-
-Wait for *"SQL Server is now ready for client connections"*, then press `Ctrl + C` to stop following the log. The container keeps running.
-
-- `ACCEPT_EULA=Y` accepts Microsoft's license for the container, and `MSSQL_PID=Developer` selects the free Developer edition. It may only be used for development and testing, never for production.
-- The `sa` password must be at least 8 characters and contain 3 of these 4: upper case, lower case, digits, symbols. Otherwise the container stops immediately. Use **single quotes** around it in bash, so that `!` and `$` are not interpreted by the shell.
-
-Run a query with the client tool shipped inside the image:
-
-```bash
-docker exec -it mssql-try /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Dev_Passw0rd!' -C -Q "SELECT @@VERSION"
-```
-
-(`-C` trusts the container's self-signed certificate.) Graphical clients that work on Linux include DBeaver and the VS Code *SQL Server (mssql)* and *PostgreSQL* extensions. For SQL Server, connect to `localhost`, login `sa`, and enable *Trust server certificate*.
+To browse the database with a graphical tool, connect pgAdmin, DBeaver or the VS Code *PostgreSQL* extension to host `localhost`, port `5432`, user `postgres`, password `devpassword`.
 
 **Clean up the practice run:**
 
 ```bash
-docker rm -f pg-try mssql-try
+docker rm -f pg-try
 ```
 
-`rm -f` stops and deletes the containers. The downloaded images stay cached, so the next start is fast.
+`rm -f` stops and deletes the container. The downloaded images stay cached, so the next start is fast.
 
 ---
 
 ## Step 7 — Using Docker with ManQI (after milestone M1)
 
-Milestone M1 adds `compose.yaml` to the repository with two optional database profiles, bound to `127.0.0.1`. Development credentials and host ports come from your local `.env` file, copied from `.env.example`, which is never committed. Then:
+Milestone M1 adds `compose.yaml` to the repository with two services, `postgres` (bound to `127.0.0.1`) and `manqi`. Development credentials and the host port come from your local `.env` file, copied from `.env.example`, which is never committed. Then:
 
 | Task | Command (from the repository folder) |
 |---|---|
-| Start PostgreSQL | `docker compose --profile postgres up -d` |
-| Start SQL Server | `docker compose --profile mssql up -d` |
-| Start both | `docker compose --profile postgres --profile mssql up -d` |
+| Start PostgreSQL for development | `docker compose up -d postgres` |
 | See what is running | `docker compose ps` |
-| Follow a database log | `docker compose logs -f postgres` (or `mssql`) |
-| Run integration tests on PostgreSQL | `TEST_DB=postgres npm run test:int` |
-| Run integration tests on SQL Server | `TEST_DB=mssql npm run test:int` |
-| Stop databases (keep data) | `docker compose --profile postgres --profile mssql stop` |
-| Stop and remove containers (keep data) | `docker compose --profile postgres --profile mssql down` |
-| **Delete everything including data** (fresh start) | `docker compose --profile postgres --profile mssql down -v` |
-| Run ManQI itself in Docker (SQLite) | `docker compose up -d --build`, then open <http://localhost:3000> |
+| Follow the database log | `docker compose logs -f postgres` |
+| Open a SQL prompt | `docker compose exec postgres psql -U postgres` |
+| Run the app in development | `npm run dev` |
+| Run all checks / integration tests | `npm run check` / `npm run test:int` |
+| Stop the database (keep data) | `docker compose stop` |
+| Stop and remove containers (keep data) | `docker compose down` |
+| **Delete everything including data** (fresh start) | `docker compose down -v` |
+| Run ManQI itself in Docker (app + database) | `docker compose up -d --build`, then open <http://localhost:3000> |
 
-In bash, `TEST_DB=postgres npm run …` sets the variable for that one command only, so nothing needs resetting afterwards. Integration tests create and drop their own test databases, so you rarely need to reset anything by hand.
+Integration tests create and drop their own test databases, so you rarely need to reset anything by hand.
 
 ## Step 8 — Daily routine
 
 1. Make sure Docker is running: `systemctl is-active docker`, or `sudo systemctl start docker` if you disabled start at boot.
-2. `docker compose --profile postgres --profile mssql up -d` before running cross-database tests.
-3. Work as usual. SQLite tests need none of this.
-4. `docker compose --profile postgres --profile mssql stop` when done.
+2. `docker compose up -d postgres` in the repository folder.
+3. Work as usual (`npm run dev`, `npm run check`).
+4. `docker compose stop` when done.
 
 ## Housekeeping
 
@@ -228,11 +209,10 @@ docker system prune       # delete stopped containers, unused networks and dangl
 | `Cannot connect to the Docker daemon … Is the docker daemon running?` | `sudo systemctl start docker`. Check errors with `sudo journalctl -u docker --since "10 min ago"`. |
 | `docker: 'compose' is not a docker command` | The Compose plugin is missing: install `docker-compose-plugin` (Step 3). Don't use the old standalone `docker-compose` (with a hyphen). |
 | `Ports are not available` / `address already in use` | Something else uses the port, often a locally installed PostgreSQL. Check with `sudo ss -ltnp \| grep 5432`. Stop it (`sudo systemctl stop postgresql`) or use another host port, e.g. `-p 127.0.0.1:15432:5432`. After M1, set the alternative port in `.env`. |
-| SQL Server container stops right after starting | Check `docker logs <name>`. Usually the password is too weak, there is less than 2 GB of free memory, or the machine is ARM (unsupported, see Step 1). |
-| `exec format error` | The image doesn't support your CPU architecture. On ARM, this is expected for SQL Server. |
+| `exec format error` | The image doesn't support your CPU architecture. Check `uname -m` and use an image published for it. |
 | Permission denied on files in `./data` when running ManQI in Docker | The ManQI container runs as a non-root user (UID 1000). If your UID differs (`id -u`), run `sudo chown -R 1000:1000 ./data`, or remove `./data` and let the container create it. |
 | Fedora/RHEL: permission denied on bind-mounted folders | SELinux labeling. Add `:Z` to the volume, e.g. `./data:/data:Z` (ManQI's `compose.yaml` will document this). |
-| Very slow first start | The first `run`/`up` downloads images (PostgreSQL ~150 MB, SQL Server ~1.5 GB). Later starts take seconds. |
+| Very slow first start | The first `run`/`up` downloads images (PostgreSQL about 150 MB). Later starts take seconds. |
 | Company proxy blocks downloads | Configure a proxy for the Docker daemon: <https://docs.docker.com/engine/daemon/proxy/>. Ask IT for the address. |
 
 ## Uninstalling

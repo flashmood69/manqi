@@ -27,7 +27,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 ## 3. Global Quality Gates (every task)
 
-`npm run check` must pass before a task is complete. It runs Biome, `tsc --noEmit`, the unit tests with coverage thresholds, and the integration tests on SQLite. CI additionally runs the integration tests on PostgreSQL and SQL Server, and Playwright e2e. Details and the full Definition of Done are in `CLAUDE.md`.
+`npm run check` must pass before a task is complete. It runs Biome, `tsc --noEmit`, the unit tests with coverage thresholds, and the integration tests against PostgreSQL (`docker compose up -d postgres` must be running). CI additionally runs Playwright e2e. Details and the full Definition of Done are in `CLAUDE.md`.
 
 ---
 
@@ -37,30 +37,30 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 - [x] Product owner reads DECISIONS.md Part B; changes any Proposed default they disagree with. (All accepted 2026-11-14.)
 - [x] Developer reads ARCHITECTURE.md; confirms stack, single-process constraint and dependency budget. (Confirmed 2026-11-14.)
-- [ ] Create the git repository, CI system access (GitHub Actions or equivalent) and a test machine able to run Docker (for PostgreSQL/SQL Server containers). Setup guides: [Windows](dev/docker-on-windows.md), [Linux](dev/docker-on-linux.md).
+- [x] Create the git repository, CI system access (GitHub Actions or equivalent) and a test machine able to run Docker (for the PostgreSQL container). (Done 2026-11-14: private GitHub repository, GitHub Actions for CI, Docker Desktop on the developer PC.) Setup guides: [Windows](dev/docker-on-windows.md), [Linux](dev/docker-on-linux.md).
 
 **Done when:** no `Open` decision blocks M1–M4.
 
 ---
 
-## M1 — Foundation and database portability
+## M1 — Foundation and database layer
 
-**PRD:** PLT-01, PLT-03, PLT-06, NFR-15, NFR-16. **Goal:** an empty but complete skeleton where one table works identically on three databases.
+**PRD:** PLT-01, PLT-03, PLT-06, NFR-15, NFR-16. **Goal:** an empty but complete skeleton running on PostgreSQL, with CI, tests and Docker in place.
 
 - [ ] Project scaffold per ARCHITECTURE §4: `package.json` (`"license": "MIT"`, `"engines": { "node": ">=26" }`) scripts (`dev`, `check`, `test`, `test:int`, `test:e2e`, `build:web`, `start`, `manqi`), strict `tsconfig.json` (§3.4), `biome.json`, `.env.example`, `.gitignore`.
 - [ ] `config.ts`: parse and validate all env vars of ARCHITECTURE §14 with zod; clear startup error messages.
-- [ ] `db/connection.ts`: Kysely instance for `sqlite` / `postgres` / `mssql` with engine settings (§6.3); `db/columns.ts` portable column helpers (§6.1); `db/errors.ts` (`isUniqueViolation`, `isForeignKeyViolation` for all three); `db/paginate.ts`; `db/sql.ts` (`likeContains`); `db/insertChunked.ts`. Unit/integration tests for each helper on all three engines.
-- [ ] Migration runner + migration `0001_platform` (`settings`, `counters`, `job_state`, `audit_events`, `files`); `manqi migrate` CLI command; auto-migrate at start-up (with SQLite pre-backup).
+- [ ] `db/connection.ts`: Kysely PostgreSQL dialect with a `pg` pool and the type parsers of ARCHITECTURE §6.1 (`int8`, `numeric` → number; `date` → string); `db/errors.ts` (`isUniqueViolation`, `isForeignKeyViolation`, `isCheckViolation` by SQLSTATE); `db/sql.ts` (`likeContains`). Integration tests for each helper.
+- [ ] Migration runner + migration `0001_platform` (`settings`, `job_state`, `audit_events`, `files`); `manqi migrate` CLI command; auto-migrate at start-up (the pre-migration backup is added in M14).
 - [ ] `app.ts` Fastify factory: JSON error handler with stable error codes, request logging with redaction, security headers, `/health` and `/health/ready`.
 - [ ] Shared basics: `ids.ts` (UUIDv7 + tests), `errors.ts`, `i18n` `t()` helper with `en.json`, `csv.ts` (RFC 4180 parse/stringify + tests).
 - [ ] Web skeleton: Vite + React + router + Tailwind + shadcn setup, app shell layout (sidebar on desktop, bottom nav on phone), served by Fastify from `dist/web`; dev mode with Vite proxy.
 - [ ] Scheduler skeleton (`jobs/scheduler.ts`) with `job_state` and one demo job; injectable clock.
-- [ ] Test harness: `tests/helpers/testApp.ts` creates an app on a fresh database for the engine given by `TEST_DB` (default `sqlite`, temp file); factories file; Playwright config.
-- [ ] Dockerfile (node:26-slim, non-root, `/data` volume), `compose.yaml` with `postgres` and `mssql` profiles (database ports published on `127.0.0.1` only; development credentials and host ports `5432`/`1433` overridable from `.env`; commands must match [dev/docker-on-windows.md](dev/docker-on-windows.md) Step 9 and [dev/docker-on-linux.md](dev/docker-on-linux.md) Step 7; document `:Z` for SELinux bind mounts; SQL Server image `mcr.microsoft.com/mssql/server:2025-latest`; PostgreSQL image `postgres:18`, whose data volume mounts at `/var/lib/postgresql` — not `…/data` as in versions ≤ 17), `deploy/manqi.service` (systemd), `deploy/manqi-winsw.xml`.
-- [ ] CI workflow: install → `npm run check` → integration matrix (`sqlite`, `postgres:18`, `mcr.microsoft.com/mssql/server:2022-latest`, `mcr.microsoft.com/mssql/server:2025-latest`) → e2e → secret scan (gitleaks) → `npm audit --omit=dev`.
-- [ ] `README.md`: run locally, run tests, run with each database.
+- [ ] Test harness: `tests/helpers/testApp.ts` creates an app on a fresh PostgreSQL database per test file, cloned from a migrated template database (ARCHITECTURE §15); test database URL from `MANQI_TEST_DATABASE_URL` (default: the local compose `postgres`); factories file; Playwright config.
+- [ ] Dockerfile (node:26-slim with `postgresql-client-18` from the PGDG apt repository for `pg_dump`, non-root, `/data` volume), `compose.yaml` with `manqi` and `postgres` services (`docker compose up -d postgres` starts only the database; port published on `127.0.0.1` only; development credentials and host port `5432` overridable from `.env`; commands must match [dev/docker-on-windows.md](dev/docker-on-windows.md) Step 9 and [dev/docker-on-linux.md](dev/docker-on-linux.md) Step 7; document `:Z` for SELinux bind mounts; PostgreSQL image `postgres:18`, whose data volume mounts at `/var/lib/postgresql` — not `…/data` as in versions ≤ 17), `deploy/manqi.service` (systemd), `deploy/manqi-winsw.xml`.
+- [ ] CI workflow: install → `npm run check` → `postgres:18` service container → e2e → secret scan (gitleaks) → `npm audit --omit=dev`.
+- [ ] `README.md`: run locally, run tests, run with Docker Compose.
 
-**Done when:** CI is green on all three engines; `docker compose up` serves the app shell and `/health/ready` reports OK; a deliberately failing test fails CI.
+**Done when:** CI is green; `docker compose up -d` serves the app shell and `/health/ready` reports OK; a deliberately failing test fails CI.
 **Human checkpoint:** a developer clones on a clean machine and runs app + tests in < 30 minutes following README only.
 
 ---
@@ -80,7 +80,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [ ] CSV import framework (dry-run report, atomic apply) — first used for users and sites.
 - [ ] Integration tests: every route × role × foreign-site denial; revoked/expired session rejected.
 
-**Done when:** permission and site-isolation tests pass on all engines; audit events appear for every admin change.
+**Done when:** permission and site-isolation tests pass; audit events appear for every admin change.
 **Human checkpoint:** developer reviews auth code line by line.
 
 ---
@@ -108,7 +108,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 - [ ] Migration: `work_requests`, `work_orders`, `wo_checklist_items`, `wo_events`.
 - [ ] `shared/domain/workorder.ts`: state machine exactly as B-02 (transitions, roles, required reasons); 100% tested.
-- [ ] WO numbering via `counters`; create/edit (versioned), assign, prioritize, plan fields, cancel; `op_id` idempotency.
+- [ ] WO numbering via the `work_order_number_seq` sequence; create/edit (versioned), assign, prioritize, plan fields, cancel; `op_id` idempotency.
 - [ ] Transition endpoint (`POST /work-orders/:id/transition`) recording `wo_events`.
 - [ ] Checklist items (add/reorder/required) and notes.
 - [ ] Work requests: in-app submission (all roles), review queue, convert to WO, reject with reason.
@@ -148,7 +148,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [ ] PM schedule UI (per asset and global list with next due); forecast of next 90 days.
 - [ ] PM compliance view per B-18 (period, site filter, due/completed/late/cancelled populations).
 
-**Done when:** integration test runs the job twice for the same instant → one WO; time-travel tests across DST pass on all engines.
+**Done when:** integration test runs the job twice for the same instant → one WO; time-travel tests across DST pass.
 **Human checkpoint:** planner validates generated work for a sample of real PM plans.
 
 ---
@@ -163,7 +163,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [ ] `inventory.low_stock` job with once-per-crossing semantics; low-stock list.
 - [ ] CSV import/export of parts and stock.
 
-**Done when:** concurrent consumption test (parallel requests) keeps `on_hand` = sum of ledger on all engines.
+**Done when:** concurrent consumption test (parallel requests) keeps `on_hand` = sum of ledger.
 **Human checkpoint:** storekeeper/planner checks a consume/return round trip.
 
 ---
@@ -192,7 +192,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [ ] CSV and JSON export for every list and report (permission-filtered, with period/filter header in CSV comment row or metadata).
 - [ ] PDF generation (pdfmake) for the reports in B-16.
 
-**Done when:** fixture-based reconciliation tests pass on all engines; a 2,000-row PDF renders in < 10 s.
+**Done when:** fixture-based reconciliation tests pass; a 2,000-row PDF renders in < 10 s.
 **Human checkpoint:** product owner reconciles one month of pilot-like data by hand.
 
 ---
@@ -242,7 +242,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [ ] Asset sensor panel: latest values, 24 h/7 d/90 d charts (raw or rollups by range).
 - [ ] Contract tests for valid/invalid REST and MQTT messages; integration test with a real MQTT client against the embedded broker.
 
-**Done when:** a sample publisher script (`scripts/simulate-sensors.ts`) streams to both REST and MQTT; readings and rollups are correct on all engines.
+**Done when:** a sample publisher script (`scripts/simulate-sensors.ts`) streams to both REST and MQTT; readings and rollups are correct.
 **Human checkpoint:** IT admin connects one real gateway or an external broker (Mosquitto/EMQX).
 
 ---
@@ -262,18 +262,17 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 ---
 
-## M14 — Portability and operations
+## M14 — Backups and operations
 
-**PRD:** PLT-02, PLT-05, NFR-07, NFR-14. **Decisions:** A-17, B-10.
+**PRD:** PLT-02, PLT-05, NFR-07, NFR-14. **Decisions:** A-19, B-10.
 
-- [ ] `manqi export` / `manqi import` (JSON Lines + manifest + files; verify counts and checksums; refuse non-empty target).
-- [ ] CI job: seed SQLite → export → import into PostgreSQL and SQL Server → run smoke tests.
-- [ ] `backup.sqlite` job + `manqi backup` command; restore procedure.
-- [ ] Admin page: version, migration level, DB engine, data-dir usage, last backup, job status, MQTT status.
-- [ ] Operations guide `docs/OPERATIONS.md`: install (Docker, Linux, Windows), TLS options, upgrade, backup/restore per engine, switching engine, troubleshooting.
+- [ ] `backup.daily` job + `manqi backup` command (`pg_dump --format=custom`, retention, `pg_dump` version check); pre-migration backup at start-up; backup status in `/health/ready`.
+- [ ] CI job: seed database → `pg_dump` → restore into an empty database → smoke tests and row-count/file-checksum comparison (PLT-02).
+- [ ] Admin page: version, migration level, PostgreSQL version, data-dir usage, last backup, job status, MQTT status.
+- [ ] Operations guide `docs/OPERATIONS.md`: install (Docker Compose, Linux, Windows with the PostgreSQL installer), TLS options, upgrade, backup/restore with `pg_restore`, full export, using an existing PostgreSQL server, troubleshooting.
 
-**Done when:** the cross-engine CI job is green; a restore from automatic backup is demonstrated.
-**Human checkpoint:** IT admin performs an install on Windows + SQL Server using only OPERATIONS.md.
+**Done when:** the backup/restore CI job is green; a restore from an automatic backup is demonstrated.
+**Human checkpoint:** IT admin performs a native Windows install (PostgreSQL installer + ManQI service) using only OPERATIONS.md.
 
 ---
 
@@ -290,7 +289,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 **PRD:** §16.5 acceptance gate; NFR-01–16.
 
-- [ ] Performance: load script (`scripts/load.ts` with autocannon or k6) on the reference workload; compare with B-12; fix hot spots (indexes) — on SQLite and on the larger engine used by the pilot.
+- [ ] Performance: load script (`scripts/load.ts` with autocannon or k6) on the reference workload; compare with B-12; fix hot spots (indexes, `EXPLAIN ANALYZE`) on PostgreSQL with the reference-workload hardware.
 - [ ] Security: review against ARCHITECTURE §9; dependency audit; container scan; manual test of auth, uploads, sync, ingest abuse; fix all high/critical.
 - [ ] Accessibility: axe on all main screens + manual keyboard pass (B-13).
 - [ ] Clean-install timing test (< 10 min to dashboard) on Docker and on Windows native.

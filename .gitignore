@@ -7,17 +7,14 @@ dist/
 .vite/
 
 # ── Runtime data (MANQI_DATA_DIR) ───────────────────────────────
-# Uploaded files, SQLite database, automatic backups.
+# Uploaded files and automatic database backups.
 data/
-*.sqlite
-*.sqlite-wal
-*.sqlite-shm
-*.sqlite-journal
-*.db
 
-# `manqi export` / `manqi backup` output written outside data/
+# Database dumps (pg_dump) and exports written outside data/
 exports/
 backups/
+*.dump
+*.backup
 
 # ── Configuration and secrets ───────────────────────────────────
 # Only the documented template is committed.

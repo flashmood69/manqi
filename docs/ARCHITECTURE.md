@@ -13,7 +13,7 @@
 ManQI will be maintained by a small team. Every design choice favors, in this order:
 
 1. **Few moving parts.** One application process. One database. No cache server, queue, object store or separate worker.
-2. **Database portability.** The same build runs on SQLite, PostgreSQL or Microsoft SQL Server, selected by configuration. Data can be moved between them with a built-in tool.
+2. **One database, used well.** PostgreSQL only (DECISIONS A-19). The code uses PostgreSQL features directly instead of a lowest common denominator, and there is exactly one engine to develop, test and operate.
 3. **One language.** TypeScript everywhere: server, browser, shared domain rules, tests, migrations and tooling scripts.
 4. **Boring, readable code.** Plain functions, explicit SQL through a query builder, no decorators, no dependency-injection container, no code generation.
 5. **Correctness where it matters.** Authorization, audit, idempotency and offline synchronization are designed explicitly and tested hard.
@@ -36,7 +36,7 @@ flowchart LR
       JOBS[Scheduler<br/>in-process ticks]
       FS[File store<br/>local directory]
     end
-    DB[(SQLite file<br/>or PostgreSQL<br/>or SQL Server)]
+    DB[(PostgreSQL 18+)]
     PWA -->|HTTPS JSON, files| HTTP
     PWA -->|SSE| SSE
     DEV -->|HTTPS ingest| HTTP
@@ -49,11 +49,11 @@ flowchart LR
 | Component | What it is |
 |---|---|
 | `manqi` process | One Node.js 26 LTS process serving the API, the built SPA, SSE, the embedded MQTT broker and the scheduler. |
-| Database | SQLite (default, zero setup), PostgreSQL 18+ or SQL Server 2022+. |
-| Data directory | `MANQI_DATA_DIR` holds uploaded files, the SQLite file (if used) and automatic SQLite backups. |
+| Database | PostgreSQL 18+: the `postgres` container from `compose.yaml`, or an existing PostgreSQL server. |
+| Data directory | `MANQI_DATA_DIR` holds uploaded files and the automatic daily database backups. |
 | TLS | Built-in HTTPS (certificate files in config) **or** an existing reverse proxy (IIS, nginx, Caddy, Traefik). |
 
-Minimum install is **one process plus one directory** (SQLite). The PostgreSQL or SQL Server installation is the only optional second component.
+Minimum install is **one process, one PostgreSQL database and one directory**. With Docker, `docker compose up -d` starts the app and PostgreSQL together.
 
 ## 3. Technology Stack and Dependency Budget
 
@@ -65,10 +65,8 @@ New runtime dependencies are not allowed without a DECISIONS.md entry. ManQI is 
 |---|---|
 | `fastify`, `@fastify/static`, `@fastify/cookie`, `@fastify/multipart`, `@fastify/rate-limit` | HTTP server, SPA hosting, session cookie, uploads, rate limits. |
 | `zod` | Validation schemas shared by server and browser. |
-| `kysely` | Type-safe SQL query builder, migrations, and the dialect switch. |
-| `better-sqlite3` | SQLite driver. |
-| `pg` | PostgreSQL driver. |
-| `tedious`, `tarn` | SQL Server driver and the pool required by Kysely's MSSQL dialect. |
+| `kysely` | Type-safe SQL query builder and migrations (PostgreSQL dialect). |
+| `pg` | PostgreSQL driver and connection pool. |
 | `aedes` | Embedded MQTT broker. |
 | `mqtt` | Client used when connecting to an external broker. |
 | `web-push` | Web Push (VAPID) notifications. |
@@ -77,7 +75,9 @@ New runtime dependencies are not allowed without a DECISIONS.md entry. ManQI is 
 | `luxon` | Time-zone-aware calendar math (site time zones, PM recurrence, DST). |
 | `openid-client` | OIDC single sign-on (P1; added only when that milestone starts). |
 
-Not used, on purpose: an ORM, NestJS, Express, Socket.io, Redis, BullMQ, MinIO/S3 SDK, Passport, JWT libraries, `uuid`, CSV libraries, `dotenv` (Node 26 has `--env-file`), `tsx`/`ts-node` (Node 26 runs TypeScript directly by type stripping).
+Not used, on purpose: an ORM, NestJS, Express, Socket.io, Redis, BullMQ, MinIO/S3 SDK, Passport, JWT libraries, `uuid`, CSV libraries, `dotenv` (Node 26 has `--env-file`), `tsx`/`ts-node` (Node 26 runs TypeScript directly by type stripping), PostgreSQL extensions (core PostgreSQL only, so managed PostgreSQL services work too).
+
+**System tool:** `pg_dump` from the PostgreSQL 18 client tools, used by the backup job (§6.4). The Docker image includes it; native installs get it with PostgreSQL.
 
 ### 3.2 Browser dependencies
 
@@ -128,9 +128,9 @@ manqi/
 │   │   ├── main.ts            starts everything
 │   │   ├── config.ts          env parsing (zod) → typed config
 │   │   ├── app.ts             builds the Fastify instance (used by main and by tests)
-│   │   ├── cli.ts             `manqi <command>`: migrate, create-admin, export, import, backup
-│   │   ├── db/                dialect factory, schema types, portable column helpers,
-│   │   │   └── migrations/    error mapping, pagination, chunked insert, migrations
+│   │   ├── cli.ts             `manqi <command>`: migrate, create-admin, backup
+│   │   ├── db/                pool + type parsers, Kysely schema types, small SQL helpers,
+│   │   │   └── migrations/    error mapping, migrations
 │   │   ├── http/              auth hook, error handler, route helpers, SSE hub
 │   │   ├── jobs/              scheduler + job definitions
 │   │   ├── mqtt/              embedded broker / external client adapter
@@ -144,7 +144,7 @@ manqi/
 │       ├── offline/           IndexedDB store, outbox, sync engine
 │       └── features/          one folder per feature, mirroring server modules
 └── tests/
-    ├── integration/           Vitest + app.inject() against a real DB (all 3 dialects in CI)
+    ├── integration/           Vitest + app.inject() against a real PostgreSQL
     └── e2e/                   Playwright
 ```
 
@@ -160,68 +160,55 @@ Each feature lives in `src/server/modules/<feature>/` with at most three files:
 
 Two layers only (routes → service). No repository classes, no controllers, no DI. Services are plain exported functions that receive a context: `{ db, user, now, events, files, log }`. Tests pass a real `db` and a fixed `now`.
 
-Feature modules: `auth`, `users`, `sites`, `settings`, `lookups`, `assets`, `requests`, `workorders`, `pm`, `inventory`, `files`, `notifications`, `sync`, `iot` (sensors, ingest, rules, alerts), `reports`, `audit`, `admin` (export/import/backup status).
+Feature modules: `auth`, `users`, `sites`, `settings`, `lookups`, `assets`, `requests`, `workorders`, `pm`, `inventory`, `files`, `notifications`, `sync`, `iot` (sensors, ingest, rules, alerts), `reports`, `audit`, `admin` (system info, backup status).
 
-## 6. Database Portability
+## 6. Database (PostgreSQL)
 
-All database access goes through Kysely. The dialect is chosen at start-up from `MANQI_DB_CLIENT` (`sqlite` | `postgres` | `mssql`). **Every rule in this section exists because one of the three engines behaves differently.** CI runs the full integration suite on all three.
+ManQI supports exactly one database engine: **PostgreSQL 18+** (DECISIONS A-19, B-14). All access goes through Kysely with its PostgreSQL dialect and the `pg` pool. Use PostgreSQL's features directly. The conventions below keep the schema consistent and the code testable; they are not portability workarounds.
 
-### 6.1 Type mapping (`src/server/db/columns.ts`)
+### 6.1 Column conventions
 
-Migrations never write raw type names. They use the helpers below, which emit the right type per dialect.
+| Use for | PostgreSQL type | Value in TypeScript | Notes |
+|---|---|---|---|
+| Primary and foreign keys | `uuid` | `string` | **UUIDv7 generated by the application** (`src/shared/ids.ts`), so offline clients can create records with their final id. Server-only tables may use `DEFAULT uuidv7()` (built into PostgreSQL 18). |
+| Text of any length | `text` | `string` | No `varchar(n)`. Length limits live in zod schemas, plus a `CHECK` where the database must enforce them. |
+| Codes and emails | `text` + unique index | `string` | Normalized before writing: codes upper-case, emails lower-case. |
+| Instants | `timestamptz`, named `*_at` | `Date` in server code, UTC ISO string in the API | |
+| Calendar dates | `date`, named `*_on` | `string` `YYYY-MM-DD` | Parsed as a string, never as a `Date`, to avoid time-zone shifts. |
+| Flags | `boolean`, named `is_*` | `boolean` | Prefer a nullable `*_at` timestamp when *when* matters (`disabled_at`, `revoked_at`, `acknowledged_at`). |
+| Enumerations | `text` + `CHECK (col IN (…))` | string union from `src/shared` | No `CREATE TYPE … AS ENUM`: changing an enum type is awkward, while a `CHECK` is replaced in one migration. |
+| Quantities | `numeric(14,3)` | `number` | Exact arithmetic for stock. |
+| Measurements | `double precision` | `number` | Sensor values, rollups. |
+| Integers | `integer`; `bigint` only for counters that can exceed 2³¹ | `number` | |
+| Structured data | `jsonb` | parsed object, validated with zod on write | May be queried with JSON operators when useful. Anything filtered or sorted often becomes a real column. |
 
-| Helper | Use for | SQLite | PostgreSQL | SQL Server | Value in JS |
-|---|---|---|---|---|---|
-| `col.id()` | Primary/foreign keys (UUIDv7 text) | `text` | `varchar(36)` | `varchar(36)` | `string` |
-| `col.str(n)` | Short text, `n ≤ 200` if indexed | `text` | `varchar(n)` | `nvarchar(n)` | `string` |
-| `col.text()` | Long text, never indexed | `text` | `text` | `nvarchar(max)` | `string` |
-| `col.json()` | JSON documents (stored as text) | `text` | `text` | `nvarchar(max)` | `string` → parse with zod |
-| `col.ts()` | Timestamps: UTC ISO-8601 `YYYY-MM-DDTHH:mm:ss.sssZ` | `text` | `char(24)` | `char(24)` | `string` |
-| `col.date()` | Calendar dates `YYYY-MM-DD` | `text` | `char(10)` | `char(10)` | `string` |
-| `col.int()` | Integers, counters, minutes, flags `0/1` | `integer` | `integer` | `int` | `number` |
-| `col.num()` | Measurements and quantities | `real` | `double precision` | `float` | `number` |
-
-Rules:
-
-- **IDs** are UUIDv7 generated by the application (`src/shared/ids.ts`), never by the database. Offline clients can create records with final IDs. No `RETURNING`/`OUTPUT` is ever needed.
-- **Timestamps** are fixed-width ISO strings in UTC. They sort and compare correctly as text on all engines, read the same in every driver, and are readable for administrators. **No date functions in SQL.** Date arithmetic happens in TypeScript (Luxon). Columns are named `*_at` (instants) or `*_on` (dates).
-- **Booleans do not exist.** Prefer a nullable timestamp (`disabled_at`, `revoked_at`, `acknowledged_at`). If a flag is truly needed, use `col.int()` with values 0/1 and name it `is_*`.
-- **Enumerations** are `col.str(30)` with values validated by zod. No DB enum types.
-- **JSON** is stored as text and never queried in SQL. Anything needed in a `WHERE`, `ORDER BY` or `JOIN` is a real column.
-- **Decimal types are not used.** Quantities and measurements are `col.num()` and rounded in the application (3 decimals for quantities).
+`db/connection.ts` sets the `pg` type parsers once: `int8` → number, `numeric` → number, `date` → string.
 
 ### 6.2 Query rules
 
 | Rule | Reason |
 |---|---|
-| Codes (asset code, part code, site code) are normalized to upper case, emails to lower case, **before** writing. | SQL Server default collation is case-insensitive; PostgreSQL and SQLite are case-sensitive. Normalizing makes uniqueness identical everywhere. |
-| Free-text search uses a lower-cased `search_text` column, queried with `likeContains(term)` from `db/sql.ts` (escapes `%`, `_`, `\`). | Consistent case and wildcard behavior. |
-| Lists use `paginate(query, { orderBy, limit, offset })` from `db/paginate.ts`. Every list has a deterministic `ORDER BY` ending in `id`. | SQL Server needs `ORDER BY` + `OFFSET … FETCH`; the others use `LIMIT/OFFSET`. |
-| Multi-row inserts use `insertChunked()` (max 500 rows or 2,000 parameters per statement). | SQL Server allows at most 2,100 parameters per statement. |
-| No upsert (`ON CONFLICT`, `MERGE`). Use insert + `isUniqueViolation(err)` from `db/errors.ts`, or update-then-insert inside a transaction. | Syntax differs on every engine. |
-| No `ON DELETE CASCADE`. Business records are never hard-deleted (`archived_at` instead). Housekeeping deletes (sessions, raw telemetry) are explicit statements. | SQL Server rejects multiple cascade paths and self-referencing cascades. |
-| Averages are computed as `SUM / COUNT` in TypeScript, or the column is `col.num()`. | SQL Server `AVG(int)` returns an integer. |
-| Raw `sql` fragments are allowed only in `src/server/db/` and must use functions available in all three engines (`COUNT`, `SUM`, `MIN`, `MAX`, `COALESCE`, `LOWER`, `UPPER`). | Portability. |
-| Concurrency: optimistic `version` column (`UPDATE … WHERE id = ? AND version = ?`, check affected rows) and relative updates (`SET on_hand = on_hand - ?`). No `SELECT … FOR UPDATE`. | Locking hints are not portable. |
-| Human-readable numbers (`WO-000123`) come from a `counters` table incremented inside the same transaction. | No portable sequences. |
-| Identifiers avoid reserved words (`user`, `order`, `key`, `value`, `group`, `type` → `user_id`, `sort_order`, `setting_key`, `setting_value`, `group_name`, `kind`). | Raw SQL safety; Kysely quotes, but humans and raw fragments do not. |
+| Timestamps written by application code come from the injected `ctx.now`, not from SQL `now()`. Column defaults like `DEFAULT now()` are only a safety net. | Deterministic tests and one notion of "now" per request. |
+| Values are always parameters. The Kysely `sql` tag is fine anywhere in services; string concatenation of SQL is never allowed. | SQL injection. |
+| `RETURNING` and `INSERT … ON CONFLICT` are welcome. Idempotency uses unique constraints with `ON CONFLICT DO NOTHING` (e.g. on `op_id`). | Simple, atomic idempotency. |
+| Every list has a deterministic `ORDER BY` ending in `id`, plus `LIMIT/OFFSET`. | Stable paging. |
+| Free-text search: `ILIKE` with `likeContains(term)` from `db/sql.ts`, which escapes `%`, `_` and `\`. Indexes for search (e.g. `pg_trgm`) only if measurements require them, with a DECISIONS entry. | Correct wildcards; no extension by default. |
+| Business records are never hard-deleted (`archived_at` instead). `ON DELETE CASCADE` only for rows that are owned by their parent and may be deleted with it (sessions, push subscriptions, checklist items of a template). | History and audit stay intact. |
+| Concurrency: an optimistic `version` column on user-edited records (`UPDATE … WHERE id = $1 AND version = $2`; 0 rows → `409 VERSION_CONFLICT`). Relative updates for stock (`SET on_hand = on_hand - $1`). `SELECT … FOR UPDATE` is allowed inside short transactions when a read-then-write cannot be expressed as one statement. | No lost updates. |
+| Human-readable numbers (`WO-000123`) come from a PostgreSQL **sequence**. Gaps after rolled-back transactions are acceptable. | Simplest correct numbering. |
+| Report and rollup queries may use SQL date functions (`date_trunc`, `AT TIME ZONE <site tz>`). **Business rules** (state machine, PM recurrence, rule evaluation, completion checks) stay in TypeScript in `src/shared/domain`. | Aggregation belongs in SQL; rules must be shared with the offline client and fully unit-tested. |
+| Avoid reserved words as identifiers (`user`, `order`, `group` → `user_id`, `sort_order`, `group_name`). | Readable raw SQL without quoting. |
 
-### 6.3 Engine-specific settings (applied in `db/connection.ts` only)
+### 6.3 Connection
 
-- **SQLite:** `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NORMAL`. File at `MANQI_DATA_DIR/manqi.sqlite` by default.
-- **PostgreSQL:** `pg` pool (max 10). `int8` (`COUNT(*)`) parsed to `number`.
-- **SQL Server:** `tedious` with `encrypt` from URL, pool via `tarn` (max 10). `READ_COMMITTED_SNAPSHOT ON` is recommended in the install guide to avoid reader/writer blocking.
+`MANQI_DATABASE_URL` (`postgres://user:password@host:5432/manqi`, with `?sslmode=require` for remote servers). The `pg` pool has max 10 connections. ManQI needs one database and a role that owns it. No superuser rights or extensions are required, so managed PostgreSQL services (Azure, AWS, Google Cloud) are expected to work. They are untested and therefore best effort (B-14).
 
-### 6.4 Migrations
+### 6.4 Migrations, backups and export
 
-- Kysely `Migrator`, files `src/server/db/migrations/NNNN_short_name.ts`, forward-only (no `down`). Recovery is by restoring a backup.
-- A migration, once released, is never edited. Fixes are new migrations.
-- Migrations run automatically at start-up (`MANQI_AUTO_MIGRATE=true`, the default). For SQLite, an automatic backup is taken first.
-- `src/server/db/schema.ts` holds the hand-written Kysely `Database` interface. It must match the migrations; integration tests on all three engines catch mismatches.
-
-### 6.5 Moving between engines
-
-`manqi export --out <dir>` writes every table as JSON Lines plus a `manifest.json` (app version, migration level, row counts, SHA-256 per file) and copies the file store. `manqi import --in <dir>` loads it into an **empty, migrated** database of any engine, in dependency order, using `insertChunked`, then verifies row counts. This is both the backend-switch path (for example, SQLite pilot → SQL Server production) and the open-format full-instance export (PRD NFR-07).
+- **Migrations:** Kysely `Migrator`, files `src/server/db/migrations/NNNN_short_name.ts`. Use the schema builder, and the `sql` tag for PostgreSQL-specific DDL (`CHECK`, partial indexes, sequences). Forward-only (no `down`); recovery is restoring a backup. A released migration is never edited; fixes are new migrations. Migrations run automatically at start-up (`MANQI_AUTO_MIGRATE=true`, the default) right after a pre-migration backup.
+- **Types:** `src/server/db/schema.ts` holds the hand-written Kysely `Database` interface, kept in sync with the migrations. Integration tests against a real PostgreSQL catch mismatches.
+- **Automatic backups:** the `backup.daily` job (§12) and `manqi backup` run `pg_dump --format=custom` into `MANQI_DATA_DIR/backups`, keeping the last `backup.keep` (default 7). `pg_dump` must be the same major version as the server, or newer. The path is configurable (`MANQI_PG_DUMP`). If it is missing, `/health/ready` and the admin page report it. Restore uses `pg_restore` (documented in `docs/OPERATIONS.md`, M14). Copy `MANQI_DATA_DIR` (files + backups) off-host.
+- **Open-format export:** every list and report exports CSV and JSON (B-10). A full instance is exported with `pg_dump --format=plain` (SQL text) plus the files directory.
 
 ## 7. Data Model
 
@@ -232,7 +219,7 @@ Conceptual tables for release 1. Every business table has `id`, `created_at`, `u
 | Organization & access | `sites` (code, name, IANA `time_zone`), `users` (email, name, `role`, password hash, `disabled_at`), `user_sites`, `sessions`, `api_keys` (name, prefix, hash, site scope, `revoked_at`, `last_used_at`), `settings` (`setting_key`, `setting_value` JSON) |
 | Configuration | `lookups` (`category`, code, label, `sort_order`, `archived_at`) — one table for criticality levels, failure problem/cause/remedy codes, labor categories, units |
 | Assets | `asset_types` (name, `field_defs` JSON), `assets` (site, `parent_id`, `kind` = location/equipment/component, type, code, name, status, criticality, `custom_fields` JSON, `search_text`, `version`, `archived_at`) |
-| Work | `work_requests`, `work_orders`, `wo_checklist_items`, `wo_events` (append-only: status changes, notes, labor, photo links, part consumption references), `counters` |
+| Work | `work_requests`, `work_orders` (number from sequence `work_order_number_seq`), `wo_checklist_items`, `wo_events` (append-only: status changes, notes, labor, photo links, part consumption references) |
 | PM | `pm_templates` (name, checklist JSON, estimated minutes), `pm_schedules` (asset, template, trigger, interval, anchor, `next_due_on`, meter fields, lead days, priority, assignee, `archived_at`) |
 | Inventory | `parts` (code, name, unit, `search_text`), `part_stock` (part × site: `on_hand`, `reorder_point`, `low_since`), `asset_parts`, `stock_movements` (append-only ledger: receive/adjust/consume/return, `wo_id`, `op_id`) |
 | IoT | `sensors` (asset, `sensor_key`, unit, kind = gauge/counter, `last_value`, `last_at`), `readings` (sensor, `at`, value; primary key sensor+at), `reading_rollups` (sensor, period h/d, bucket, min, max, sum, count), `rules`, `alerts` |
@@ -320,11 +307,11 @@ The snapshot is replaced as a whole in IndexedDB. Technician screens always read
 | Job | Interval | Notes |
 |---|---|---|
 | `pm.generate` | 1 min | Calendar and meter PM. Idempotent via unique `(pm_schedule_id, due_key)` on `work_orders`. At most one open WO per schedule. |
-| `telemetry.rollup` | 5 min | Recomputes the current and previous hour/day buckets. |
+| `telemetry.rollup` | 5 min | Recomputes the current and previous hour/day buckets with one `INSERT … SELECT … GROUP BY date_trunc(…) ON CONFLICT DO UPDATE` per period. |
 | `telemetry.retention` | daily | Deletes raw readings older than the retention window, in chunks. |
 | `inventory.low_stock` | 15 min | Notifies once per crossing below the reorder point (`low_since`). |
 | `sessions.cleanup` | daily | Expired sessions and old `sync_ops` (> 30 days). |
-| `backup.sqlite` | daily | SQLite only: online backup to `MANQI_DATA_DIR/backups`, keeps the last 7. |
+| `backup.daily` | daily (time configurable, default 02:00 server time) | `pg_dump --format=custom` to `MANQI_DATA_DIR/backups`, keeps the last `backup.keep` (default 7). Can be disabled (`backup.enabled`) when the operator backs up PostgreSQL by other means. |
 
 ## 13. Real-time and Notifications
 
@@ -337,17 +324,17 @@ One artifact, two ways to run it:
 
 | Mode | How |
 |---|---|
-| Docker | `compose.yaml` with the `manqi` service and a volume for `/data`. Optional profiles `postgres` and `mssql` add a database container. `docker compose up -d` gives a working instance on SQLite. |
-| Native (Linux) | Node 26 + `npm ci --omit=dev` + `npm run build:web`, run `node src/server/main.ts` under the provided **systemd** unit. |
-| Native (Windows Server) | Same, run as a Windows service with the provided **WinSW** XML. Works next to an existing SQL Server instance. IIS may be used as the TLS reverse proxy (response buffering off for `/api/v1/events`). |
+| Docker | `compose.yaml` with two services: `manqi` (volume for `/data`) and `postgres` (`postgres:18`, volume mounted at `/var/lib/postgresql`). `docker compose up -d` gives a working instance. Developers start only the database with `docker compose up -d postgres`. |
+| Native (Linux) | PostgreSQL 18 (distribution or PGDG packages) + Node 26 + `npm ci --omit=dev` + `npm run build:web`. Run `node src/server/main.ts` under the provided **systemd** unit. |
+| Native (Windows Server) | PostgreSQL 18 (official Windows installer, on the same machine or an existing server) + Node 26. Run as a Windows service with the provided **WinSW** XML. IIS may be used as the TLS reverse proxy (response buffering off for `/api/v1/events`). |
 
 Configuration is environment variables only (`.env.example` documents all of them). Everything else is in the `settings` table and editable by admins.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MANQI_DB_CLIENT` | `sqlite` | `sqlite` \| `postgres` \| `mssql` |
-| `MANQI_DB_URL` | `${MANQI_DATA_DIR}/manqi.sqlite` | File path, `postgres://…`, or `mssql://user:pass@host:1433/db?encrypt=true` |
-| `MANQI_DATA_DIR` | `./data` | Files, SQLite database, backups |
+| `MANQI_DATABASE_URL` | — (required) | `postgres://user:password@host:5432/manqi` (add `?sslmode=require` for remote servers) |
+| `MANQI_DATA_DIR` | `./data` | Uploaded files and database backups |
+| `MANQI_PG_DUMP` | `pg_dump` (from `PATH`) | Path to `pg_dump` used by backups |
 | `MANQI_PORT` | `3000` | HTTP(S) port |
 | `MANQI_PUBLIC_URL` | — (required in production) | Base URL used in QR codes, push messages, OIDC |
 | `MANQI_TLS_CERT_FILE`, `MANQI_TLS_KEY_FILE` | — | Enable built-in HTTPS (and MQTT over TLS) |
@@ -362,17 +349,19 @@ HTTPS is required in production. Service workers, camera access and Web Push nee
 
 **Health:** `GET /health` (liveness) and `GET /health/ready` (database ping, MQTT state, free space in data dir, scheduler last tick). Logs are JSON lines on stdout.
 
-**Reference workload (sizing baseline, to be validated in M15):** 5 sites, 100 users (25 concurrent), 20,000 assets, 200,000 work orders, 300 sensors at 1 reading/min, 2 vCPU / 2 GB RAM / 40 GB disk, SQLite. Larger installations should use PostgreSQL or SQL Server.
+**Reference workload (sizing baseline, to be validated in M16):** 5 sites, 100 users (25 concurrent), 20,000 assets, 200,000 work orders, 300 sensors at 1 reading/min, with ManQI and PostgreSQL on one host of 2 vCPU / 4 GB RAM / 40 GB disk.
 
-**Backups:** SQLite installations get automatic daily backups (§12) and should copy `MANQI_DATA_DIR` off-host. PostgreSQL and SQL Server installations use their native backup tools plus a copy of `MANQI_DATA_DIR/files`. `manqi export` is always available as an engine-independent backup.
+**Backups:** automatic daily `pg_dump` (§6.4, §12) into `MANQI_DATA_DIR/backups`. Operators copy `MANQI_DATA_DIR` (files + backups) off-host. Installations on an existing PostgreSQL server may use that server's own backup regime instead, plus a copy of `MANQI_DATA_DIR/files`.
 
 ## 15. Testing Strategy
 
 | Level | Tool | Scope | Gate |
 |---|---|---|---|
 | Unit | Vitest | `src/shared/**` (domain rules, schemas, csv, ids) | **100% lines/branches/functions/statements** for `src/shared/domain/**` |
-| Integration | Vitest + `app.inject()` | Every route: happy path, validation error, permission denial, cross-site denial, idempotent repeat | Runs on SQLite locally. CI matrix runs it on SQLite, PostgreSQL and SQL Server (Docker service containers). All three must pass. |
+| Integration | Vitest + `app.inject()` | Every route: happy path, validation error, permission denial, cross-site denial, idempotent repeat | Runs against a real PostgreSQL 18: locally `docker compose up -d postgres`, in CI a `postgres:18` service container. Must pass. |
 | Component | Vitest + Testing Library | Non-trivial UI logic (offline outbox, forms) | Changed logic covered |
-| End-to-end | Playwright (Chromium + WebKit mobile viewport) on SQLite | Critical journeys per milestone, offline mode via `context.setOffline`, axe accessibility scan on key screens | Must pass in CI |
+| End-to-end | Playwright (Chromium + WebKit mobile viewport) on PostgreSQL | Critical journeys per milestone, offline mode via `context.setOffline`, axe accessibility scan on key screens | Must pass in CI |
+
+Test database isolation: the test setup migrates a template database once per run (`manqi_test_template`). Each test file then gets its own copy with `CREATE DATABASE … TEMPLATE manqi_test_template`, which takes milliseconds, and drops it afterwards. Tests in different files never share data.
 
 Rules: integration tests never mock the database. Time is injected (`ctx.now`), never read from `Date.now()` inside services or domain code. Test data is built with small factory functions in `tests/factories.ts`.
