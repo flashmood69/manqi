@@ -1,0 +1,197 @@
+# ManQI Decision Log
+
+| Field | Value |
+|---|---|
+| Last updated | 2026-11-14 |
+| Version | 1.0 |
+| Purpose | Single record of architecture and product decisions, including the answers to PRD §15 open decisions. |
+
+**Status meanings**
+
+- **Accepted**: binding; implement as written.
+- **Proposed**: a concrete default chosen so development is never blocked. The coding agent implements it as written. The product owner confirms or changes it at the milestone's human checkpoint. A changed decision updates this file first, then the code.
+- **Open**: must be decided by a human before the milestone listed. The agent must not guess. It stops and asks.
+
+To add a decision, append a row/section with the next number. Never renumber.
+
+---
+
+## Part A — Architecture Decisions
+
+| ID | Decision | Rationale | Status |
+|---|---|---|---|
+| A-01 | **TypeScript on Node.js 24 LTS** for the server, **React 19** SPA/PWA for the browser, in **one npm package**. | One language for a small team and for the coding agent; shared validation and domain rules between server and offline client. | Accepted |
+| A-02 | **Single process** per installation. No horizontal scaling. | Removes the need for Redis, a job queue, a separate MQTT broker, sticky sessions and distributed locks. | Accepted |
+| A-03 | **Kysely** query builder with SQLite, PostgreSQL and SQL Server dialects. No ORM. | The only mature TypeScript option where one set of migrations and queries targets all three engines. Prisma needs one schema per provider and has no JSON on SQL Server. ORMs hide SQL that must stay portable. | Accepted |
+| A-04 | Portable data conventions: app-generated UUIDv7 ids, ISO-8601 text timestamps, no booleans/enums/decimals/JSON queries/cascades/upserts. See ARCHITECTURE §6. | Each rule removes a known behavior difference between the three engines. | Accepted |
+| A-05 | **SQLite is the default** engine; PostgreSQL and SQL Server are selected by `MANQI_DB_CLIENT`. CI tests all three. | Zero-setup install for small sites, enterprise engines where IT requires them. | Accepted |
+| A-06 | **Fastify** HTTP server with plain functions (routes → services). No NestJS, no DI, no decorators. | Fewer concepts to learn and maintain. Decorators are incompatible with Node type stripping. | Accepted |
+| A-07 | Server runs `.ts` files directly with **Node 24 type stripping**; only the SPA is built (Vite). | No server build or transpile step. Fallback, if a blocker appears, is `tsx` (record a new decision). | Accepted |
+| A-08 | Uploaded files in a **local directory** (`MANQI_DATA_DIR/files`) behind a small `FileStore` interface. | No object store (e.g. MinIO) to run. Backups are "copy one folder". An S3 implementation can be added later behind the same interface. | Accepted |
+| A-09 | **Embedded Aedes MQTT broker** in the app process; optional external broker via the `mqtt` client. | Meets IOT-03 with no extra container. | Accepted |
+| A-10 | **Server-Sent Events** for real-time invalidation. No Socket.io. | One-way updates are enough; built on plain HTTP; no client library. | Accepted |
+| A-11 | **Server-side sessions** (opaque cookie, hashed id in DB) and `crypto.scrypt` passwords. No JWT, no Passport, no NextAuth. | Simple, revocable, no extra libraries. NextAuth does not fit a non-Next.js app. | Accepted |
+| A-12 | SSO via **OIDC only** (`openid-client`) when P1 SSO is scheduled. Google, Microsoft Entra ID, Keycloak, Authentik covered. LDAP via an OIDC provider (e.g. Keycloak/Entra). GitHub (OAuth2, not OIDC) and direct LDAP are *Later*. | One protocol to implement and test. | Accepted |
+| A-13 | **Offline = technician module only**, using a full "work package" snapshot plus a command outbox. See ARCHITECTURE §10. | Bounded, testable scope; append-only commands remove overwrite conflicts. | Accepted |
+| A-14 | **In-process scheduler** with idempotent jobs and DB unique constraints. No cron library. | Single process (A-02) makes this safe. | Accepted |
+| A-15 | **Biome** for lint + format; **Vitest** for unit/integration/component tests; **Playwright** for e2e. No Jest, ESLint or Prettier. | One tool per job. | Accepted |
+| A-16 | Docker image **and** native run (systemd on Linux, WinSW service on Windows) from the same source tree. | Matches both container and Windows/SQL Server environments. | Accepted |
+| A-17 | Built-in **`manqi export` / `manqi import`** (JSON Lines + manifest + files) to move a whole instance between engines and as the open-format full export. | Makes "switch database" an operation, not a project. | Accepted |
+| A-18 | UI text through a minimal `t()` helper with an English dictionary from day one. Additional languages are *Later*. Dates/numbers formatted with `Intl`. | Retro-fitting i18n is expensive; doing it now costs almost nothing. | Accepted |
+
+---
+
+## Part B — Product Decisions (closing PRD §15 open decisions)
+
+### B-01 Release boundary for P1 items (closes OD-01) — Accepted
+
+- **In release 1:** OIDC SSO (A-12) as the last functional milestone; can be dropped without affecting anything else.
+- **Not in release 1:** equipment bills of materials beyond the simple asset↔part link; material reservations; multiple storerooms per site; purchasing; email notifications; additional UI languages; S3 file storage; Modbus/OPC-UA.
+
+### B-02 Work-order lifecycle and authority (closes OD-02) — Accepted
+
+States: `open`, `in_progress`, `on_hold` (label "Pending parts"; reason required: parts / access / other), `completed`, `verified`, `cancelled`.
+
+| From → To | Who | Conditions |
+|---|---|---|
+| open → in_progress | Assignee, Manager, Admin | WO has an assignee (starting it self-assigns a technician if the WO is unassigned and `wo.self_assign` is on) |
+| in_progress → on_hold | Assignee, Manager, Admin | reason required |
+| on_hold → in_progress | Assignee, Manager, Admin | — |
+| in_progress → completed | Assignee, Manager, Admin | completion rules (B-04) pass |
+| completed → verified | Manager, Admin | if `wo.verify_not_self` is on (default on), verifier ≠ completer |
+| completed → in_progress ("reopen") | Manager, Admin | reason required |
+| open / in_progress / on_hold → cancelled | Manager, Admin | reason required |
+| verified, cancelled | terminal | Further work = new WO with `parent_wo_id` ("follow-up") |
+
+Every transition is a `wo_events` row (from, to, user, at, reason). Work requests: `new → converted` (creates a WO, links both) or `new → rejected` (reason required); only Manager/Admin.
+
+The verification step can be switched off per installation (`wo.require_verification`, default on). If off, `completed` is terminal for reporting.
+
+### B-03 Planning and scheduling detail (closes OD-03) — Accepted
+
+Release 1 planning fields on a WO: `assignee_id` (one technician), `planned_start_on`, `due_on`, `estimated_minutes`, `priority`, required parts (free list from asset's linked parts, informational). Views: backlog list (filter by site, status, priority, due, assignee), "my work" list, and a simple week calendar per site showing WOs by `planned_start_on`. No resource-capacity leveling, crews, or drag-and-drop scheduling board in release 1.
+
+### B-04 Required completion data (closes OD-04) — Accepted
+
+At `in_progress → completed`:
+
+- all checklist items marked `required` have a result (`ok` / `not_ok` / `n_a` / numeric value);
+- **corrective** WOs: problem, cause and remedy codes required (`wo.require_failure_codes`, default on); PM WOs use the fixed code `PM`;
+- at least one labor entry (`wo.require_labor`, default on);
+- completion note optional; photo optional (`wo.require_photo`, default off).
+
+Labor is entered as minutes per entry (with optional labor category); no timers in release 1.
+
+### B-05 Public request portal (closes OD-05) — Accepted
+
+- Public page `/request` (and `/request?asset=CODE`, which an asset QR also offers when the user is not signed in). Enabled per site (`requests.public_enabled`, default off).
+- Fields: name (required), contact (optional), site, asset/location (optional, searchable by name/code only), description (required), one optional photo.
+- Abuse controls: rate limit 5/hour per IP, honeypot field, 2,000-char limit, optional site PIN (`requests.public_pin`).
+- The requester receives a reference number and an unguessable status link showing status only (new / accepted / rejected / done) — never internal notes.
+- Signed-in Requester users see their own requests in-app.
+
+### B-06 Offline scope and sync (closes OD-06) — Accepted (see ARCHITECTURE §10)
+
+Supported offline actions: start, hold, resume, note, labor, checklist result, part consumption, photo, complete, create work request. No offline creation of work orders, no editing of WO descriptive fields, no manager functions. Cache is replaced on each pull; no expiry while signed in. Logout wipes local data after confirming unsynced ops.
+
+### B-07 Sensor data contract (closes OD-07) — Accepted (see ARCHITECTURE §11)
+
+Identity = asset code + sensor key, both configured in ManQI before data is accepted. Units = the sensor's configured unit (payload carries values only). Timestamps = RFC 3339 with offset or `Z`, stored UTC; default = server receipt time. Limits = 500 readings/request, 256 KB, 10 requests/s per key (configurable). Duplicates ignored; out-of-order stored but not rule-driving; future (>5 min) or too-old readings rejected.
+
+### B-08 Rule semantics (closes OD-08) — Accepted (see ARCHITECTURE §11)
+
+Threshold + optional duration + optional hysteresis. One alert per firing episode. At most one open rule-generated WO per rule; repeats add events to it. No escalation chains in release 1 (an alert can notify site managers; a Critical-priority WO triggers the escalation notification). Stale-sensor ("no data for X minutes") alerts are *Later*.
+
+### B-09 Authentication (closes OD-09) — Accepted (A-11, A-12, ARCHITECTURE §9)
+
+### B-10 Import and portability (closes OD-10) — Accepted
+
+- CSV import (UI, with dry-run validation report) for: sites, users, assets (with parent by code and custom fields as `cf.<name>` columns), parts and stock, sensors.
+- CSV and JSON export of every list view (respecting filters and permissions).
+- Full-instance export/import via `manqi export|import` (A-17), including attachments and audit history.
+
+### B-11 Notifications (closes OD-11) — Accepted
+
+Channels: in-app list (always) + Web Push (opt-in per device). Events and recipients:
+
+| Event | Recipients |
+|---|---|
+| WO assigned to you | assignee |
+| WO priority set to Critical (created or changed) | assignee + site managers |
+| Alert fired | site managers (+ assignee of the rule-generated WO) |
+| Work request submitted | site managers |
+| Part stock fell to or below reorder point | site managers (once per crossing) |
+| WO rejected during sync | the technician (in-app) |
+
+No email in release 1. Users can mute push per event type.
+
+### B-12 Production targets (closes OD-12) — Accepted
+
+On the reference workload (ARCHITECTURE §14):
+
+- p95 API latency < 300 ms for lists/details;
+- dashboard < 1 s;
+- sustained ingestion ≥ 50 readings/s with bursts of 500;
+- PWA first load on 4G < 3 s;
+- clean install to dashboard < 10 minutes (Docker + SQLite);
+- backup RPO 24 h (daily automatic backup), RTO 4 h (documented restore).
+
+No availability SLA is promised by the product; it depends on the operator.
+
+### B-13 Accessibility (closes OD-13) — Accepted
+
+WCAG 2.2 level AA for all screens; automated axe checks in e2e on key screens plus a manual keyboard pass in M15.
+
+### B-14 Supported platforms (closes OD-14) — Accepted
+
+- **Server:** Linux x64/arm64 (Docker or native), Windows Server 2019+ (native), Raspberry Pi 4/5 with 4 GB+ (64-bit OS, SQLite, reduced workload — "best effort").
+- **Databases:** SQLite 3.45+ (bundled), PostgreSQL 15+, SQL Server 2019+ / Azure SQL.
+- **Browsers:** latest two major versions of Chrome, Edge, Firefox, Safari; iOS Safari 16.4+ and Android Chrome for the PWA.
+
+### B-15 Inventory transactions (closes OD-15) — Accepted
+
+One stock record per part per site. Transactions: `receive`, `adjust` (reason required, Manager/Admin), `consume` (from a WO), `return` (to stock, from a WO). Stock can go negative only if `inventory.allow_negative` is on (default off → consumption rejected with a clear error). Quantities have 3 decimals; free-text unit per part. No valuation, purchasing, reservations or multiple bins in release 1.
+
+### B-16 PDF reports (closes OD-16) — Accepted
+
+Fixed templates, A4 portrait/landscape, English, header with installation name, site, period, filters, generation time and user. Reports with a PDF: WO list, WO detail (with photos thumbnails), PM compliance, MTTR, technician workload, asset history. Max 2,000 rows per PDF (CSV has no limit). No report designer.
+
+### B-17 License (closes OD-17) — Accepted
+
+**ManQI is licensed under the MIT License** (`/LICENSE`, `"license": "MIT"` in `package.json`).
+
+Why MIT:
+
+- **Most permissive.** Anyone may use, modify, embed, sell or relicense ManQI, including in closed products. The only condition is to keep the copyright and license notice.
+- **Compatible with every dependency.** Every library in ARCHITECTURE §3 is MIT, ISC, BSD, Apache-2.0 or MPL-2.0. All of these may be used by an MIT project.
+- **Legally robust in the EU.** Public-domain dedications (Unlicense, CC0) are not reliably valid in several EU jurisdictions, so MIT gives more legal certainty than they do.
+- **Widely understood.** It is the default license of the Node/React ecosystem ManQI is built on.
+
+Obligations this creates for ManQI releases:
+
+1. **Third-party notices.** Release artifacts (the Docker image and the built SPA bundle) contain third-party code, so each release ships a `THIRD_PARTY_NOTICES` file listing every bundled package with its license text. It is generated at release time (M16).
+2. **MPL-2.0 (`web-push`).** It is used unmodified as a separate package, which is allowed. If ManQI ever modifies its source files, those modified files must stay under MPL-2.0 and be published.
+3. **Apache-2.0 dependencies** (e.g. Playwright, TypeScript, the Roboto fonts bundled by pdfmake). Keep their `NOTICE` content in `THIRD_PARTY_NOTICES` where they ship in a release artifact.
+4. **Not part of the distribution.** The SQL Server container image used by the optional `mssql` Compose profile and in CI is pulled by the operator under Microsoft's own terms. ManQI does not redistribute it. The Debian-based Node base image's system packages are separate programs aggregated in the image, not linked into ManQI.
+5. **New dependencies** must keep this compatibility. Allowed: MIT, ISC, BSD-2/3-Clause, 0BSD, Apache-2.0, MPL-2.0 (unmodified). Not allowed: GPL, LGPL, AGPL, SSPL, BUSL, "Commons Clause" or any non-OSI license.
+
+Still **Open** before the first public release (not blocking development): contribution policy (e.g. inbound = outbound MIT with a Developer Certificate of Origin sign-off) and the support statement.
+
+### B-18 KPI definitions (refines PRD §12) — Accepted
+
+| KPI | Definition |
+|---|---|
+| PM compliance (period) | PM WOs with `due_on` in period that reached `completed` on or before `due_on + pm.grace_days` (default 3) ÷ PM WOs with `due_on` in period, excluding `cancelled`. Cancelled shown separately. |
+| MTTR | For corrective WOs completed in period: `completed_at − first in_progress_at − time spent in on_hold`, averaged; shown with count and median. |
+| Open backlog | WOs in `open`, `in_progress`, `on_hold` at the moment of the report, by priority and age band. |
+| Technician workload | Per technician and period: assigned, completed, labor minutes, overdue open. |
+| Planned work share | WOs with `planned_start_on` set before work started ÷ all WOs started in period. |
+| Asset health overview | Count of assets by status, plus assets with open Critical/High WOs or unacknowledged alerts. Not a prediction. |
+
+### B-19 Roles and permissions (finalizes PRD §13) — Accepted
+
+The matrix in PRD §13 is the source for `src/shared/domain/permissions.ts`. Admin is global; all other roles are scoped to their assigned sites.
+
+### B-20 Asset QR codes — Accepted
+
+QR content is the URL `${MANQI_PUBLIC_URL}/a/<ASSET-CODE>`. Any phone camera can open it, not just the in-app scanner. Signed-in users with access see the asset; others get the login page or, if the site's public portal is enabled, a "report a problem with this asset" form. Labels are printable from the asset list as an A4 sheet (PDF).

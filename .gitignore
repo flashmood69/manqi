@@ -1,0 +1,65 @@
+# ── Dependencies ────────────────────────────────────────────────
+node_modules/
+
+# ── Build output (Vite builds the SPA into dist/web) ────────────
+dist/
+*.tsbuildinfo
+.vite/
+
+# ── Runtime data (MANQI_DATA_DIR) ───────────────────────────────
+# Uploaded files, SQLite database, automatic backups.
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.db
+
+# `manqi export` / `manqi backup` output written outside data/
+exports/
+backups/
+
+# ── Configuration and secrets ───────────────────────────────────
+# Only the documented template is committed.
+.env
+.env.*
+!.env.example
+
+# TLS material for built-in HTTPS / MQTT over TLS
+*.pem
+*.key
+*.crt
+*.pfx
+*.p12
+
+# ── Tests ───────────────────────────────────────────────────────
+coverage/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# ── Logs ────────────────────────────────────────────────────────
+logs/
+*.log
+npm-debug.log*
+
+# Windows service wrapper (WinSW) runtime files next to deploy/ config
+deploy/*.out.log
+deploy/*.err.log
+deploy/*.wrapper.log
+
+# ── Editors and OS ──────────────────────────────────────────────
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Claude Code ─────────────────────────────────────────────────
+# Shared project settings (.claude/settings.json) are committed;
+# personal overrides are not.
+.claude/settings.local.json

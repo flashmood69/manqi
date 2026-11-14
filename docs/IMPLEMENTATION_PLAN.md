@@ -1,0 +1,315 @@
+# ManQI Implementation Plan
+
+| Field | Value |
+|---|---|
+| Version | 1.0 |
+| Last updated | 2026-11-14 |
+| Inputs | [PRD.md](PRD.md), [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md) |
+| Executed by | A coding agent (Claude Code, guided by `/CLAUDE.md`) with a small human team reviewing and accepting |
+
+## 1. How This Plan Is Used
+
+- Work proceeds **milestone by milestone, in order**. A milestone starts only when the previous one is accepted.
+- Each milestone lists **tasks** (checkboxes). One task ≈ one agent session ≈ one reviewable commit or pull request. The agent ticks the box in this file in the same commit that completes the task.
+- Each milestone ends with **Done when** (automated evidence) and a **Human checkpoint** (what a person must look at and accept).
+- If a task needs a decision that is not in DECISIONS.md, the agent stops, adds an `Open` entry there, and asks. It never invents product behavior.
+- Scope changes are made by editing PRD/DECISIONS first, then this plan, then code.
+
+## 2. Human Team (minimum)
+
+| Role | Load | Responsibility |
+|---|---|---|
+| Product owner (maintenance domain) | ~0.3 FTE | Confirms Proposed decisions, accepts each milestone demo, runs UAT with pilot users. |
+| Developer / reviewer (1–2 people) | ~0.5–1 FTE total | Runs the agent, reviews every diff, owns security, migrations and releases. Must personally review auth, sync, migrations and IoT rule code. |
+| Pilot users (technician, planner, IT admin) | occasional | Validate terminology and field workflows at M10, M11 and M16. |
+
+The agent writes code, tests and docs. Humans decide, review, accept and release.
+
+## 3. Global Quality Gates (every task)
+
+`npm run check` must pass before a task is complete. It runs Biome, `tsc --noEmit`, the unit tests with coverage thresholds, and the integration tests on SQLite. CI additionally runs the integration tests on PostgreSQL and SQL Server, and Playwright e2e. Details and the full Definition of Done are in `CLAUDE.md`.
+
+---
+
+## M0 — Decision review (human only)
+
+**Goal:** confirm the baseline so the agent can build without guessing.
+
+- [x] Product owner reads DECISIONS.md Part B; changes any Proposed default they disagree with. (All accepted 2026-11-14.)
+- [x] Developer reads ARCHITECTURE.md; confirms stack, single-process constraint and dependency budget. (Confirmed 2026-11-14.)
+- [ ] Create the git repository, CI system access (GitHub Actions or equivalent) and a test machine able to run Docker (for PostgreSQL/SQL Server containers).
+
+**Done when:** no `Open` decision blocks M1–M4. (B-17's contribution policy and support statement may stay open until release.)
+
+---
+
+## M1 — Foundation and database portability
+
+**PRD:** PLT-01, PLT-03, PLT-06, NFR-15, NFR-16. **Goal:** an empty but complete skeleton where one table works identically on three databases.
+
+- [ ] Project scaffold per ARCHITECTURE §4: `package.json` (`"license": "MIT"`) scripts (`dev`, `check`, `test`, `test:int`, `test:e2e`, `build:web`, `start`, `manqi`), strict `tsconfig.json` (§3.4), `biome.json`, `.env.example`, `.gitignore`.
+- [ ] `config.ts`: parse and validate all env vars of ARCHITECTURE §14 with zod; clear startup error messages.
+- [ ] `db/connection.ts`: Kysely instance for `sqlite` / `postgres` / `mssql` with engine settings (§6.3); `db/columns.ts` portable column helpers (§6.1); `db/errors.ts` (`isUniqueViolation`, `isForeignKeyViolation` for all three); `db/paginate.ts`; `db/sql.ts` (`likeContains`); `db/insertChunked.ts`. Unit/integration tests for each helper on all three engines.
+- [ ] Migration runner + migration `0001_platform` (`settings`, `counters`, `job_state`, `audit_events`, `files`); `manqi migrate` CLI command; auto-migrate at start-up (with SQLite pre-backup).
+- [ ] `app.ts` Fastify factory: JSON error handler with stable error codes, request logging with redaction, security headers, `/health` and `/health/ready`.
+- [ ] Shared basics: `ids.ts` (UUIDv7 + tests), `errors.ts`, `i18n` `t()` helper with `en.json`, `csv.ts` (RFC 4180 parse/stringify + tests).
+- [ ] Web skeleton: Vite + React + router + Tailwind + shadcn setup, app shell layout (sidebar on desktop, bottom nav on phone), served by Fastify from `dist/web`; dev mode with Vite proxy.
+- [ ] Scheduler skeleton (`jobs/scheduler.ts`) with `job_state` and one demo job; injectable clock.
+- [ ] Test harness: `tests/helpers/testApp.ts` creates an app on a fresh database for the engine given by `TEST_DB` (default `sqlite`, temp file); factories file; Playwright config.
+- [ ] Dockerfile (node:24-slim, non-root, `/data` volume), `compose.yaml` with `postgres` and `mssql` profiles, `deploy/manqi.service` (systemd), `deploy/manqi-winsw.xml`.
+- [ ] CI workflow: install → `npm run check` → integration matrix (`sqlite`, `postgres:16`, `mcr.microsoft.com/mssql/server:2022-latest`) → e2e → secret scan (gitleaks) → `npm audit --omit=dev`.
+- [ ] `README.md`: run locally, run tests, run with each database.
+
+**Done when:** CI is green on all three engines; `docker compose up` serves the app shell and `/health/ready` reports OK; a deliberately failing test fails CI.
+**Human checkpoint:** a developer clones on a clean machine and runs app + tests in < 30 minutes following README only.
+
+---
+
+## M2 — Identity, sites, roles, audit
+
+**PRD:** IAM-01–04, IAM-06, WO-10 (foundation). **Decisions:** A-11, B-19.
+
+- [ ] Migration: `sites`, `users`, `user_sites`, `sessions`, `api_keys`, `lookups`.
+- [ ] `shared/domain/permissions.ts`: the PRD §13 matrix as data + `can(user, action, resource)`; 100% tested, including site scoping.
+- [ ] Password hashing (scrypt) and session service; login/logout/me endpoints; session cookie; CSRF/Origin check; login rate limit.
+- [ ] First-run setup: one-time setup token printed at start on empty DB; `/setup` page; `manqi create-admin` CLI.
+- [ ] Users admin: create, edit, disable/enable, assign role and sites, set temporary password (force change at next login).
+- [ ] Sites admin (code, name, time zone). Lookups admin (criticality, failure problem/cause/remedy, labor categories).
+- [ ] `audit()` helper writing `audit_events` inside the caller's transaction; audit log viewer (filter by entity, actor, date) for Admin/Manager per matrix.
+- [ ] API key management (create shows secret once; revoke; last used).
+- [ ] CSV import framework (dry-run report, atomic apply) — first used for users and sites.
+- [ ] Integration tests: every route × role × foreign-site denial; revoked/expired session rejected.
+
+**Done when:** permission and site-isolation tests pass on all engines; audit events appear for every admin change.
+**Human checkpoint:** developer reviews auth code line by line.
+
+---
+
+## M3 — Asset registry and QR
+
+**PRD:** AST-01–06, PLT-04 (assets). **Decisions:** B-20, A-04.
+
+- [ ] Migration: `asset_types`, `assets`.
+- [ ] Asset types with field definitions (text, number, date, select; required flag); zod validation of `custom_fields` from definitions (shared, 100% tested).
+- [ ] Asset CRUD + archive; hierarchy rules (parent in same site, no cycles, `kind` ordering) in `shared/domain/assets.ts` (100%).
+- [ ] Status changes (Operational/Degraded/Down/Decommissioned) with audit; criticality from lookups.
+- [ ] Asset tree view + searchable list + detail page (history panel placeholder until M5).
+- [ ] QR: `/a/:code` resolver route (auth-aware, B-20); QR SVG per asset; printable A4 label sheet PDF.
+- [ ] CSV import/export for assets (parent by code, `cf.*` columns); seed script with a realistic demo plant (`npm run seed`).
+
+**Done when:** e2e: create site → import assets CSV → scan URL opens asset; cross-site access denied.
+**Human checkpoint:** product owner checks hierarchy and field model against a real plant extract.
+
+---
+
+## M4 — Work requests and work-order core
+
+**PRD:** WO-01–04, WO-06, PM-05 (lists/calendar). **Decisions:** B-02, B-03, B-05.
+
+- [ ] Migration: `work_requests`, `work_orders`, `wo_checklist_items`, `wo_events`.
+- [ ] `shared/domain/workorder.ts`: state machine exactly as B-02 (transitions, roles, required reasons); 100% tested.
+- [ ] WO numbering via `counters`; create/edit (versioned), assign, prioritize, plan fields, cancel; `op_id` idempotency.
+- [ ] Transition endpoint (`POST /work-orders/:id/transition`) recording `wo_events`.
+- [ ] Checklist items (add/reorder/required) and notes.
+- [ ] Work requests: in-app submission (all roles), review queue, convert to WO, reject with reason.
+- [ ] Public request portal (B-05): per-site enable, honeypot, rate limit, optional PIN, reference number and status link.
+- [ ] Views: backlog list with filters, "my work", weekly calendar per site, WO detail with timeline of events.
+
+**Done when:** e2e: public request → manager converts → assigns → technician sees it in "my work"; API test of every allowed/denied transition × role.
+**Human checkpoint:** product owner walks the lifecycle with the B-02 table.
+
+---
+
+## M5 — Execution, evidence, completion, verification
+
+**PRD:** WO-04, WO-05, WO-07–10, AST-05. **Decisions:** B-04.
+
+- [ ] File store (local dir) + `files` endpoints: idempotent `PUT /files/:id` (client id), authorized download, magic-byte checks, size limit.
+- [ ] Photos on WO (gallery on detail); client-side resize to ≤1600 px.
+- [ ] Labor entries (minutes, category), checklist results (ok/not ok/n.a./value).
+- [ ] Completion validation (`shared/domain/completion.ts`, B-04 settings) — 100%; failure codes for corrective WOs.
+- [ ] Complete, verify (verifier ≠ completer setting), reopen with reason, follow-up WO (`parent_wo_id`).
+- [ ] Asset history: chronological WOs, events and status changes on the asset page.
+- [ ] Audit coverage review for all WO and asset mutations.
+
+**Done when:** e2e: execute → complete with photo, labor, codes → verify → appears in asset history; retries do not duplicate entries.
+**Human checkpoint:** a technician tries a completion on a laptop/phone browser (connected).
+
+---
+
+## M6 — Preventive maintenance (calendar)
+
+**PRD:** PM-01 (calendar), PM-02–04.
+
+- [ ] Migration: `pm_templates`, `pm_schedules`; unique `(pm_schedule_id, due_key)` on `work_orders`.
+- [ ] Templates with checklist, estimated minutes.
+- [ ] `shared/domain/pm.ts`: next-due calculation for fixed and floating calendar intervals (days/weeks/months, site time zone, DST, month-end) and lead days; "one open WO per schedule" rule; 100% tested including DST and missed runs.
+- [ ] `pm.generate` job: idempotent WO generation copying checklist; assignee/priority from schedule.
+- [ ] PM schedule UI (per asset and global list with next due); forecast of next 90 days.
+- [ ] PM compliance view per B-18 (period, site filter, due/completed/late/cancelled populations).
+
+**Done when:** integration test runs the job twice for the same instant → one WO; time-travel tests across DST pass on all engines.
+**Human checkpoint:** planner validates generated work for a sample of real PM plans.
+
+---
+
+## M7 — Parts and inventory
+
+**PRD:** INV-01–04. **Decisions:** B-15.
+
+- [ ] Migration: `parts`, `part_stock`, `asset_parts`, `stock_movements`.
+- [ ] Parts catalog + search, asset links, stock per site, reorder point.
+- [ ] Movements: receive, adjust (reason), consume and return from WO (idempotent by `op_id`; relative update of `on_hand` in the same transaction as the ledger row); negative-stock rule.
+- [ ] `inventory.low_stock` job with once-per-crossing semantics; low-stock list.
+- [ ] CSV import/export of parts and stock.
+
+**Done when:** concurrent consumption test (parallel requests) keeps `on_hand` = sum of ledger on all engines.
+**Human checkpoint:** storekeeper/planner checks a consume/return round trip.
+
+---
+
+## M8 — Notifications and real-time
+
+**PRD:** MOB-06, INV-04 (notification). **Decisions:** A-10, B-11.
+
+- [ ] SSE hub (`/api/v1/events`) with site filtering; client hook that invalidates TanStack Query caches.
+- [ ] `notifications` table + in-app bell/list + mark read.
+- [ ] Web Push: VAPID key generation at first start, subscribe/unsubscribe, service-worker push handler, per-event mute.
+- [ ] Wire events of B-11 (assignment, Critical, request submitted, low stock).
+
+**Done when:** e2e: manager assigns → technician session receives SSE update and an in-app notification.
+**Human checkpoint:** push tested on one Android and one iOS (installed PWA) device.
+
+---
+
+## M9 — Dashboard, reports, exports
+
+**PRD:** RPT-01–06, B-16, B-18.
+
+- [ ] `shared/domain/kpi.ts`: PM compliance, MTTR (with on-hold exclusion), backlog, workload, planned share — 100% tested against hand-calculated fixtures.
+- [ ] Operations dashboard (open WOs by priority, overdue PM, asset status, recent alerts placeholder) with site filter.
+- [ ] Report pages: PM compliance trend, MTTR by asset/location, technician workload, backlog aging, asset history.
+- [ ] CSV and JSON export for every list and report (permission-filtered, with period/filter header in CSV comment row or metadata).
+- [ ] PDF generation (pdfmake) for the reports in B-16.
+
+**Done when:** fixture-based reconciliation tests pass on all engines; a 2,000-row PDF renders in < 10 s.
+**Human checkpoint:** product owner reconciles one month of pilot-like data by hand.
+
+---
+
+## M10 — Technician PWA (connected)
+
+**PRD:** MOB-01, MOB-04–07.
+
+- [ ] PWA manifest, icons (generated from `src/web/assets/brand/manqi.svg`), service worker (`injectManifest`) caching the app shell; install prompt guidance.
+- [ ] Technician mode UI: "my work" list, WO execute screen (big buttons, one-handed, minimal typing), checklist, quick notes, labor quick-picks, parts picker.
+- [ ] In-app QR scan (`BarcodeDetector` + ponyfill) with manual code entry fallback; camera-denied handling.
+- [ ] Photo capture via `<input type="file" accept="image/*" capture>` with resize and upload progress/failure states.
+- [ ] Playwright mobile-viewport tests; axe checks on technician screens.
+
+**Done when:** e2e passes in WebKit mobile viewport; a timed run of the representative completion is recorded.
+**Human checkpoint:** usability session with 2–3 technicians, target < 60 s completion (MOB-07).
+
+---
+
+## M11 — Offline operation and sync
+
+**PRD:** MOB-02, MOB-03, NFR-02, NFR-03. **Decisions:** A-13, B-06. **Read ARCHITECTURE §10 fully before starting.**
+
+- [ ] Migration: `sync_ops`. Server: `GET /sync/pull` (work package) and `POST /sync/push` (ordered ops, per-op result `applied|duplicate|rejected`).
+- [ ] Server command handlers reuse the same service functions as the online API (no duplicate business logic).
+- [ ] Client offline store (`idb`): snapshot tables, outbox, photo blobs; technician screens read only from it.
+- [ ] Sync engine: pull triggers (start, reconnect, 5 min, SSE), push with retry/backoff, photo-first ordering, optimistic local apply.
+- [ ] UI: online/offline indicator, pending count, "Needs attention" list for rejected ops (copy/discard), outbox size/age warnings.
+- [ ] Logout/user-switch wipe with unsynced-ops confirmation.
+- [ ] Tests: unit tests for outbox ordering/retry (100% for `offline/` logic); e2e with `context.setOffline` covering complete-while-offline, app reload while offline, duplicate push, WO cancelled by manager while technician offline (→ rejected and visible).
+
+**Done when:** all offline e2e scenarios pass; no scenario loses a note or photo.
+**Human checkpoint:** field test in a real low-connectivity area; developer reviews sync code line by line.
+
+---
+
+## M12 — IoT ingestion and telemetry
+
+**PRD:** IOT-01–03, IOT-06–08. **Decisions:** A-09, B-07.
+
+- [ ] Write `docs/contracts/iot.md` (normative REST + MQTT contract with examples and error codes) **before** code.
+- [ ] Migration: `sensors`, `readings`, `reading_rollups`.
+- [ ] Sensor configuration on assets (key, unit, kind gauge/counter); CSV import.
+- [ ] REST ingest with API-key auth, validation, per-key rate limit, per-key error report, duplicate-ignore.
+- [ ] MQTT: embedded Aedes (auth by API key, topic ACL by site) and external-broker client mode; both feed the same ingest function.
+- [ ] `telemetry.rollup` and `telemetry.retention` jobs (chunked deletes).
+- [ ] Asset sensor panel: latest values, 24 h/7 d/90 d charts (raw or rollups by range).
+- [ ] Contract tests for valid/invalid REST and MQTT messages; integration test with a real MQTT client against the embedded broker.
+
+**Done when:** a sample publisher script (`scripts/simulate-sensors.ts`) streams to both REST and MQTT; readings and rollups are correct on all engines.
+**Human checkpoint:** IT admin connects one real gateway or an external broker (Mosquitto/EMQX).
+
+---
+
+## M13 — Rules, alerts, meter and condition PM
+
+**PRD:** IOT-04–06, PM-01 (meter, condition). **Decisions:** B-08.
+
+- [ ] Migration: `rules`, `alerts`; rule state columns.
+- [ ] `shared/domain/rules.ts`: state machine of ARCHITECTURE §11 (duration, hysteresis, out-of-order ignore) — 100% tested with table-driven cases.
+- [ ] Evaluation on ingest (same transaction as reading insert); alert creation; WO creation with dedupe (one open WO per rule); provenance links (rule, reading, alert on WO).
+- [ ] Alert log UI with acknowledge; dashboard alert widget; notifications per B-11.
+- [ ] Meter-based PM from counter sensors (and manual meter reading entry); condition-based PM via rule action with template.
+
+**Done when:** e2e: publish readings → rule fires once → alert + one WO → more readings do not duplicate → value clears → acknowledge.
+**Human checkpoint:** domain lead validates rules on a realistic vibration/temperature scenario.
+
+---
+
+## M14 — Portability and operations
+
+**PRD:** PLT-02, PLT-05, NFR-07, NFR-14. **Decisions:** A-17, B-10.
+
+- [ ] `manqi export` / `manqi import` (JSON Lines + manifest + files; verify counts and checksums; refuse non-empty target).
+- [ ] CI job: seed SQLite → export → import into PostgreSQL and SQL Server → run smoke tests.
+- [ ] `backup.sqlite` job + `manqi backup` command; restore procedure.
+- [ ] Admin page: version, migration level, DB engine, data-dir usage, last backup, job status, MQTT status.
+- [ ] Operations guide `docs/OPERATIONS.md`: install (Docker, Linux, Windows), TLS options, upgrade, backup/restore per engine, switching engine, troubleshooting.
+
+**Done when:** the cross-engine CI job is green; a restore from automatic backup is demonstrated.
+**Human checkpoint:** IT admin performs an install on Windows + SQL Server using only OPERATIONS.md.
+
+---
+
+## M15 — OIDC single sign-on (P1, optional)
+
+**PRD:** IAM-05. **Decisions:** A-12. Skip without impact if the product owner defers it.
+
+- [ ] Add `openid-client` (decision A-12 already approves it); admin config for one provider; login button; match by email; optional auto-provision with default role; local admin login always kept.
+- [ ] Tests against a mock OIDC provider; manual test with Entra ID or Keycloak.
+
+---
+
+## M16 — Hardening, UAT and release
+
+**PRD:** §16.5 acceptance gate; NFR-01–16.
+
+- [ ] Performance: load script (`scripts/load.ts` with autocannon or k6) on the reference workload; compare with B-12; fix hot spots (indexes) — on SQLite and on the larger engine used by the pilot.
+- [ ] Security: review against ARCHITECTURE §9; dependency audit; container scan; manual test of auth, uploads, sync, ingest abuse; fix all high/critical.
+- [ ] Accessibility: axe on all main screens + manual keyboard pass (B-13).
+- [ ] Clean-install timing test (< 10 min to dashboard) on Docker and on Windows native.
+- [ ] User guides: technician quick start, manager guide, admin guide (short, task-oriented, in `docs/guides/`).
+- [ ] UAT with pilot users across PRD §16.3 scenarios; fix release blockers.
+- [ ] License compliance (B-17): verify every production dependency's license against the allowed list; generate `THIRD_PARTY_NOTICES` for the Docker image and SPA bundle; settle contribution policy and support statement.
+- [ ] Release: version tag, release notes, known limitations.
+
+**Done when:** every item of PRD §16.5 has evidence (link to CI run, report or signed UAT sheet).
+**Human checkpoint:** go/no-go meeting (product owner + developer + pilot IT admin).
+
+---
+
+## 4. Defect Handling (all milestones)
+
+| Severity | Examples | Rule |
+|---|---|---|
+| S1 | Data loss, cross-site data exposure, duplicate WOs/stock movements, lost offline evidence | Stop feature work; fix first; regression test mandatory. |
+| S2 | Core workflow blocked, wrong KPI, sync/PM/IoT failure | Fix before milestone acceptance. |
+| S3/S4 | Workaround exists / cosmetic | Track in issue list; schedule. |
+
+Every fix starts with a failing test that reproduces the defect.
