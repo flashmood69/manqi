@@ -137,6 +137,20 @@ describe('/a/:code (scanned label)', () => {
       'https://manqi.test/login?next=%2Fa%2FP-101',
     );
   });
+
+  test('behind a portal-only proxy (/auth/me blocked): still the public form (B-27)', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      url === '/api/v1/auth/me'
+        ? new Response('<html>Not found</html>', { status: 404 })
+        : url.startsWith('/api/v1/public/labels/')
+          ? json({ result: 'closed', staff_url: 'https://manqi.test/login' })
+          : apiError(404, 'NOT_FOUND'),
+    );
+    renderApp('/a/P-101?k=abcdEFGH12345678');
+    expect(
+      await screen.findByText(/This site does not take reports through this page/),
+    ).toBeTruthy();
+  });
 });
 
 describe('printing labels', () => {

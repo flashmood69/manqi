@@ -35,7 +35,8 @@ type State =
 
 /**
  * Renders `children` for a signed-in user. Signed out: the sign-in page (remembering where the
- * user was), or `signedOut` when given (the public form of a scanned label, B-27).
+ * user was), or `signedOut` when given (the public form of a scanned label, B-27), which is also
+ * shown when the session cannot be checked.
  */
 export function RequireSession({
   children,
@@ -72,6 +73,9 @@ export function RequireSession({
   if (state.kind === 'loading') {
     return <p className="p-6 text-muted-foreground">{t('session.loading')}</p>;
   }
+  // Behind a proxy that publishes only the request portal (B-27), /auth/me is blocked and
+  // answers with the proxy's error: the visitor cannot be signed in here, so show the public page.
+  if (state.kind === 'error' && signedOut !== undefined) return signedOut;
   if (state.kind === 'error') {
     return (
       <p role="alert" className="p-6 text-destructive">
