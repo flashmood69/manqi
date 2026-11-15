@@ -33,7 +33,10 @@ describe('Asset detail', () => {
     expect(screen.getAllByText('Nov 15, 2026, 10:00 AM')).toHaveLength(2);
     expect(screen.getByText('Nothing is registered below this asset.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Maintenance history' })).toBeTruthy();
-    // Technicians only look.
+    // Technicians only look, and can report a problem (B-29).
+    expect(screen.getByRole('link', { name: 'Report a problem' }).getAttribute('href')).toBe(
+      `/requests/new?asset=${PRESS.id}`,
+    );
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change status' })).toBeNull();
   });

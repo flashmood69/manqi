@@ -2,7 +2,7 @@
 // including assignment, priority and the planning fields, and status transitions checked by
 // shared/domain/workorder.ts and recorded as `wo_events`. Never deleted: cancelled instead.
 
-import type { Selectable } from 'kysely';
+import type { Insertable, Selectable } from 'kysely';
 import { can } from '../../../shared/domain/permissions.ts';
 import {
   checkTransition,
@@ -87,7 +87,7 @@ async function checkAsset(trx: Db, siteId: string, assetId: string | null): Prom
 }
 
 /** A newly chosen category must be an active `work_category` lookup (B-30). */
-async function checkCategory(trx: Db, categoryId: string | null): Promise<void> {
+export async function checkCategory(trx: Db, categoryId: string | null): Promise<void> {
   if (categoryId === null) return;
   const row = await trx
     .selectFrom('lookups')
@@ -151,62 +151,78 @@ export async function createWorkOrder(
     const assigneeId = input.assignee_id ?? null;
     await checkAssignee(trx, input.site_id, assigneeId);
 
-    const row = await trx
-      .insertInto('work_orders')
-      .values({
-        id: newId(),
-        op_id: input.op_id,
-        site_id: input.site_id,
-        asset_id: input.asset_id,
-        category_id: input.category_id,
-        kind: input.kind,
-        title: input.title,
-        description: input.description,
-        priority: input.priority ?? 'medium',
-        assignee_id: assigneeId,
-        planned_start_on: input.planned_start_on ?? null,
-        due_on: input.due_on ?? null,
-        estimated_minutes: input.estimated_minutes ?? null,
-        created_by: ctx.user.id,
-        created_at: ctx.now,
-        updated_at: ctx.now,
-      })
-      .onConflict((oc) => oc.column('op_id').doNothing())
-      .returningAll()
-      .executeTakeFirst();
-    if (!row) {
-      // A concurrent retry with the same op_id won the insert.
-      const winner = await trx
-        .selectFrom('work_orders')
-        .selectAll()
-        .where('op_id', '=', input.op_id)
-        .executeTakeFirstOrThrow();
-      return toWorkOrder(winner);
-    }
-    await audit(
-      trx,
-      { now: ctx.now, actor: userActor(ctx.user) },
-      {
-        action: 'work_order.create',
-        entity_type: 'work_order',
-        entity_id: row.id,
-        site_id: row.site_id,
-        details: {
-          number: row.number,
-          kind: row.kind,
-          title: row.title,
-          asset_id: row.asset_id,
-          category_id: row.category_id,
-          priority: row.priority,
-          assignee_id: row.assignee_id,
-          planned_start_on: row.planned_start_on,
-          due_on: row.due_on,
-          estimated_minutes: row.estimated_minutes,
-        },
-      },
-    );
-    return toWorkOrder(row);
+    const row = await insertWorkOrder(ctx, trx, {
+      op_id: input.op_id,
+      site_id: input.site_id,
+      asset_id: input.asset_id,
+      category_id: input.category_id,
+      kind: input.kind,
+      title: input.title,
+      description: input.description,
+      priority: input.priority ?? 'medium',
+      assignee_id: assigneeId,
+      planned_start_on: input.planned_start_on ?? null,
+      due_on: input.due_on ?? null,
+      estimated_minutes: input.estimated_minutes ?? null,
+    });
+    if (row) return toWorkOrder(row);
+    // A concurrent retry with the same op_id won the insert.
+    const winner = await trx
+      .selectFrom('work_orders')
+      .selectAll()
+      .where('op_id', '=', input.op_id)
+      .executeTakeFirstOrThrow();
+    return toWorkOrder(winner);
   });
+}
+
+/**
+ * Inserts a WO created by the user, with its `work_order.create` audit event, inside the
+ * caller's transaction. Returns null when a concurrent insert with the same op_id won.
+ * The caller checks permissions and references.
+ */
+export async function insertWorkOrder(
+  ctx: WorkOrdersContext,
+  trx: Db,
+  values: Omit<Insertable<WorkOrdersTable>, 'id' | 'created_by' | 'created_at' | 'updated_at'>,
+): Promise<WorkOrderRow | null> {
+  const row = await trx
+    .insertInto('work_orders')
+    .values({
+      ...values,
+      id: newId(),
+      created_by: ctx.user.id,
+      created_at: ctx.now,
+      updated_at: ctx.now,
+    })
+    .onConflict((oc) => oc.column('op_id').doNothing())
+    .returningAll()
+    .executeTakeFirst();
+  if (!row) return null;
+  await audit(
+    trx,
+    { now: ctx.now, actor: userActor(ctx.user) },
+    {
+      action: 'work_order.create',
+      entity_type: 'work_order',
+      entity_id: row.id,
+      site_id: row.site_id,
+      details: {
+        number: row.number,
+        kind: row.kind,
+        title: row.title,
+        asset_id: row.asset_id,
+        category_id: row.category_id,
+        request_id: row.request_id,
+        priority: row.priority,
+        assignee_id: row.assignee_id,
+        planned_start_on: row.planned_start_on,
+        due_on: row.due_on,
+        estimated_minutes: row.estimated_minutes,
+      },
+    },
+  );
+  return row;
 }
 
 /** The row of a WO the user may view; one of a site the user cannot view is not found. */

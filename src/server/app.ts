@@ -20,6 +20,7 @@ import { assetsRoutes } from './modules/assets/routes.ts';
 import { auditRoutes } from './modules/audit/routes.ts';
 import { authRoutes } from './modules/auth/routes.ts';
 import { lookupsRoutes } from './modules/lookups/routes.ts';
+import { requestsRoutes } from './modules/requests/routes.ts';
 import { setupRoutes } from './modules/setup/routes.ts';
 import type { SetupState } from './modules/setup/service.ts';
 import { sitesRoutes } from './modules/sites/routes.ts';
@@ -137,6 +138,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(auditRoutes, { prefix: '/api/v1', db: options.db });
   app.register(apiKeysRoutes, { prefix: '/api/v1', db: options.db });
   app.register(workOrdersRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(requestsRoutes, { prefix: '/api/v1', db: options.db });
 
   const web = registerWebApp(app, options.webDir);
   app.setNotFoundHandler((request, reply) => {

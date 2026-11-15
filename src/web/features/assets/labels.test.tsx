@@ -49,26 +49,33 @@ describe('/a/:code (scanned label)', () => {
     expect(requests.some((r) => r.url === '/api/v1/assets/resolve?code=p-101')).toBe(true);
   });
 
-  test('a requester of the site sees the asset and that reporting comes with M4', async () => {
+  test('a requester of the site gets the report form with the asset preselected', async () => {
     fakeServer('requester', (req) =>
-      req.url.startsWith('/api/v1/assets/resolve')
-        ? json({
-            result: 'request',
-            asset: {
-              id: PRESS.id,
-              site_id: SITE_A.id,
-              code: 'P-101',
-              name: 'Feed pump',
-              kind: 'equipment',
-            },
-          })
-        : undefined,
+      req.url.startsWith('/api/v1/sites')
+        ? json({ items: [SITE_A], total: 1 })
+        : req.url.startsWith('/api/v1/lookups')
+          ? json({ items: [], total: 0 })
+          : req.url.startsWith('/api/v1/work-requests/defaults')
+            ? json({ category_id: null })
+            : req.url.startsWith('/api/v1/assets/resolve')
+              ? json({
+                  result: 'request',
+                  asset: {
+                    id: PRESS.id,
+                    site_id: SITE_A.id,
+                    code: 'P-101',
+                    name: 'Feed pump',
+                    kind: 'equipment',
+                  },
+                })
+              : undefined,
     );
     renderApp('/a/P-101');
     expect(await screen.findByRole('heading', { name: 'Report a problem' })).toBeTruthy();
     expect(screen.getByText('P-101')).toBeTruthy();
     expect(screen.getByText(/Feed pump/)).toBeTruthy();
-    expect(screen.getByText(/arrives with work requests/)).toBeTruthy();
+    expect(screen.getByLabelText('What is the problem?')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send report' })).toBeTruthy();
   });
 
   test('no access (another site or unknown label)', async () => {

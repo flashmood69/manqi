@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { createWorkOrderSchema, updateWorkOrderSchema, woNumber } from './work-orders.ts';
+import {
+  createWorkOrderSchema,
+  updateChecklistItemSchema,
+  updateWorkOrderSchema,
+  woNumber,
+} from './work-orders.ts';
 
 const ID = '019a8c7e-0000-7000-8000-000000000001';
 
@@ -49,5 +54,12 @@ describe('updateWorkOrderSchema', () => {
       version: 1,
       assignee_id: null,
     });
+  });
+});
+
+describe('updateChecklistItemSchema', () => {
+  test('needs at least one field', () => {
+    expect(updateChecklistItemSchema.safeParse({}).success).toBe(false);
+    expect(updateChecklistItemSchema.parse({ is_required: true })).toEqual({ is_required: true });
   });
 });

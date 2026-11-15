@@ -147,25 +147,33 @@ export function AssetDetailPage() {
             )}
           </p>
         </div>
-        {mayManage && (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => setDialog({ kind: 'edit' })}>
-              {t('common.edit')}
+        <div className="flex flex-wrap gap-2">
+          {/* B-29: staff who scanned a label can report from the asset page. */}
+          {!asset.archived_at && can(user, 'requests.submit', { site_id: asset.site_id }) && (
+            <Button asChild variant="outline">
+              <Link to={`/requests/new?asset=${asset.id}`}>{t('assets.report_problem')}</Link>
             </Button>
-            {!asset.archived_at && (
-              <Button variant="outline" onClick={() => setDialog({ kind: 'status' })}>
-                {t('assets.change_status')}
+          )}
+          {mayManage && (
+            <>
+              <Button variant="outline" onClick={() => setDialog({ kind: 'edit' })}>
+                {t('common.edit')}
               </Button>
-            )}
-            <Button
-              variant="outline"
-              disabled={archive.isPending}
-              onClick={() => archive.mutate(!asset.archived_at)}
-            >
-              {asset.archived_at ? t('common.restore') : t('common.archive')}
-            </Button>
-          </div>
-        )}
+              {!asset.archived_at && (
+                <Button variant="outline" onClick={() => setDialog({ kind: 'status' })}>
+                  {t('assets.change_status')}
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                disabled={archive.isPending}
+                onClick={() => archive.mutate(!asset.archived_at)}
+              >
+                {asset.archived_at ? t('common.restore') : t('common.archive')}
+              </Button>
+            </>
+          )}
+        </div>
       </div>
       {actionError && (
         <p role="alert" className="mt-4 text-sm text-destructive">

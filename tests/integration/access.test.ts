@@ -97,6 +97,15 @@ const ACCESS: Record<string, Access> = {
   'PATCH /api/v1/work-orders/:id/checklist/:item_id': ADMIN_MANAGER,
   'GET /api/v1/work-orders/:id/events': STAFF,
   'POST /api/v1/work-orders/:id/notes': STAFF,
+  // Work requests: everyone submits and reads (requesters their own); admins and managers of
+  // the site review them (§13 rows "Submit" and "Convert / reject / recategorize", B-43).
+  'GET /api/v1/work-requests': ALL,
+  'GET /api/v1/work-requests/defaults': ALL,
+  'GET /api/v1/work-requests/:id': ALL,
+  'POST /api/v1/work-requests': ALL,
+  'PATCH /api/v1/work-requests/:id': ADMIN_MANAGER,
+  'POST /api/v1/work-requests/:id/convert': ADMIN_MANAGER,
+  'POST /api/v1/work-requests/:id/reject': ADMIN_MANAGER,
   // Audit log: admins all, managers their own sites (§13 last row, B-24).
   'GET /api/v1/audit-events': ADMIN_MANAGER,
 };
@@ -353,8 +362,9 @@ describe('every admin change is audited (M2 "done when")', () => {
     const admin = as.admin as SignedIn;
     const manager = as.manager as SignedIn;
 
+    /** `action`: the one audit action expected, or every action (any order) when several. */
     async function expectAudited<T>(
-      action: string,
+      action: string | string[],
       who: SignedIn,
       method: 'POST' | 'PATCH',
       url: string,
@@ -372,10 +382,9 @@ describe('every admin change is audited (M2 "done when")', () => {
       const added = (
         await t.db.selectFrom('audit_events').select(['id', 'action']).execute()
       ).filter((e) => !known.has(e.id));
-      expect(
-        added.map((e) => e.action),
-        url,
-      ).toEqual([action]);
+      expect(added.map((e) => e.action).sort(), url).toEqual(
+        Array.isArray(action) ? [...action].sort() : [action],
+      );
       return (res.body ? res.json() : null) as T;
     }
 
@@ -523,6 +532,39 @@ describe('every admin change is audited (M2 "done when")', () => {
       'POST',
       `/api/v1/work-orders/${wo.id}/transition`,
       { op_id: newId(), transition: 'cancel', reason: 'Audited cancel' },
+    );
+
+    // Work requests (submitted and reviewed by the manager of site A).
+    const request = await expectAudited<{ id: string }>(
+      'work_request.create',
+      manager,
+      'POST',
+      '/api/v1/work-requests',
+      { op_id: newId(), site_id: siteA.id, description: 'Audited request' },
+    );
+    await expectAudited(
+      'work_request.reject',
+      manager,
+      'POST',
+      `/api/v1/work-requests/${request.id}/reject`,
+      {
+        reason: 'Audited rejection',
+      },
+    );
+    const toConvert = await expectAudited<{ id: string }>(
+      'work_request.create',
+      manager,
+      'POST',
+      '/api/v1/work-requests',
+      { op_id: newId(), site_id: siteA.id, description: 'Audited conversion' },
+    );
+    // Converting creates the WO too: one event for each record.
+    await expectAudited(
+      ['work_request.convert', 'work_order.create'],
+      manager,
+      'POST',
+      `/api/v1/work-requests/${toConvert.id}/convert`,
+      { op_id: newId() },
     );
 
     // Users.

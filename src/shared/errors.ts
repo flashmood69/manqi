@@ -42,6 +42,8 @@ export const ERROR_STATUS = {
   WO_VERIFIER_IS_COMPLETER: 409,
   /** `wo.require_verification` is off: there is no verify step (B-39). */
   WO_VERIFICATION_DISABLED: 409,
+  /** The work request was already converted or rejected (B-02). */
+  REQUEST_DECIDED: 409,
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
   /** A CSV import has invalid rows; nothing was written. `details.report` lists them. */
