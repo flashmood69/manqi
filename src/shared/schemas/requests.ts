@@ -2,6 +2,7 @@
 // enumerations, API types and request schemas.
 
 import { z } from 'zod';
+import type { UserRole } from '../domain/permissions.ts';
 import { listQuerySchema, textSchema, versionSchema } from './common.ts';
 import { WO_PRIORITIES } from './work-orders.ts';
 
@@ -63,6 +64,8 @@ export const requestListQuerySchema = listQuerySchema(50, 500)
     status: z.enum(REQUEST_STATUSES).optional(),
     site_id: z.uuid().optional(),
     category_id: z.uuid().optional(),
+    /** `me`: only requests routed to the signed-in user (B-30 review queue). */
+    routed: z.literal('me').optional(),
   });
 export type RequestListQuery = z.infer<typeof requestListQuerySchema>;
 
@@ -116,3 +119,32 @@ export function titleFromDescription(description: string): string {
   if (line.length <= TITLE_FROM_DESCRIPTION_MAX) return line;
   return `${line.slice(0, TITLE_FROM_DESCRIPTION_MAX - 1).trimEnd()}…`;
 }
+
+/** A user who can be, or is, routed requests of a site (B-30, B-44). */
+export type RoutingCandidate = {
+  id: string;
+  name: string;
+  role: UserRole;
+  /** False for a routed user who is disabled, lost the site or the Manager role. */
+  routable: boolean;
+};
+
+/** `GET /sites/:id/request-routes`: the routed users per category and who may be chosen. */
+export type SiteRouting = {
+  routes: { category_id: string; user_ids: string[] }[];
+  candidates: RoutingCandidate[];
+};
+
+/** `PUT /sites/:id/request-routes/:category_id`: the routed users of one category. */
+export const setRouteSchema = z
+  .object({
+    user_ids: z
+      .array(z.uuid())
+      .max(100)
+      .refine((ids) => new Set(ids).size === ids.length, 'must not repeat a user'),
+  })
+  .strict();
+export type SetRoute = z.infer<typeof setRouteSchema>;
+
+/** `:id/request-routes/:category_id` route parameters. */
+export const routeParamsSchema = z.object({ id: z.uuid(), category_id: z.uuid() });

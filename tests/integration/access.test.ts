@@ -11,6 +11,7 @@ import { newId } from '../../src/shared/ids.ts';
 import {
   insertAsset,
   insertAuditEvent,
+  insertLookup,
   insertSession,
   insertSite,
   insertUser,
@@ -106,6 +107,9 @@ const ACCESS: Record<string, Access> = {
   'PATCH /api/v1/work-requests/:id': ADMIN_MANAGER,
   'POST /api/v1/work-requests/:id/convert': ADMIN_MANAGER,
   'POST /api/v1/work-requests/:id/reject': ADMIN_MANAGER,
+  // Request routing: admins and managers of the site (§13 "Request routing", B-44).
+  'GET /api/v1/sites/:id/request-routes': ADMIN_MANAGER,
+  'PUT /api/v1/sites/:id/request-routes/:category_id': ADMIN_MANAGER,
   // Audit log: admins all, managers their own sites (§13 last row, B-24).
   'GET /api/v1/audit-events': ADMIN_MANAGER,
 };
@@ -148,7 +152,7 @@ function call(key: string, headers: Record<string, string>) {
   const [method, path] = key.split(' ') as [string, string];
   const url = path.replace(':id', newId());
   return t.app.inject({
-    method: method as 'GET' | 'POST' | 'PATCH',
+    method: method as 'GET' | 'POST' | 'PATCH' | 'PUT',
     url,
     headers,
     ...(method === 'GET' ? {} : { payload: {} }),
@@ -366,7 +370,7 @@ describe('every admin change is audited (M2 "done when")', () => {
     async function expectAudited<T>(
       action: string | string[],
       who: SignedIn,
-      method: 'POST' | 'PATCH',
+      method: 'POST' | 'PATCH' | 'PUT',
       url: string,
       payload?: Record<string, unknown>,
     ): Promise<T> {
@@ -565,6 +569,16 @@ describe('every admin change is audited (M2 "done when")', () => {
       'POST',
       `/api/v1/work-requests/${toConvert.id}/convert`,
       { op_id: newId() },
+    );
+
+    // Request routing (by the manager of site A).
+    const category = await insertLookup(t.db, { category: 'work_category' });
+    await expectAudited(
+      'request_route.update',
+      manager,
+      'PUT',
+      `/api/v1/sites/${siteA.id}/request-routes/${category.id}`,
+      { user_ids: [manager.user.id] },
     );
 
     // Users.

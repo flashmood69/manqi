@@ -218,6 +218,32 @@ describe('request lists', () => {
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'All' }));
     expect(await screen.findByRole('link', { name: 'RQ-000044' })).toBeTruthy();
   });
+
+  test('reviewers open on "Routed to me" and can switch to all requests of their sites', async () => {
+    const requests = requestServer('manager', [request()]);
+    renderApp('/requests');
+    await screen.findByRole('link', { name: 'RQ-000042' });
+    const routed = screen.getByRole('tab', { name: 'Routed to me' });
+    expect(routed.getAttribute('aria-selected')).toBe('true');
+    expect(requests.some((r) => r.url.includes('routed=me'))).toBe(true);
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'All requests of my sites' }));
+    await waitFor(() =>
+      expect(
+        requests.some(
+          (r) => r.url.startsWith('/api/v1/work-requests?') && !r.url.includes('routed='),
+        ),
+      ).toBe(true),
+    );
+  });
+
+  test('technicians have no review queue switch', async () => {
+    const requests = requestServer('technician', [request()]);
+    renderApp('/requests');
+    await screen.findByRole('link', { name: 'RQ-000042' });
+    expect(screen.queryByRole('tab', { name: 'Routed to me' })).toBeNull();
+    expect(requests.some((r) => r.url.includes('routed='))).toBe(false);
+  });
 });
 
 describe('reviewing a request', () => {

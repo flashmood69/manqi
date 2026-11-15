@@ -3,6 +3,7 @@ import {
   convertRequestSchema,
   createRequestSchema,
   requestNumber,
+  setRouteSchema,
   titleFromDescription,
 } from './requests.ts';
 
@@ -47,5 +48,12 @@ describe('request schemas', () => {
 
   test('convert: priority defaults to medium, title optional', () => {
     expect(convertRequestSchema.parse({ op_id: ID })).toEqual({ op_id: ID, priority: 'medium' });
+  });
+});
+
+describe('setRouteSchema', () => {
+  test('a user may be listed once; an empty list clears the routing', () => {
+    expect(setRouteSchema.safeParse({ user_ids: [ID, ID] }).success).toBe(false);
+    expect(setRouteSchema.parse({ user_ids: [] })).toEqual({ user_ids: [] });
   });
 });

@@ -420,5 +420,17 @@
   "wo.priority.critical": "Critical",
   "wo.priority.high": "High",
   "wo.priority.medium": "Medium",
-  "wo.priority.low": "Low"
+  "wo.priority.low": "Low",
+  "admin.routing_body": "Who reviews new requests of each site and work category.",
+  "routing.title": "Request routing",
+  "routing.intro": "Choose who reviews the requests of each category. Requests without a category, or of a category nobody chosen here can take, go to all managers of the site. Routing never limits access: every manager of the site can still handle any request.",
+  "routing.site": "Site",
+  "routing.no_categories": "There are no work categories yet. Add them under Lookups first.",
+  "routing.nobody": "Nobody chosen: all managers of the site.",
+  "routing.users_of": "Reviewers for {category}",
+  "routing.not_routable": "{name} (can no longer be routed)",
+  "routing.saved": "Saved.",
+  "requests.scope": "Queue",
+  "requests.scope.routed": "Routed to me",
+  "requests.scope.all": "All requests of my sites"
 }

@@ -1,6 +1,6 @@
-// /requests: the review queue for Managers and Admins (new requests of their sites first), the
-// site's requests for Technicians, and "My requests" for Requesters (PRD WO-06, B-30, B-43).
-// "Routed to me" arrives with request routing.
+// /requests: the review queue for Managers and Admins (new requests routed to them first, with
+// a switch to all requests of their sites), the site's requests for Technicians, and "My
+// requests" for Requesters (PRD WO-06, B-30, B-43, B-44).
 
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
@@ -37,6 +37,7 @@ import {
 import { RequestForm } from './RequestForm.tsx';
 
 type Filter = RequestStatus | 'all';
+type Scope = 'routed' | 'all';
 
 export function RequestsPage() {
   const { user } = useSession();
@@ -44,15 +45,22 @@ export function RequestsPage() {
   const [params, setParams] = useSearchParams();
   // Reviewers start on the queue of new requests; everyone else on all of theirs.
   const filter = (params.get('status') ?? (reviewer ? 'new' : 'all')) as Filter;
+  // The review queue opens on "Routed to me" (B-30); routing never hides the others.
+  const scope: Scope = reviewer && params.get('scope') !== 'all' ? 'routed' : 'all';
   const sites = useSites();
   const categories = useWorkCategories();
   const list = useQuery({
-    queryKey: [...REQUESTS_KEY, { filter }],
+    queryKey: [...REQUESTS_KEY, { filter, scope }],
     queryFn: () =>
       api<ListResponse<WorkRequest>>(
-        `/work-requests?limit=200${filter === 'all' ? '' : `&status=${filter}`}`,
+        `/work-requests?limit=200${filter === 'all' ? '' : `&status=${filter}`}${
+          scope === 'routed' ? '&routed=me' : ''
+        }`,
       ),
   });
+  function show(next: { status?: string; scope?: Scope }) {
+    setParams({ status: next.status ?? filter, scope: next.scope ?? scope });
+  }
   const siteList = sites.data?.items ?? [];
   const zoneOf = (siteId: string) => siteList.find((s) => s.id === siteId)?.time_zone ?? 'UTC';
 
@@ -67,7 +75,20 @@ export function RequestsPage() {
         </Button>
       </div>
 
-      <Tabs className="mt-4" value={filter} onValueChange={(value) => setParams({ status: value })}>
+      {reviewer && (
+        <Tabs
+          className="mt-4"
+          value={scope}
+          onValueChange={(value) => show({ scope: value as Scope })}
+        >
+          <TabsList aria-label={t('requests.scope')}>
+            <TabsTrigger value="routed">{t('requests.scope.routed')}</TabsTrigger>
+            <TabsTrigger value="all">{t('requests.scope.all')}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
+
+      <Tabs className="mt-4" value={filter} onValueChange={(value) => show({ status: value })}>
         <TabsList aria-label={t('requests.filter')}>
           {REQUEST_STATUSES.map((s) => (
             <TabsTrigger key={s} value={s}>

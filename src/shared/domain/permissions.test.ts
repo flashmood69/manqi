@@ -41,6 +41,7 @@ const EXPECTED: Record<Action, { global: boolean; cells: [Cell, Cell, Cell] }> =
   'requests.submit': { global: false, cells: ['y', 'y', 'y'] },
   'requests.view': { global: false, cells: ['y', 'y', 'own'] },
   'requests.review': { global: false, cells: ['y', '-', '-'] },
+  'requests.routing': { global: false, cells: ['y', '-', '-'] },
   'work_orders.view': { global: false, cells: ['y', 'y', '-'] },
   'work_orders.create': { global: false, cells: ['y', 'corrective', '-'] },
   'work_orders.plan': { global: false, cells: ['y', '-', '-'] },

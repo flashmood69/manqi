@@ -1,7 +1,7 @@
 // Work requests (PRD WO-06, WO-11, DECISIONS B-02, B-05, B-30, B-38, B-43): in-app submission
 // by any signed-in user of the site, reading (requesters their own, staff their sites), and the
 // review by Managers and Admins of the site: recategorize, convert into a work order, reject.
-// The public portal (B-05, B-27, B-28) and routing (B-30) are separate tasks.
+// The public portal (B-05, B-27, B-28) is a separate task; routing (B-30) is in routing.ts.
 
 import { can } from '../../../shared/domain/permissions.ts';
 import { AppError } from '../../../shared/errors.ts';
@@ -23,6 +23,7 @@ import { audit, userActor } from '../../audit.ts';
 import type { Db } from '../../db/connection.ts';
 import { siteScope } from '../../http/authorize.ts';
 import { checkCategory, insertWorkOrder, toWorkOrder } from '../workorders/service.ts';
+import { routedPairs } from './routing.ts';
 
 export type RequestsContext = { db: Db; now: Date; user: SessionUser };
 
@@ -231,6 +232,23 @@ export async function listRequests(
   if (query.site_id !== undefined) base = base.where('r.site_id', '=', query.site_id);
   if (query.category_id !== undefined) {
     base = base.where('r.category_id', '=', query.category_id);
+  }
+  if (query.routed === 'me') {
+    // The pairs come from routeRequest() (a business rule in TypeScript); SQL only filters.
+    const pairs = await routedPairs(ctx, scope);
+    if (pairs.length === 0) return { items: [], total: 0 };
+    base = base.where((eb) =>
+      eb.or(
+        pairs.map((p) =>
+          eb.and([
+            eb('r.site_id', '=', p.site_id),
+            p.category_id === null
+              ? eb('r.category_id', 'is', null)
+              : eb('r.category_id', '=', p.category_id),
+          ]),
+        ),
+      ),
+    );
   }
   const { total } = await base
     .clearSelect()

@@ -75,6 +75,7 @@ const admin: Section = {
     'lookups.manage',
     'asset_types.manage',
     'api_keys.manage',
+    'requests.routing',
     'audit.view',
   ],
 };

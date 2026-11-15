@@ -110,6 +110,8 @@ export const PERMISSIONS = {
   'requests.submit': EVERYONE_SITE,
   'requests.view': { ...EVERYONE_SITE, requester: 'own' },
   'requests.review': MANAGER_SITE,
+  // Request routing: who reviews which category per site (B-30).
+  'requests.routing': MANAGER_SITE,
   // Work orders.
   'work_orders.view': STAFF_SITE,
   'work_orders.create': { ...STAFF_SITE, technician: 'corrective' },

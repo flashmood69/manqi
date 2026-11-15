@@ -29,6 +29,12 @@ export const ADMIN_AREAS: Area[] = [
     body: 'admin.api_keys_body',
     action: 'api_keys.manage',
   },
+  {
+    path: '/admin/routing',
+    title: 'routing.title',
+    body: 'admin.routing_body',
+    action: 'requests.routing',
+  },
   { path: '/admin/audit', title: 'audit.title', body: 'admin.audit_body', action: 'audit.view' },
 ];
 

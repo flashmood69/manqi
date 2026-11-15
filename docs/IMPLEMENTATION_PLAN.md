@@ -105,7 +105,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 ## M4 — Work requests and work-order core
 
-**PRD:** WO-01–04, WO-06, WO-11, WO-12, PM-05 (lists/calendar). **Decisions:** B-02, B-03, B-05, B-27, B-28, B-29, B-30, B-38, B-39, B-40, B-41, B-42, B-43.
+**PRD:** WO-01–04, WO-06, WO-11, WO-12, PM-05 (lists/calendar). **Decisions:** B-02, B-03, B-05, B-27, B-28, B-29, B-30, B-38, B-39, B-40, B-41, B-42, B-43, B-44.
 
 - [x] Migration: `work_requests`, `work_orders` (both with `category_id`), `request_routes`, `wo_checklist_items`, `wo_events`. (`0006_work`; also `work_request_number_seq`; record details in DECISIONS B-38.)
 - [x] `shared/domain/workorder.ts`: state machine exactly as B-02 (transitions, roles, required reasons); 100% tested. (Named transitions, `checkTransition()`, `availableTransitions()`; open points settled in B-39.)
@@ -113,7 +113,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Transition endpoint (`POST /work-orders/:id/transition`) recording `wo_events`. (DECISIONS B-41; API test of every transition × status × role in `tests/integration/work-order-transitions.test.ts`.)
 - [x] Checklist items (add/reorder/required) and notes. (DECISIONS B-42; also `GET /work-orders/:id/checklist` and `/events` for the timeline.)
 - [x] Work requests: in-app submission (all roles) with category (required when categories exist, preselected from the asset type), review queue ("Routed to me" / all of my sites), recategorize, convert to WO (category inherited), reject with reason (B-30). (DECISIONS B-43; the "Routed to me" switch needs `routeRequest()` and comes with the routing task below.)
-- [ ] Request routing: users per site × category (Managers/Admins of the site), edit screen, audit; pure `routeRequest()` in `shared/domain/requests.ts` incl. fallback to site managers (100%). Notifications are wired in M8.
+- [x] Request routing: users per site × category (Managers/Admins of the site), edit screen, audit; pure `routeRequest()` in `shared/domain/requests.ts` incl. fallback to site managers (100%). Notifications are wired in M8. (DECISIONS B-44: `/admin/routing`, new matrix action `requests.routing`, and the review queue's "Routed to me" switch.)
 - [ ] Public request portal (B-05, B-27, B-28): all routes under the fixed portal paths; per-site enable; signed-label check and `requests.public_without_qr` + optional PIN; honeypot, rate limit; reference number and status link; `MANQI_PORTAL_URL` CSRF origin (the variable exists since M3, B-36) and `MANQI_TRUST_PROXY` in `config.ts` and `.env.example`; "Staff: open in ManQI" link; test that no non-portal route answers without a session.
 - [ ] Draft the portal-publishing section of `docs/OPERATIONS.md` (three setups of B-27, proxy allow-list for IIS, nginx, Caddy); M14 completes the guide.
 - [ ] Views: backlog list with filters, "my work", weekly calendar per site, WO detail with timeline of events.
