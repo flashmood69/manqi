@@ -89,7 +89,7 @@ At `in_progress → completed`:
 
 Labor is entered as minutes per entry (with optional labor category); no timers in release 1.
 
-### B-05 Public request portal (closes OD-05) — Accepted
+### B-05 Public request portal (closes OD-05) — Accepted (refined by B-27, B-28, B-30)
 
 - Public page `/request` (and `/request?asset=CODE`, which an asset QR also offers when the user is not signed in). Enabled per site (`requests.public_enabled`, default off).
 - Fields: name (required), contact (optional), site, asset/location (optional, searchable by name/code only), description (required), one optional photo.
@@ -127,7 +127,7 @@ Channels: in-app list (always) + Web Push (opt-in per device). Events and recipi
 | WO assigned to you | assignee |
 | WO priority set to Critical (created or changed) | assignee + site managers |
 | Alert fired | site managers (+ assignee of the rule-generated WO) |
-| Work request submitted | site managers |
+| Work request submitted | users routed for the request's site and category, else site managers (B-30) |
 | Part stock fell to or below reorder point | site managers (once per crossing) |
 | WO rejected during sync | the technician (in-app) |
 
@@ -227,7 +227,7 @@ The matrix in PRD §13 is the source for `src/shared/domain/permissions.ts`. Adm
 
 Clarified 2026-11-14: technicians can view all work requests of their sites (read-only; convert/reject stays Manager/Admin). Requesters see only their own.
 
-### B-20 Asset QR codes — Accepted
+### B-20 Asset QR codes — Accepted (refined by B-28, B-29)
 
 QR content is the URL `${MANQI_PUBLIC_URL}/a/<ASSET-CODE>`. Any phone camera can open it, not just the in-app scanner. Signed-in users with access see the asset; others get the login page or, if the site's public portal is enabled, a "report a problem with this asset" form. Labels are printable from the asset list as an A4 sheet (PDF).
 
@@ -269,3 +269,50 @@ An admin cannot disable their own account or change their own role. At least one
 - The B-22 rules apply to role changes in an import.
 - Files: comma or semicolon separated (detected), UTF-8 with or without BOM, header names case-insensitive, at most 5,000 data rows and 5 MB. Rows are numbered as a spreadsheet shows them (header = row 1).
 - Every problem is reported with its row, column and reason; with any problem, nothing is written. The Sites and Users CSV exports have exactly the import columns, so an export can be edited and imported again.
+
+### B-27 Reaching the request portal from outside the company network — Accepted (2026-11-15)
+
+Refines B-05. "Public" in B-05 means *no account needed*, not *reachable from the internet*. Many employees report from personal phones on mobile data, and many organizations will not expose ManQI. ManQI supports three setups. Each organization picks one with its own network configuration; ManQI itself has no mode switch.
+
+| Setup | How people report | What IT does |
+|---|---|---|
+| Intranet only | Company PCs, a shared tablet or kiosk, phones on company Wi-Fi | Nothing extra |
+| Guest Wi-Fi | Any phone joins the guest Wi-Fi and scans the label | Lets the guest network reach only the portal paths below |
+| Portal on the internet | Any phone, any network | A reverse proxy publishes only the portal paths below; everything else stays internal |
+
+- **Fixed portal paths.** Everything an unauthenticated reporter needs is under: pages `/request`, `/a/*` (QR resolver), `/r/*` (status page); API `/api/v1/public/*`; static files `/assets/*` (the SPA bundle contains code only, no data). Nothing outside these paths works without a session, so one allow-list rule in the proxy is enough. `docs/OPERATIONS.md` gives the rule for IIS, nginx and Caddy.
+- **`MANQI_PORTAL_URL`** (optional, default `MANQI_PUBLIC_URL`): the base URL printed in QR labels and requester status links, e.g. the internet address while staff keep using the internal `MANQI_PUBLIC_URL`. Its origin is accepted by the CSRF `Origin` check for `/api/v1/public/*` only.
+- **Staff scanning a label that points to the portal URL** get the report form (their session cookie belongs to the internal host) with a "Staff: open in ManQI" link to `MANQI_PUBLIC_URL/a/<CODE>`. The in-app scanner takes the asset code from any URL ending in `/a/<CODE>`, whatever the host, so technicians never notice.
+- **`MANQI_TRUST_PROXY`** (optional, list of proxy IP addresses/CIDRs, Fastify's built-in `trustProxy`): behind a proxy every request otherwise comes from the proxy's address, and the per-IP portal rate limit (B-05) would block everyone together. Only the listed proxies are trusted for `X-Forwarded-For`. This also improves the login rate limit (ARCHITECTURE §9).
+- Email intake (reporting by sending an email) is *Later*: it needs an IMAP client outside the dependency budget, and B-01 excludes email from release 1.
+
+### B-28 Signed QR labels — Accepted (2026-11-15)
+
+Refines B-20 and B-05. Asset codes are easy to guess, and a site PIN printed on a poster protects nothing, so a label proves that the reporter stood in front of it.
+
+- QR content: `${MANQI_PORTAL_URL}/a/<ASSET-CODE>?k=<token>`. `token` = the first 16 characters of base64url(HMAC-SHA256(`qr.secret`, asset id)), 96 bits. It is computed, not stored: no table, no per-asset state.
+- `qr.secret` (32 random bytes) is generated at first start and kept in `settings`, like the VAPID keys. Changing it invalidates every printed label; there is no rotation screen in release 1 (*Later*). Because the token signs the asset **id**, a label stops working if its asset code is ever given to a different asset.
+- A public submission with a valid token is accepted for that asset's site (if `requests.public_enabled`) without a PIN, with the asset preselected. An invalid or missing token on `/a/<CODE>` shows the form without the asset, as for `/request`.
+- `/request` without a scanned label (e.g. a link on the intranet) is accepted only if the site also enables `requests.public_without_qr` (default off); then the optional site PIN (`requests.public_pin`) applies as in B-05.
+- Rate limit, honeypot and length limits of B-05 stay. A photographed label can still be misused from anywhere; the rate limit, rejection by a manager and, if needed, reprinting with a new secret are the answers.
+- Signed-in users ignore `k`; their access is decided by their session (B-29).
+
+### B-29 What a QR scan shows to a signed-in user — Accepted (2026-11-15)
+
+Refines B-20. `/a/<CODE>` with a session:
+
+- user who may view assets of the asset's site (Admin, Manager, Technician of that site) → the asset page, with a "Report a problem" action;
+- Requester of that site → the in-app request form with the asset preselected (they cannot open asset details, PRD §13); the request then appears in their own list;
+- user without access to that site → treated as not signed in: the public form if the site enables it, otherwise "You do not have access to this asset".
+
+### B-30 Work categories and request routing — Accepted (2026-11-15)
+
+Requests are not all for the same people: a water leak goes to the facility manager, a machine fault to maintenance. Category and routing are part of the request intake.
+
+- **Categories** are a global lookup list `work_category` (A-24, codes per B-23), e.g. Mechanical, Electrical, Plumbing, Building, Cleaning, IT, Other. Labels are shown to reporters, so they must be plain words. A new installation has none (B-23); the seed adds demo ones including `OTHER`, and organizations are advised to keep a catch-all.
+- **On a request** the category is required whenever at least one active category exists (public form, in-app form, offline `create_request`). If the asset's type has a `default_work_category`, it is preselected; the reporter can change it. With no categories configured the field is hidden and routing falls back to site managers.
+- **Routing** is per site and category: `request_routes (site_id, category_id, user_id)`. Routed users must be Managers of that site or Admins (only they can convert or reject, B-02). Admins and Managers of the site edit the routing on the site's settings screen; changes are audited.
+- **Effect of routing:** the "Work request submitted" notification (B-11) goes to the routed users of the request's site and category. If there are none — no category, no route, or every routed user is disabled or no longer has the site — it goes to all managers of the site, as before. The review queue opens on "Routed to me", with a switch to "All requests of my sites".
+- **Routing never restricts access:** any Manager or Admin of the site can still see, recategorize, convert or reject any request of the site (holidays, absences). Changing a request's category notifies the new category's routed users and is audited.
+- **On work orders:** `work_orders.category_id` (nullable). A converted WO inherits the request's category; Managers/Admins can set or change it on any WO, and technicians when creating a corrective WO. PM- and rule-generated WOs have none in release 1 unless edited. Backlog lists, exports and reports can filter and group by category.
+- Teams (named groups of users, also usable for WO assignment) are *Later*; they would replace the user list per route without changing the rest.

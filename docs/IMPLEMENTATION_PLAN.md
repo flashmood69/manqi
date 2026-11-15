@@ -88,14 +88,14 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 ## M3 — Asset registry and QR
 
-**PRD:** AST-01–06, PLT-04 (assets). **Decisions:** B-20, A-04.
+**PRD:** AST-01–06, PLT-04 (assets), WO-11 (categories), WO-12 (labels). **Decisions:** B-20, B-28, B-29, B-30, A-04.
 
-- [ ] Migration: `asset_types`, `assets`.
-- [ ] Asset types with field definitions (text, number, date, select; required flag); zod validation of `custom_fields` from definitions (shared, 100% tested).
+- [ ] Migration: `asset_types`, `assets`; `work_category` added to the `lookups` category `CHECK` (new migration, B-30) and to the lookups admin screen.
+- [ ] Asset types with field definitions (text, number, date, select; required flag) and an optional default work category (B-30); zod validation of `custom_fields` from definitions (shared, 100% tested).
 - [ ] Asset CRUD + archive; hierarchy rules (parent in same site, no cycles, `kind` ordering) in `shared/domain/assets.ts` (100%).
 - [ ] Status changes (Operational/Degraded/Down/Decommissioned) with audit; criticality from lookups.
 - [ ] Asset tree view + searchable list + detail page (history panel placeholder until M5).
-- [ ] QR: `/a/:code` resolver route (auth-aware, B-20); QR SVG per asset; printable A4 label sheet PDF.
+- [ ] QR: signed label URL (`?k=` HMAC token, `qr.secret` generated at first start, B-28; pure token helper 100% tested); `/a/:code` resolver route (auth-aware: asset page / requester form / no access, B-20, B-29; the unauthenticated form itself comes in M4); QR SVG per asset; printable A4 label sheet PDF.
 - [ ] CSV import/export for assets (parent by code, `cf.*` columns); seed script with a realistic demo plant (`npm run seed`).
 
 **Done when:** e2e: create site → import assets CSV → scan URL opens asset; cross-site access denied.
@@ -105,18 +105,20 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 ## M4 — Work requests and work-order core
 
-**PRD:** WO-01–04, WO-06, PM-05 (lists/calendar). **Decisions:** B-02, B-03, B-05.
+**PRD:** WO-01–04, WO-06, WO-11, WO-12, PM-05 (lists/calendar). **Decisions:** B-02, B-03, B-05, B-27, B-28, B-29, B-30.
 
-- [ ] Migration: `work_requests`, `work_orders`, `wo_checklist_items`, `wo_events`.
+- [ ] Migration: `work_requests`, `work_orders` (both with `category_id`), `request_routes`, `wo_checklist_items`, `wo_events`.
 - [ ] `shared/domain/workorder.ts`: state machine exactly as B-02 (transitions, roles, required reasons); 100% tested.
 - [ ] WO numbering via the `work_order_number_seq` sequence; create/edit (versioned), assign, prioritize, plan fields, cancel; `op_id` idempotency.
 - [ ] Transition endpoint (`POST /work-orders/:id/transition`) recording `wo_events`.
 - [ ] Checklist items (add/reorder/required) and notes.
-- [ ] Work requests: in-app submission (all roles), review queue, convert to WO, reject with reason.
-- [ ] Public request portal (B-05): per-site enable, honeypot, rate limit, optional PIN, reference number and status link.
+- [ ] Work requests: in-app submission (all roles) with category (required when categories exist, preselected from the asset type), review queue ("Routed to me" / all of my sites), recategorize, convert to WO (category inherited), reject with reason (B-30).
+- [ ] Request routing: users per site × category (Managers/Admins of the site), edit screen, audit; pure `routeRequest()` in `shared/domain/requests.ts` incl. fallback to site managers (100%). Notifications are wired in M8.
+- [ ] Public request portal (B-05, B-27, B-28): all routes under the fixed portal paths; per-site enable; signed-label check and `requests.public_without_qr` + optional PIN; honeypot, rate limit; reference number and status link; `MANQI_PORTAL_URL` and `MANQI_TRUST_PROXY` in `config.ts` and `.env.example`; "Staff: open in ManQI" link; test that no non-portal route answers without a session.
+- [ ] Draft the portal-publishing section of `docs/OPERATIONS.md` (three setups of B-27, proxy allow-list for IIS, nginx, Caddy); M14 completes the guide.
 - [ ] Views: backlog list with filters, "my work", weekly calendar per site, WO detail with timeline of events.
 
-**Done when:** e2e: public request → manager converts → assigns → technician sees it in "my work"; API test of every allowed/denied transition × role.
+**Done when:** e2e: scan signed label → public request with category → routed manager converts → assigns → technician sees it in "my work"; API test of every allowed/denied transition × role; unsigned or forged label refused when `requests.public_without_qr` is off.
 **Human checkpoint:** product owner walks the lifecycle with the B-02 table.
 
 ---
@@ -176,7 +178,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [ ] SSE hub (`/api/v1/events`) with site filtering; client hook that invalidates TanStack Query caches.
 - [ ] `notifications` table + in-app bell/list + mark read.
 - [ ] Web Push: VAPID key generation at first start, subscribe/unsubscribe, service-worker push handler, per-event mute.
-- [ ] Wire events of B-11 (assignment, Critical, request submitted, low stock).
+- [ ] Wire events of B-11 (assignment, Critical, request submitted to routed users per B-30, request recategorized, low stock).
 
 **Done when:** e2e: manager assigns → technician session receives SSE update and an in-app notification.
 **Human checkpoint:** push tested on one Android and one iOS (installed PWA) device.

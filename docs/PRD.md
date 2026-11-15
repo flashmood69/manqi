@@ -155,6 +155,8 @@ Requirements in this section are normative for the stated release priority. Acce
 | WO-08 | P0 | The system shall support completion codes for reliability and failure analysis. | A configured failure-code structure can record problem, cause, and remedy; code requirements for corrective versus PM work are configurable and validated before completion. Avoid relying on generic "OTHER" values for routine analysis. |
 | WO-09 | P0 | The system shall record work-related labor/time and consumed materials where configured. | Entries are linked to the work order and reportable; units, timer behavior, and whether entry is mandatory are implementation decisions. |
 | WO-10 | P0 | The system shall maintain an audit log of material changes to work and maintenance records. | The audit record identifies the actor, affected record, action, and timestamp; retention and visibility are administrator-configurable or documented. |
+| WO-11 | P0 | Work requests and work orders shall carry a configurable category, and requests shall be routed by site and category. | A reporter picks a category (preselected from the asset type when configured); the submission notification reaches the users routed for that site and category, or the site managers when none are routed; routing never removes a site manager's access; converted work orders keep the category, and lists/reports filter by it (DECISIONS B-30). |
+| WO-12 | P0 | Staff without company network access or a company device shall be able to report a problem by scanning a label on an asset or location. | The installation can publish only the request portal paths; a signed label proves the reporter scanned it; the portal works behind a reverse proxy with per-reporter rate limits (DECISIONS B-27, B-28, B-29). |
 
 ### 7.3 Preventive Maintenance and Planning
 
@@ -449,11 +451,12 @@ Final matrix for release 1 (DECISIONS B-19). Admin is global; other roles act on
 | Capability | Admin | Manager | Technician | Requester |
 |---|:-:|:-:|:-:|:-:|
 | Users, sites, settings, API keys, integrations, backups | ✓ | – | – | – |
-| Asset types, lookups (criticality, failure codes, labor categories) | ✓ | ✓ | – | – |
+| Asset types, lookups (criticality, failure codes, labor categories, work categories) | ✓ | ✓ | – | – |
 | Create / edit / archive assets, print QR labels | ✓ | ✓ | – | – |
 | View assets and asset history | ✓ | ✓ | ✓ | name/code only (for requests) |
 | Submit work request | ✓ | ✓ | ✓ | ✓ (own requests visible) |
-| Convert / reject work requests | ✓ | ✓ | – | – |
+| Convert / reject / recategorize work requests | ✓ | ✓ | – | – |
+| Request routing (users per site and category) | ✓ | ✓ (own sites) | – | – |
 | Create work orders | ✓ | ✓ | ✓ corrective only *(setting, default on)* | – |
 | Assign, prioritize, plan, cancel work orders | ✓ | ✓ | – | – |
 | Execute work (start, hold, notes, labor, checklist, parts, photos, complete) | ✓ | ✓ | assigned WOs *(setting: any WO in site)* | – |
@@ -465,7 +468,7 @@ Final matrix for release 1 (DECISIONS B-19). Admin is global; other roles act on
 | Dashboards, reports, exports | ✓ | ✓ | site dashboard + own workload | – |
 | Audit log | ✓ | read (own sites) | – | – |
 
-The unauthenticated request portal (DECISIONS B-05) is a distinct intake path and does not give anonymous users an account or access to internal records.
+The unauthenticated request portal (DECISIONS B-05, B-27, B-28) is a distinct intake path and does not give anonymous users an account or access to internal records.
 
 ## 14. Risks, Dependencies, and Mitigations
 
