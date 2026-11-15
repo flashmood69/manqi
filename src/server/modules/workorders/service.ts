@@ -67,6 +67,12 @@ function notFound(id: string): AppError {
   return new AppError('NOT_FOUND', 'Work order not found.', { id });
 }
 
+function closed(status: WorkOrderRow['status']): AppError {
+  return new AppError('WO_CLOSED', 'A verified or cancelled work order cannot be changed.', {
+    status,
+  });
+}
+
 /** A newly chosen asset must be an active asset of the WO's site. */
 async function checkAsset(trx: Db, siteId: string, assetId: string | null): Promise<void> {
   if (assetId === null) return;
@@ -203,15 +209,45 @@ export async function createWorkOrder(
   });
 }
 
-/** One work order; one of a site the user cannot view is reported as not found. */
-export async function getWorkOrder(ctx: WorkOrdersContext, id: string): Promise<WorkOrder> {
+/** The row of a WO the user may view; one of a site the user cannot view is not found. */
+export async function readableWorkOrder(ctx: WorkOrdersContext, id: string): Promise<WorkOrderRow> {
   const row = await ctx.db
     .selectFrom('work_orders')
     .selectAll()
     .where('id', '=', id)
     .executeTakeFirst();
   if (!row || !can(ctx.user, 'work_orders.view', { site_id: row.site_id })) throw notFound(id);
-  return toWorkOrder(row);
+  return row;
+}
+
+/** One work order. */
+export async function getWorkOrder(ctx: WorkOrdersContext, id: string): Promise<WorkOrder> {
+  return toWorkOrder(await readableWorkOrder(ctx, id));
+}
+
+/**
+ * Locks a WO for a change to its checklist or timeline: not found when the user cannot view
+ * it, `403` without `action` on it (execute: the assignee unless the setting allows any
+ * technician), `409 WO_CLOSED` when verified or cancelled (B-40, B-42).
+ */
+export async function lockOpenWorkOrder(
+  ctx: WorkOrdersContext,
+  trx: Db,
+  id: string,
+  action: 'work_orders.plan' | 'work_orders.execute',
+): Promise<WorkOrderRow> {
+  const row = await trx
+    .selectFrom('work_orders')
+    .selectAll()
+    .where('id', '=', id)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!row || !can(ctx.user, 'work_orders.view', { site_id: row.site_id })) throw notFound(id);
+  if (!can(ctx.user, action, { site_id: row.site_id, assignee_id: row.assignee_id })) {
+    throw forbidden(action);
+  }
+  if (row.status === 'verified' || row.status === 'cancelled') throw closed(row.status);
+  return row;
 }
 
 const EDITABLE_FIELDS = [
@@ -252,9 +288,7 @@ export async function updateWorkOrder(
       });
     }
     if (current.status === 'verified' || current.status === 'cancelled') {
-      throw new AppError('WO_CLOSED', 'A verified or cancelled work order cannot be changed.', {
-        status: current.status,
-      });
+      throw closed(current.status);
     }
 
     const changes: Record<string, { from: unknown; to: unknown }> = {};

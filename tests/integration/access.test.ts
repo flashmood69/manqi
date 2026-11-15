@@ -90,6 +90,13 @@ const ACCESS: Record<string, Access> = {
   'PATCH /api/v1/work-orders/:id': ADMIN_MANAGER,
   // Transitions: staff; which one each role may do on which WO is per B-02 (service).
   'POST /api/v1/work-orders/:id/transition': STAFF,
+  // Checklist steps: staff read, admins and managers define them; notes: execution (B-42).
+  'GET /api/v1/work-orders/:id/checklist': STAFF,
+  'POST /api/v1/work-orders/:id/checklist': ADMIN_MANAGER,
+  'POST /api/v1/work-orders/:id/checklist/order': ADMIN_MANAGER,
+  'PATCH /api/v1/work-orders/:id/checklist/:item_id': ADMIN_MANAGER,
+  'GET /api/v1/work-orders/:id/events': STAFF,
+  'POST /api/v1/work-orders/:id/notes': STAFF,
   // Audit log: admins all, managers their own sites (§13 last row, B-24).
   'GET /api/v1/audit-events': ADMIN_MANAGER,
 };
@@ -477,6 +484,38 @@ describe('every admin change is audited (M2 "done when")', () => {
     await expectAudited('work_order.update', manager, 'PATCH', `/api/v1/work-orders/${wo.id}`, {
       version: 1,
       priority: 'high',
+    });
+    const item = await expectAudited<{ id: string }>(
+      'work_order.checklist_add',
+      manager,
+      'POST',
+      `/api/v1/work-orders/${wo.id}/checklist`,
+      { op_id: newId(), label: 'Audited step' },
+    );
+    await expectAudited(
+      'work_order.checklist_update',
+      manager,
+      'PATCH',
+      `/api/v1/work-orders/${wo.id}/checklist/${item.id}`,
+      { is_required: true },
+    );
+    const second = await expectAudited<{ id: string }>(
+      'work_order.checklist_add',
+      manager,
+      'POST',
+      `/api/v1/work-orders/${wo.id}/checklist`,
+      { op_id: newId(), label: 'Second step' },
+    );
+    await expectAudited(
+      'work_order.checklist_reorder',
+      manager,
+      'POST',
+      `/api/v1/work-orders/${wo.id}/checklist/order`,
+      { item_ids: [second.id, item.id] },
+    );
+    await expectAudited('work_order.note', manager, 'POST', `/api/v1/work-orders/${wo.id}/notes`, {
+      op_id: newId(),
+      body: 'Audited note',
     });
     await expectAudited(
       'work_order.transition',

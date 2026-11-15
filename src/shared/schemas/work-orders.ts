@@ -136,3 +136,68 @@ export const transitionWorkOrderSchema = z
   })
   .strict();
 export type TransitionWorkOrder = z.infer<typeof transitionWorkOrderSchema>;
+
+/** A step of a work order's checklist (WO-04). Results come with execution (M5). */
+export type ChecklistItem = {
+  id: string;
+  wo_id: string;
+  sort_order: number;
+  label: string;
+  is_required: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+const checklistLabelSchema = textSchema(500);
+
+/** `POST /work-orders/:id/checklist`: appends a step; a retry with the same op_id does not. */
+export const addChecklistItemSchema = z
+  .object({
+    op_id: z.uuid(),
+    label: checklistLabelSchema,
+    is_required: z.boolean().default(false),
+  })
+  .strict();
+export type AddChecklistItem = z.infer<typeof addChecklistItemSchema>;
+
+/** `PATCH /work-orders/:id/checklist/:item_id`: rename a step or mark it required. */
+export const updateChecklistItemSchema = z
+  .object({
+    label: checklistLabelSchema.optional(),
+    is_required: z.boolean().optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, 'change at least one field');
+export type UpdateChecklistItem = z.infer<typeof updateChecklistItemSchema>;
+
+/** `POST /work-orders/:id/checklist/order`: every item id of the WO, in the new order. */
+export const reorderChecklistSchema = z
+  .object({ item_ids: z.array(z.uuid()).min(1).max(500) })
+  .strict();
+export type ReorderChecklist = z.infer<typeof reorderChecklistSchema>;
+
+/** `:id/checklist/:item_id` route parameters. */
+export const checklistItemParamsSchema = z.object({ id: z.uuid(), item_id: z.uuid() });
+
+/** `POST /work-orders/:id/notes` (WO-04). Notes are append-only `wo_events`. */
+export const addNoteSchema = z
+  .object({
+    op_id: z.uuid(),
+    body: textSchema(4000),
+  })
+  .strict();
+export type AddNote = z.infer<typeof addNoteSchema>;
+
+/** One entry of a work order's timeline (`wo_events`), with the author's name. */
+export type WoEvent = {
+  id: string;
+  wo_id: string;
+  user_id: string;
+  user_name: string;
+  event_type: WoEventType;
+  from_status: WoStatus | null;
+  to_status: WoStatus | null;
+  hold_reason: WoHoldReason | null;
+  body: string | null;
+  occurred_at: string;
+};

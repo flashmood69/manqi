@@ -425,3 +425,13 @@ Implements B-02 and B-39 over HTTP (`POST /work-orders/:id/transition`, `transit
 - **Errors:** no access to the WO's site `404`; not allowed `403 FORBIDDEN` (`details.action` = the transition's permission); missing hold reason or reason text `400 VALIDATION_FAILED` (`hold_reason` / `reason`); status does not allow it `409 WO_INVALID_TRANSITION` (`details.status`, `details.transition`); `409 WO_NO_ASSIGNEE`, `409 WO_VERIFIER_IS_COMPLETER`, `409 WO_VERIFICATION_DISABLED`.
 - **Completer** for `wo.verify_not_self` is the user of the latest `wo_events` change to `completed`.
 - **Not yet:** the completion rules of B-04 on `complete` (M5), and the WO settings in `settings` (until an admin screen stores them, the defaults of B-02 and B-39 apply, as for the matrix settings).
+
+### B-42 Checklist steps and notes — Accepted (2026-11-15)
+
+Settles WO-04's checklist and notes in the API (`src/server/modules/workorders/checklist.ts`, `events.ts`).
+
+- **Checklist steps are planning.** Admins and Managers of the site add (`POST /work-orders/:id/checklist`, `op_id`), rename or mark required (`PATCH …/checklist/:item_id`) and reorder (`POST …/checklist/order` with every item id once) the steps. Recording a step's result (ok / not ok / n.a. / value) is execution and comes in M5 ("checklist" in the PRD §13 execute row). Staff of the site read them (`GET …/checklist`, in order).
+- **Steps are never deleted** in release 1 (B-02 history; the task lists add, reorder and required only). A wrong step can be renamed or left optional.
+- **Notes are execution:** `POST /work-orders/:id/notes` (`op_id`, 1–4,000 characters) needs `work_orders.execute` on the WO — its assignee (any technician of the site with `wo.technician_execute_any`), Managers and Admins. A note is a `wo_events` row of type `note` and is never edited. `GET /work-orders/:id/events` returns the timeline (status changes and notes, oldest first, with the author's name) to staff of the site.
+- **Closed work orders:** checklist changes and new notes are refused on verified and cancelled WOs (`409 WO_CLOSED`, like edits, B-40). Completed WOs still take notes (e.g. after a verifier's question) and checklist changes.
+- **Audit:** `work_order.checklist_add`, `work_order.checklist_update` (changed fields), `work_order.checklist_reorder` (old and new order), `work_order.note` (the event id, not the text). Changes that change nothing (same flags, same order, `op_id` retry) write nothing. Checklist and note changes do not bump the WO's `version`.

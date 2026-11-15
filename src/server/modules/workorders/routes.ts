@@ -1,17 +1,30 @@
 // /api/v1/work-orders. Reading: Admins, Managers and Technicians of the WO's site. Creating:
 // staff (technicians corrective only, unplanned). Editing, assigning and planning: Admins and
 // Managers of the site (PRD §13). Transitions: per B-02, checked by the shared state machine.
+// Checklist steps: defined by Admins and Managers; notes: execution (B-42).
 // WOs of other sites are reported as not found.
 
 import type { FastifyInstance } from 'fastify';
 import { idParamsSchema } from '../../../shared/schemas/common.ts';
 import {
+  addChecklistItemSchema,
+  addNoteSchema,
+  checklistItemParamsSchema,
   createWorkOrderSchema,
+  reorderChecklistSchema,
   transitionWorkOrderSchema,
+  updateChecklistItemSchema,
   updateWorkOrderSchema,
 } from '../../../shared/schemas/work-orders.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
+import {
+  addChecklistItem,
+  listChecklist,
+  reorderChecklist,
+  updateChecklistItem,
+} from './checklist.ts';
+import { addNote, listEvents } from './events.ts';
 import { createWorkOrder, getWorkOrder, transitionWorkOrder, updateWorkOrder } from './service.ts';
 
 export async function workOrdersRoutes(app: FastifyInstance, options: { db: Db }): Promise<void> {
@@ -45,5 +58,50 @@ export async function workOrdersRoutes(app: FastifyInstance, options: { db: Db }
     const { id } = idParamsSchema.parse(request.params);
     const body = transitionWorkOrderSchema.parse(request.body);
     return transitionWorkOrder({ db, now: request.now, user }, id, body);
+  });
+
+  app.get('/work-orders/:id/checklist', async (request) => {
+    const user = authorize(request, 'work_orders.view');
+    const { id } = idParamsSchema.parse(request.params);
+    return listChecklist({ db, now: request.now, user }, id);
+  });
+
+  app.post('/work-orders/:id/checklist', async (request, reply) => {
+    const user = authorize(request, 'work_orders.plan');
+    const { id } = idParamsSchema.parse(request.params);
+    const body = addChecklistItemSchema.parse(request.body);
+    const item = await addChecklistItem({ db, now: request.now, user }, id, body);
+    reply.status(201);
+    return item;
+  });
+
+  app.post('/work-orders/:id/checklist/order', async (request) => {
+    const user = authorize(request, 'work_orders.plan');
+    const { id } = idParamsSchema.parse(request.params);
+    const body = reorderChecklistSchema.parse(request.body);
+    return reorderChecklist({ db, now: request.now, user }, id, body);
+  });
+
+  app.patch('/work-orders/:id/checklist/:item_id', async (request) => {
+    const user = authorize(request, 'work_orders.plan');
+    const { id, item_id } = checklistItemParamsSchema.parse(request.params);
+    const body = updateChecklistItemSchema.parse(request.body);
+    return updateChecklistItem({ db, now: request.now, user }, id, item_id, body);
+  });
+
+  app.get('/work-orders/:id/events', async (request) => {
+    const user = authorize(request, 'work_orders.view');
+    const { id } = idParamsSchema.parse(request.params);
+    return listEvents({ db, now: request.now, user }, id);
+  });
+
+  app.post('/work-orders/:id/notes', async (request, reply) => {
+    // Role first; the assignee rule is checked on the WO by the service.
+    const user = authorize(request, 'work_orders.execute');
+    const { id } = idParamsSchema.parse(request.params);
+    const body = addNoteSchema.parse(request.body);
+    const note = await addNote({ db, now: request.now, user }, id, body);
+    reply.status(201);
+    return note;
   });
 }
