@@ -1,0 +1,8 @@
+# Gitleaks findings reviewed and accepted as not secrets (CI "Secret scan" step).
+# One fingerprint per line (commit:file:rule:line), so only these exact findings are skipped:
+# a new secret, or a later change to these lines, is still reported.
+#
+# Invented status-token format in a schema unit test (DECISIONS B-45).
+56f86a114aa031203fc2dc20eccc7b46cb1e12a5:src/shared/schemas/portal.test.ts:generic-api-key:39
+# Invented temporary password returned by a fake API in a component test.
+155d01aabbf50c3e4be874cdaed46fdd232bcbfd:src/web/admin/ImportExport.test.tsx:generic-api-key:183
