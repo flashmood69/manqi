@@ -79,7 +79,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] `audit()` helper writing `audit_events` inside the caller's transaction (helper done with sites admin); audit log viewer (filter by entity, actor, date) for Admin/Manager per matrix.
 - [x] API key management (create shows secret once; revoke; last used). (DECISIONS B-25; `authenticateApiKey()` ready for M12.)
 - [x] CSV import framework (dry-run report, atomic apply) — first used for users and sites. Also adds CSV/JSON export to the Sites, Lookups and Users lists (B-10; the audit log already exports CSV).
-- [ ] Integration tests: every route × role × foreign-site denial; revoked/expired session rejected.
+- [x] Integration tests: every route × role × foreign-site denial; revoked/expired session rejected. (`tests/integration/access.test.ts`: route table that must list every route.)
 
 **Done when:** permission and site-isolation tests pass; audit events appear for every admin change.
 **Human checkpoint:** developer reviews auth code line by line.

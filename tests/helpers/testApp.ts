@@ -33,6 +33,8 @@ export type TestAppOptions = Partial<
 > & {
   /** Opens first-run setup with this token (default: setup closed). */
   setupToken?: string;
+  /** Called for every route the app registers (e.g. to list them all). */
+  onRoute?: (route: { method: string | string[]; url: string }) => void;
 };
 
 export async function createTestApp(options: TestAppOptions = {}): Promise<TestApp> {
@@ -51,6 +53,9 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     setup: createSetupState(options.setupToken ?? null),
     ...(options.logStream ? { logStream: options.logStream } : {}),
   });
+  // Before ready(): the feature plugins register their routes while the app loads.
+  const { onRoute } = options;
+  if (onRoute) app.addHook('onRoute', (route) => onRoute(route));
   await app.ready();
 
   return {

@@ -1,0 +1,441 @@
+// The access net over the whole API (M2: "every route × role × foreign-site denial; revoked /
+// expired session rejected"). ACCESS lists every /api route with the roles allowed to call it,
+// following PRD §13 and DECISIONS B-19, A-24, B-24. A route missing from ACCESS (or listed but
+// gone) fails the first test: every new route must be classified here.
+
+import { createHash, randomBytes } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { hashPassword } from '../../src/server/modules/auth/service.ts';
+import type { UserRole } from '../../src/shared/domain/permissions.ts';
+import { newId } from '../../src/shared/ids.ts';
+import { insertAuditEvent, insertSession, insertSite, insertUser } from '../factories.ts';
+import { SAME_ORIGIN, type SignedIn, signedIn } from '../helpers/session.ts';
+import { createTestApp, type TestApp } from '../helpers/testApp.ts';
+
+const NOW = new Date('2026-11-15T09:00:00.000Z');
+
+type Access = 'public' | readonly UserRole[];
+const ALL: readonly UserRole[] = ['admin', 'manager', 'technician', 'requester'];
+const ADMIN: readonly UserRole[] = ['admin'];
+const ADMIN_MANAGER: readonly UserRole[] = ['admin', 'manager'];
+
+/** Who may call each API route. Public routes work without a session. */
+const ACCESS: Record<string, Access> = {
+  // Own session and account (no authorize(): login, logout and setup are public by design).
+  'POST /api/v1/auth/login': 'public',
+  'POST /api/v1/auth/logout': 'public',
+  'GET /api/v1/auth/me': ALL,
+  'POST /api/v1/auth/password': ALL,
+  'GET /api/v1/setup': 'public',
+  'POST /api/v1/setup': 'public',
+  // Sites: everyone reads their own sites; only admins change them (§13 row 1).
+  'GET /api/v1/sites': ALL,
+  'POST /api/v1/sites': ADMIN,
+  'PATCH /api/v1/sites/:id': ADMIN,
+  'POST /api/v1/sites/:id/archive': ADMIN,
+  'POST /api/v1/sites/:id/restore': ADMIN,
+  'POST /api/v1/sites/import': ADMIN,
+  // Lookups: everyone reads (pickers); admins and managers change them (§13 row 2, A-24).
+  'GET /api/v1/lookups': ALL,
+  'POST /api/v1/lookups': ADMIN_MANAGER,
+  'PATCH /api/v1/lookups/:id': ADMIN_MANAGER,
+  'POST /api/v1/lookups/:id/archive': ADMIN_MANAGER,
+  'POST /api/v1/lookups/:id/restore': ADMIN_MANAGER,
+  // Users and API keys: admins only (§13 row 1).
+  'GET /api/v1/users': ADMIN,
+  'GET /api/v1/users/:id': ADMIN,
+  'POST /api/v1/users': ADMIN,
+  'PATCH /api/v1/users/:id': ADMIN,
+  'POST /api/v1/users/:id/disable': ADMIN,
+  'POST /api/v1/users/:id/enable': ADMIN,
+  'POST /api/v1/users/:id/temporary-password': ADMIN,
+  'POST /api/v1/users/import': ADMIN,
+  'GET /api/v1/api-keys': ADMIN,
+  'POST /api/v1/api-keys': ADMIN,
+  'POST /api/v1/api-keys/:id/revoke': ADMIN,
+  // Audit log: admins all, managers their own sites (§13 last row, B-24).
+  'GET /api/v1/audit-events': ADMIN_MANAGER,
+};
+
+/** Calls a temporary-password user may still make (B-21). */
+const ALLOWED_WITH_TEMPORARY_PASSWORD = new Set([
+  'GET /api/v1/auth/me',
+  'POST /api/v1/auth/logout',
+  'POST /api/v1/auth/password',
+]);
+
+const routes: string[] = [];
+let t: TestApp;
+let siteA: { id: string };
+let siteB: { id: string };
+const as: Partial<Record<UserRole, SignedIn>> = {};
+
+beforeAll(async () => {
+  t = await createTestApp({
+    now: () => NOW,
+    onRoute: (route) => {
+      const methods = Array.isArray(route.method) ? route.method : [route.method];
+      for (const method of methods) {
+        if (method !== 'HEAD' && route.url.startsWith('/api/'))
+          routes.push(`${method} ${route.url}`);
+      }
+    },
+  });
+  siteA = await insertSite(t.db, { code: 'ALPHA' });
+  siteB = await insertSite(t.db, { code: 'BRAVO' });
+  as.admin = await signedIn(t.db, 'admin', [], { name: 'Ada Admin' });
+  for (const role of ['manager', 'technician', 'requester'] as const) {
+    as[role] = await signedIn(t.db, role, [siteA.id]);
+  }
+});
+afterAll(() => t.close());
+
+/** A request for `key` ("METHOD /path/:id"), with a fresh id and an empty JSON body. */
+function call(key: string, headers: Record<string, string>) {
+  const [method, path] = key.split(' ') as [string, string];
+  const url = path.replace(':id', newId());
+  return t.app.inject({
+    method: method as 'GET' | 'POST' | 'PATCH',
+    url,
+    headers,
+    ...(method === 'GET' ? {} : { payload: {} }),
+  });
+}
+
+function protectedRoutes(): string[] {
+  return Object.keys(ACCESS).filter((key) => ACCESS[key] !== 'public');
+}
+
+describe('the route table', () => {
+  test('lists exactly the routes the app has', () => {
+    expect([...routes].sort()).toEqual(Object.keys(ACCESS).sort());
+  });
+});
+
+describe('route × role', () => {
+  test('signed out: protected routes 401, public routes reachable', async () => {
+    for (const [key, access] of Object.entries(ACCESS)) {
+      const res = await call(key, SAME_ORIGIN);
+      if (access === 'public') expect([401, 403], key).not.toContain(res.statusCode);
+      else expect(res.statusCode, key).toBe(401);
+    }
+  });
+
+  for (const role of ALL) {
+    test(`${role}: allowed routes pass authorization, all others 403`, async () => {
+      const who = as[role] as SignedIn;
+      for (const [key, access] of Object.entries(ACCESS)) {
+        if (access === 'public') continue;
+        const res = await call(key, who.headers);
+        if (access.includes(role)) {
+          expect([401, 403], `${role} ${key}: ${res.body}`).not.toContain(res.statusCode);
+        } else {
+          expect(res.statusCode, `${role} ${key}`).toBe(403);
+          expect(res.json().error.code).toBe('FORBIDDEN');
+        }
+      }
+    });
+  }
+});
+
+describe('foreign sites (IAM-02)', () => {
+  let ofB: Record<'manager' | 'technician' | 'requester', SignedIn>;
+  let noSites: SignedIn;
+
+  beforeAll(async () => {
+    ofB = {
+      manager: await signedIn(t.db, 'manager', [siteB.id]),
+      technician: await signedIn(t.db, 'technician', [siteB.id]),
+      requester: await signedIn(t.db, 'requester', [siteB.id]),
+    };
+    noSites = await signedIn(t.db, 'manager', []);
+    for (const site of [siteA, siteB]) {
+      await insertAuditEvent(t.db, {
+        actor_type: 'system',
+        action: 'site.update',
+        entity_type: 'site',
+        entity_id: site.id,
+        site_id: site.id,
+      });
+    }
+  });
+
+  async function body(url: string, who: SignedIn): Promise<string> {
+    const res = await t.app.inject({ method: 'GET', url, headers: who.headers });
+    expect(res.statusCode, url).toBe(200);
+    return res.body;
+  }
+
+  test('site lists and their exports never show another site', async () => {
+    const urls = [
+      '/api/v1/sites',
+      '/api/v1/sites?include_archived=true',
+      '/api/v1/sites?format=csv',
+      '/api/v1/sites?format=json',
+    ];
+    for (const who of Object.values(ofB)) {
+      for (const url of urls) {
+        const text = await body(url, who);
+        expect(text, `${who.user.role} ${url}`).toContain('BRAVO');
+        expect(text, `${who.user.role} ${url}`).not.toContain('ALPHA');
+        expect(text).not.toContain(siteA.id);
+      }
+    }
+    for (const url of urls) {
+      const text = await body(url, as.admin as SignedIn);
+      expect(text).toContain('ALPHA');
+      expect(text).toContain('BRAVO');
+      expect(await body(url, noSites)).not.toMatch(/ALPHA|BRAVO/);
+    }
+  });
+
+  test('the audit log and its exports never show another site', async () => {
+    const urls = [
+      '/api/v1/audit-events',
+      `/api/v1/audit-events?site_id=${siteA.id}`,
+      `/api/v1/audit-events?entity_type=site&entity_id=${siteA.id}`,
+      '/api/v1/audit-events?format=csv',
+      '/api/v1/audit-events?format=json',
+    ];
+    for (const url of urls) {
+      const text = await body(url, ofB.manager);
+      expect(text, url).not.toContain(siteA.id);
+      expect(await body(url, noSites)).not.toContain(siteA.id);
+      expect(await body(url, as.admin as SignedIn)).toContain(siteA.id);
+    }
+    expect((await body('/api/v1/audit-events', ofB.manager)).includes(siteB.id)).toBe(true);
+  });
+});
+
+describe('sessions', () => {
+  function cookieFor(token: string) {
+    return { ...SAME_ORIGIN, cookie: `manqi_session=${token}` };
+  }
+
+  async function sessionFor(
+    userId: string,
+    overrides: { expires_at?: Date; created_at?: Date } = {},
+  ) {
+    const token = randomBytes(32).toString('base64url');
+    await insertSession(t.db, {
+      user_id: userId,
+      token_hash: createHash('sha256').update(token).digest('hex'),
+      ...overrides,
+    });
+    return token;
+  }
+
+  test('revoked, expired, disabled-user and unknown sessions are rejected on every protected route', async () => {
+    const revokedUser = await insertUser(t.db, { role: 'admin' });
+    const revoked = await sessionFor(revokedUser.id);
+    await t.db.deleteFrom('sessions').where('user_id', '=', revokedUser.id).execute();
+
+    const expiredUser = await insertUser(t.db, { role: 'admin' });
+    const expired = await sessionFor(expiredUser.id, {
+      created_at: new Date(NOW.getTime() - 15 * 24 * 3600_000),
+      expires_at: NOW,
+    });
+
+    const disabledUser = await insertUser(t.db, { role: 'admin' });
+    const disabled = await sessionFor(disabledUser.id);
+    await t.db
+      .updateTable('users')
+      .set({ disabled_at: NOW })
+      .where('id', '=', disabledUser.id)
+      .execute();
+
+    const tokens = {
+      revoked,
+      expired,
+      disabled,
+      unknown: randomBytes(32).toString('base64url'),
+    };
+    for (const [kind, token] of Object.entries(tokens)) {
+      for (const key of protectedRoutes()) {
+        const res = await call(key, cookieFor(token));
+        expect(res.statusCode, `${kind} ${key}`).toBe(401);
+        expect(res.json().error.code).toBe('UNAUTHENTICATED');
+      }
+    }
+  });
+
+  test('a temporary password allows only me, logout and password (B-21)', async () => {
+    const user = await insertUser(t.db, { role: 'admin', is_password_temporary: true });
+    const token = await sessionFor(user.id);
+    for (const key of protectedRoutes()) {
+      const res = await call(key, cookieFor(token));
+      if (ALLOWED_WITH_TEMPORARY_PASSWORD.has(key)) {
+        expect([401, 403], key).not.toContain(res.statusCode);
+      } else {
+        expect(res.statusCode, key).toBe(403);
+        expect(res.json().error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+      }
+    }
+  });
+});
+
+describe('every admin change is audited (M2 "done when")', () => {
+  test('each mutation writes exactly one audit event with its action', async () => {
+    const admin = as.admin as SignedIn;
+    const manager = as.manager as SignedIn;
+
+    async function expectAudited<T>(
+      action: string,
+      who: SignedIn,
+      method: 'POST' | 'PATCH',
+      url: string,
+      payload?: Record<string, unknown>,
+    ): Promise<T> {
+      const before = await t.db.selectFrom('audit_events').select('id').execute();
+      const res = await t.app.inject({
+        method,
+        url,
+        headers: who.headers,
+        ...(payload ? { payload } : {}),
+      });
+      expect(res.statusCode, `${action}: ${res.body}`).toBeLessThan(300);
+      const known = new Set(before.map((e) => e.id));
+      const added = (
+        await t.db.selectFrom('audit_events').select(['id', 'action']).execute()
+      ).filter((e) => !known.has(e.id));
+      expect(
+        added.map((e) => e.action),
+        url,
+      ).toEqual([action]);
+      return (res.body ? res.json() : null) as T;
+    }
+
+    // Sites.
+    const site = await expectAudited<{ id: string }>(
+      'site.create',
+      admin,
+      'POST',
+      '/api/v1/sites',
+      {
+        op_id: newId(),
+        code: 'AUDITED',
+        name: 'Audited',
+        time_zone: 'UTC',
+      },
+    );
+    await expectAudited('site.update', admin, 'PATCH', `/api/v1/sites/${site.id}`, {
+      version: 1,
+      name: 'Audited 2',
+    });
+    await expectAudited('site.archive', admin, 'POST', `/api/v1/sites/${site.id}/archive`);
+    await expectAudited('site.restore', admin, 'POST', `/api/v1/sites/${site.id}/restore`);
+    await expectAudited('site.create', admin, 'POST', '/api/v1/sites/import', {
+      csv: 'code,name,time_zone\nIMPORTED,Imported,UTC',
+      dry_run: false,
+    });
+
+    // Lookups (by a manager: they may change them too).
+    const lookup = await expectAudited<{ id: string }>(
+      'lookup.create',
+      manager,
+      'POST',
+      '/api/v1/lookups',
+      {
+        op_id: newId(),
+        category: 'criticality',
+        code: 'AUDITED',
+        label: 'Audited',
+      },
+    );
+    await expectAudited('lookup.update', manager, 'PATCH', `/api/v1/lookups/${lookup.id}`, {
+      version: 1,
+      label: 'Audited 2',
+    });
+    await expectAudited('lookup.archive', manager, 'POST', `/api/v1/lookups/${lookup.id}/archive`);
+    await expectAudited('lookup.restore', manager, 'POST', `/api/v1/lookups/${lookup.id}/restore`);
+
+    // Users.
+    const user = await expectAudited<{ id: string; email: string }>(
+      'user.create',
+      admin,
+      'POST',
+      '/api/v1/users',
+      {
+        op_id: newId(),
+        email: 'audited@example.test',
+        name: 'Audited',
+        role: 'technician',
+        site_ids: [siteA.id],
+        temporary_password: 'temporary-pass-1',
+      },
+    );
+    await expectAudited('user.update', admin, 'PATCH', `/api/v1/users/${user.id}`, {
+      version: 1,
+      name: 'Audited 2',
+    });
+    await expectAudited('user.disable', admin, 'POST', `/api/v1/users/${user.id}/disable`);
+    await expectAudited('user.enable', admin, 'POST', `/api/v1/users/${user.id}/enable`);
+    await expectAudited(
+      'user.password_reset',
+      admin,
+      'POST',
+      `/api/v1/users/${user.id}/temporary-password`,
+      {
+        password: 'temporary-pass-2',
+      },
+    );
+    await expectAudited('user.create', admin, 'POST', '/api/v1/users/import', {
+      csv: 'email,name,role,sites\nimported@example.test,Imported,requester,ALPHA',
+      dry_run: false,
+    });
+
+    // API keys.
+    const key = await expectAudited<{ api_key: { id: string } }>(
+      'api_key.create',
+      admin,
+      'POST',
+      '/api/v1/api-keys',
+      {
+        op_id: newId(),
+        name: 'Audited key',
+        site_ids: [siteA.id],
+      },
+    );
+    await expectAudited(
+      'api_key.revoke',
+      admin,
+      'POST',
+      `/api/v1/api-keys/${key.api_key.id}/revoke`,
+    );
+
+    // The user's own account: sign in, change the password, sign out.
+    const password = 'own-password-123';
+    const self = await insertUser(t.db, {
+      email: 'self@example.test',
+      role: 'technician',
+      password_hash: await hashPassword(password),
+    });
+    const before = await t.db.selectFrom('audit_events').select('id').execute();
+    const login = await t.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      headers: SAME_ORIGIN,
+      payload: { email: self.email, password },
+    });
+    expect(login.statusCode).toBe(200);
+    const token = login.cookies.find((c) => c.name === 'manqi_session')?.value as string;
+    const selfHeaders = { ...SAME_ORIGIN, cookie: `manqi_session=${token}` };
+    const changed = await t.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/password',
+      headers: selfHeaders,
+      payload: { current_password: password, new_password: 'own-password-456' },
+    });
+    expect(changed.statusCode).toBe(200);
+    await t.app.inject({ method: 'POST', url: '/api/v1/auth/logout', headers: selfHeaders });
+    const known = new Set(before.map((e) => e.id));
+    const added = (
+      await t.db.selectFrom('audit_events').select(['id', 'action']).orderBy('id').execute()
+    ).filter((e) => !known.has(e.id));
+    expect(added.map((e) => e.action)).toEqual([
+      'auth.login',
+      'user.password_change',
+      'auth.logout',
+    ]);
+  });
+});
