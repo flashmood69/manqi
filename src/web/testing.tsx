@@ -19,8 +19,15 @@ export function apiError(status: number, code: string, details: Record<string, u
   return json({ error: { code, message: code, details } }, status);
 }
 
-/** Stubs fetch: /auth/me answers a user of `role`; everything else goes to `handler`. */
-export function fakeServer(role: UserRole, handler: FakeHandler = () => undefined) {
+/**
+ * Stubs fetch: /auth/me answers a user of `role` assigned to `options.siteIds`; everything else
+ * goes to `handler`.
+ */
+export function fakeServer(
+  role: UserRole,
+  handler: FakeHandler = () => undefined,
+  options: { siteIds?: string[] } = {},
+) {
   const requests: FakeRequest[] = [];
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const req: FakeRequest = {
@@ -36,7 +43,7 @@ export function fakeServer(role: UserRole, handler: FakeHandler = () => undefine
           email: `${role}@example.test`,
           name: `Test ${role}`,
           role,
-          site_ids: [],
+          site_ids: options.siteIds ?? [],
           is_password_temporary: false,
         },
       });

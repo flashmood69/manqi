@@ -356,6 +356,33 @@ describe('GET /api/v1/assets', () => {
     expect((await req('GET', `/api/v1/assets/${newId()}`, admin)).statusCode).toBe(404);
     expect((await req('GET', '/api/v1/assets', null)).statusCode).toBe(401);
   });
+
+  test('staff lists say which assets have active children', async () => {
+    const res = await req('GET', '/api/v1/assets?q=list&include_archived=true', manager);
+    const flags = Object.fromEntries(
+      res
+        .json()
+        .items.map((a: { code: string; has_children: boolean }) => [a.code, a.has_children]),
+    );
+    // The motor's only child is archived.
+    expect(flags).toEqual({ 'L-HALL': true, 'L-MOTOR': false, 'L-PRESS': false, 'L-ROTOR': false });
+  });
+
+  test('GET one: ancestors from the top of the site down to the parent', async () => {
+    const rotor = await req('GET', `/api/v1/assets/${tree.rotor}`, technician);
+    expect(rotor.json()).toMatchObject({
+      has_children: false,
+      ancestors: [
+        { id: tree.hall, code: 'L-HALL', name: 'List hall' },
+        { id: tree.motor, code: 'L-MOTOR', name: 'List motor' },
+      ],
+    });
+    const hall = await req('GET', `/api/v1/assets/${tree.hall}`, technician);
+    expect(hall.json()).toMatchObject({ has_children: true, ancestors: [] });
+    // Requesters keep the reduced record.
+    const basic = await req('GET', `/api/v1/assets/${tree.rotor}`, requester);
+    expect(Object.keys(basic.json()).sort()).toEqual(['code', 'id', 'kind', 'name', 'site_id']);
+  });
 });
 
 describe('PATCH /api/v1/assets/:id', () => {

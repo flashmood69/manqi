@@ -355,3 +355,11 @@ Refines PRD AST-03 and AST-06.
 - **Decommissioned** is only a status in release 1: it does not block editing, children or archiving. Whether PM skips decommissioned assets is decided with M6.
 - **Criticality** is an ordinary field of asset create and edit (`criticality_id`). A newly chosen value must be an active `criticality` lookup; an archived one may stay on its assets. Changes appear in the `asset.update` audit event.
 - **Lists** filter by `status` and `criticality_id` and sort by `code` (default), `name` or `criticality`, each reversible with `-`. Criticality sorts by the lookup's sort order; assets without a criticality come last in both directions.
+
+### B-35 Asset screens — Accepted (2026-11-15)
+
+- **One page `/assets`** with a List | Tree switch. The list searches code, name and field values and filters by site (default: all of the user's sites), kind, status, type and criticality, sorts per B-34 and pages by 50. The tree shows one site at a time and loads one level per expand (at most 500 children per level; a note points to the list beyond that). View, filters and page are kept in the URL.
+- **Detail page `/assets/:id`:** breadcrumb from the site down to the parent, status, kind, type, criticality, custom fields (dates as calendar days, never shifted; created/changed instants in the site's time zone), children, and a history placeholder until M5. Admins and Managers of the site edit, change status, archive/restore and add assets below it.
+- **Create/edit is a dialog.** The parent is chosen by searching the asset's site; only kinds that may hold the asset are offered (B-33). Editing the code warns that printed labels must be reprinted.
+- **API support:** staff list and detail responses carry `has_children` (active children exist), and `GET /assets/:id` carries `ancestors` (`id`, `code`, `name`, top first). Requesters' reduced view is unchanged.
+- **Requesters have no Assets section** in the navigation (sidebar and phone bar). They pick an asset on the request form (M4, B-29), which uses their reduced view.

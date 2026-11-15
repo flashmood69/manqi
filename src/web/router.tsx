@@ -8,6 +8,8 @@ import { SitesPage } from './admin/SitesPage.tsx';
 import { UsersPage } from './admin/UsersPage.tsx';
 import { ChangePasswordPage } from './ChangePasswordPage.tsx';
 import { AppShell } from './components/AppShell.tsx';
+import { AssetDetailPage } from './features/assets/AssetDetailPage.tsx';
+import { AssetsPage } from './features/assets/AssetsPage.tsx';
 import { LoginPage } from './LoginPage.tsx';
 import { ALL_SECTIONS } from './navigation.ts';
 import { Providers } from './Providers.tsx';
@@ -16,7 +18,10 @@ import { SetupPage } from './SetupPage.tsx';
 import { RequireSession } from './session.tsx';
 
 /** Sections that have a real page; the others show a placeholder until their milestone. */
-const PAGES: Record<string, RouteObject['element']> = { '/admin': <AdminPage /> };
+const PAGES: Record<string, RouteObject['element']> = {
+  '/assets': <AssetsPage />,
+  '/admin': <AdminPage />,
+};
 
 export const routes: RouteObject[] = [
   {
@@ -39,6 +44,7 @@ export const routes: RouteObject[] = [
             path: section.path,
             element: PAGES[section.path] ?? <PlaceholderPage section={section} />,
           })),
+          { path: '/assets/:id', element: <AssetDetailPage /> },
           { path: '/admin/users', element: <UsersPage /> },
           { path: '/admin/sites', element: <SitesPage /> },
           { path: '/admin/lookups', element: <LookupsPage /> },

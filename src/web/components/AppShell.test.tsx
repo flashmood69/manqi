@@ -109,9 +109,18 @@ describe('AppShell', () => {
   });
 
   test('each section shows a placeholder with its milestone', async () => {
-    await renderAt('/assets');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Assets');
-    expect(screen.getByText('This section arrives in milestone M3.')).toBeTruthy();
+    await renderAt('/parts');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Parts');
+    expect(screen.getByText('This section arrives in milestone M7.')).toBeTruthy();
+  });
+
+  test('requesters have no Assets entry (they pick assets on the request form)', async () => {
+    role = 'requester';
+    await renderAt('/');
+    const sidebar = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(linkNames(sidebar)).not.toContain('Assets');
+    const bar = screen.getByRole('navigation', { name: 'Quick navigation' });
+    expect(linkNames(bar)).not.toContain('Assets');
   });
 
   test('phone-only sections are routable', async () => {

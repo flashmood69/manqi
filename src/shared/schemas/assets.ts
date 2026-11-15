@@ -30,6 +30,15 @@ export type Asset = {
   updated_at: string;
 };
 
+/** An asset named by code and name, e.g. in a breadcrumb. */
+export type AssetRef = Pick<Asset, 'id' | 'code' | 'name'>;
+
+/** A staff list row: `has_children` says whether the asset has active children (tree view). */
+export type AssetListItem = Asset & { has_children: boolean };
+
+/** `GET /assets/:id` for staff: `ancestors` from the top of the site down to the parent. */
+export type AssetDetail = AssetListItem & { ancestors: AssetRef[] };
+
 /** What a Requester sees: enough to name the asset on a request (PRD §13, B-33). */
 export type AssetBasic = Pick<Asset, 'id' | 'site_id' | 'code' | 'name' | 'kind'>;
 

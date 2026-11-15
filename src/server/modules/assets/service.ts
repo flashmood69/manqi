@@ -16,8 +16,11 @@ import { newId } from '../../../shared/ids.ts';
 import type {
   Asset,
   AssetBasic,
+  AssetDetail,
   AssetKind,
+  AssetListItem,
   AssetListQuery,
+  AssetRef,
   AssetStatusChange,
   CreateAsset,
   UpdateAsset,
@@ -58,9 +61,18 @@ function toBasic(row: AssetRow): AssetBasic {
   return { id: row.id, site_id: row.site_id, code: row.code, name: row.name, kind: row.kind };
 }
 
+type AssetRowWithChildren = AssetRow & { has_children: boolean };
+
+/** Whether the asset `a` has children that are not archived. */
+const hasChildren = sql<boolean>`exists (
+  select 1 from assets ch where ch.parent_id = a.id and ch.archived_at is null
+)`.as('has_children');
+
 /** Requesters see code and name only (PRD §13, B-33); staff of the site see everything. */
-function forUser(ctx: AssetsContext, row: AssetRow): Asset | AssetBasic {
-  return can(ctx.user, 'assets.view', { site_id: row.site_id }) ? toAsset(row) : toBasic(row);
+function forUser(ctx: AssetsContext, row: AssetRowWithChildren): AssetListItem | AssetBasic {
+  return can(ctx.user, 'assets.view', { site_id: row.site_id })
+    ? { ...toAsset(row), has_children: row.has_children }
+    : toBasic(row);
 }
 
 function invalid(path: string, message: string): AppError {
@@ -96,7 +108,7 @@ function sameJson(a: Record<string, unknown>, b: Record<string, unknown>): boole
 export async function listAssets(
   ctx: AssetsContext,
   query: AssetListQuery,
-): Promise<ListResponse<Asset | AssetBasic>> {
+): Promise<ListResponse<AssetListItem | AssetBasic>> {
   const scope = siteScope(ctx.user);
   if (scope !== null && scope.length === 0) return { items: [], total: 0 };
 
@@ -119,7 +131,7 @@ export async function listAssets(
     .executeTakeFirstOrThrow();
 
   const desc = query.sort.startsWith('-');
-  let ordered = base.selectAll('a');
+  let ordered = base.selectAll('a').select(hasChildren);
   if (query.sort.endsWith('criticality')) {
     // By the lookup's sort order; assets without a criticality come last either way.
     ordered = ordered.orderBy('c.sort_order', (ob) => (desc ? ob.desc() : ob.asc()).nullsLast());
@@ -135,11 +147,36 @@ export async function listAssets(
   return { items: rows.map((row) => forUser(ctx, row)), total };
 }
 
+/** Code and name of the ancestors of `id`, from the top of the site down to its parent. */
+async function ancestorRefs(db: Db, id: string): Promise<AssetRef[]> {
+  // The depth limit only guards against a cycle, which the hierarchy rules never allow.
+  const { rows } = await sql<AssetRef>`
+    with recursive up (id, parent_id, depth) as (
+      select id, parent_id, 0 from assets where id = ${id}
+      union all
+      select a.id, a.parent_id, up.depth + 1 from assets a
+      join up on a.id = up.parent_id
+      where up.depth < 100
+    )
+    select a.id, a.code, a.name from up join assets a on a.id = up.id
+    where up.depth > 0
+    order by up.depth desc
+  `.execute(db);
+  return rows;
+}
+
 /** One asset; an asset of a site the user does not have is reported as not found. */
-export async function getAsset(ctx: AssetsContext, id: string): Promise<Asset | AssetBasic> {
-  const row = await ctx.db.selectFrom('assets').selectAll().where('id', '=', id).executeTakeFirst();
+export async function getAsset(ctx: AssetsContext, id: string): Promise<AssetDetail | AssetBasic> {
+  const row = await ctx.db
+    .selectFrom('assets as a')
+    .selectAll('a')
+    .select(hasChildren)
+    .where('a.id', '=', id)
+    .executeTakeFirst();
   if (!row || !can(ctx.user, 'assets.view_basic', { site_id: row.site_id })) throw notFound(id);
-  return forUser(ctx, row);
+  const asset = forUser(ctx, row);
+  if (!('has_children' in asset)) return asset;
+  return { ...asset, ancestors: await ancestorRefs(ctx.db, id) };
 }
 
 /** Field definitions of the asset's type; a newly chosen type must be active. */

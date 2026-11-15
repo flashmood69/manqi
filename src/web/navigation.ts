@@ -47,7 +47,14 @@ const requests: Section = {
   icon: Inbox,
   milestone: 'M4',
 };
-const assets: Section = { path: '/assets', label: 'nav.assets', icon: Factory, milestone: 'M3' };
+// Requesters pick assets on the request form (M4) instead (B-29).
+const assets: Section = {
+  path: '/assets',
+  label: 'nav.assets',
+  icon: Factory,
+  milestone: 'M3',
+  anyOf: ['assets.view'],
+};
 const pm: Section = { path: '/pm', label: 'nav.pm', icon: CalendarClock, milestone: 'M6' };
 const parts: Section = { path: '/parts', label: 'nav.parts', icon: Package, milestone: 'M7' };
 const alerts: Section = { path: '/alerts', label: 'nav.alerts', icon: BellRing, milestone: 'M13' };

@@ -159,7 +159,7 @@ export function AppShell() {
         aria-label={t('nav.phone')}
         className="fixed inset-x-0 bottom-0 grid grid-cols-5 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
       >
-        {PHONE_BAR_SECTIONS.map((section) => {
+        {visibleSections(PHONE_BAR_SECTIONS, user).map((section) => {
           const Icon = section.icon;
           return (
             <NavLink
