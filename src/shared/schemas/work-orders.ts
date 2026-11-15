@@ -2,6 +2,7 @@
 // API types and request schemas.
 
 import { z } from 'zod';
+import { WO_TRANSITION_NAMES } from '../domain/workorder.ts';
 import { textSchema, versionSchema } from './common.ts';
 
 /** B-02. `on_hold` is labelled "Pending parts" when the hold reason is `parts` (WO-03). */
@@ -118,3 +119,20 @@ export const updateWorkOrderSchema = z
   .strict()
   .refine((v) => Object.keys(v).some((key) => key !== 'version'), 'change at least one field');
 export type UpdateWorkOrder = z.infer<typeof updateWorkOrderSchema>;
+
+/**
+ * `POST /work-orders/:id/transition` (B-02, B-39). A command, not an edit: it is checked
+ * against the WO's current state (no `version`), so offline pushes work too. A retry with the
+ * same `op_id` changes nothing.
+ */
+export const transitionWorkOrderSchema = z
+  .object({
+    op_id: z.uuid(),
+    transition: z.enum(WO_TRANSITION_NAMES),
+    /** Required for `hold`; ignored otherwise. */
+    hold_reason: z.enum(WO_HOLD_REASONS).optional(),
+    /** Required for `reopen` and `cancel`; recorded on the event for any transition. */
+    reason: z.string().trim().max(2000).optional(),
+  })
+  .strict();
+export type TransitionWorkOrder = z.infer<typeof transitionWorkOrderSchema>;

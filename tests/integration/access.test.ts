@@ -88,6 +88,8 @@ const ACCESS: Record<string, Access> = {
   'GET /api/v1/work-orders/:id': STAFF,
   'POST /api/v1/work-orders': STAFF,
   'PATCH /api/v1/work-orders/:id': ADMIN_MANAGER,
+  // Transitions: staff; which one each role may do on which WO is per B-02 (service).
+  'POST /api/v1/work-orders/:id/transition': STAFF,
   // Audit log: admins all, managers their own sites (§13 last row, B-24).
   'GET /api/v1/audit-events': ADMIN_MANAGER,
 };
@@ -476,6 +478,13 @@ describe('every admin change is audited (M2 "done when")', () => {
       version: 1,
       priority: 'high',
     });
+    await expectAudited(
+      'work_order.transition',
+      manager,
+      'POST',
+      `/api/v1/work-orders/${wo.id}/transition`,
+      { op_id: newId(), transition: 'cancel', reason: 'Audited cancel' },
+    );
 
     // Users.
     const user = await expectAudited<{ id: string; email: string }>(

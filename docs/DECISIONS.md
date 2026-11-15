@@ -414,3 +414,14 @@ Settles how WO-01, B-03 and the PRD §13 rows "Create work orders" and "Assign, 
 - **Editing** (title, description, asset, category, priority, assignee, planning fields) is `work_orders.plan`: Admins and Managers of the site. Site and kind are fixed after creation; status changes only through transitions. A verified or cancelled WO is final (B-02) and cannot be edited: `409 WO_CLOSED`. Every change is one `work_order.update` audit event with the changed fields; an edit that changes nothing writes nothing.
 - **References:** a newly chosen asset must be an active asset of the WO's site, a category an active `work_category` lookup, and an assignee an enabled **technician** with that site (B-03 "one technician"). References kept from before stay valid even if archived or disabled since.
 - WOs of a site the user does not have are reported as not found (`404`), like assets.
+
+### B-41 Work-order transition endpoint — Accepted (2026-11-15)
+
+Implements B-02 and B-39 over HTTP (`POST /work-orders/:id/transition`, `transitionWorkOrder()` in `src/server/modules/workorders`); the offline push (M9) calls the same service function.
+
+- **Body:** `{ op_id, transition, hold_reason?, reason? }`, where `transition` is one of `start`, `hold`, `resume`, `complete`, `verify`, `reopen`, `cancel`. It is a command checked against the WO's current state, so it takes no `version`; it does bump the WO's `version`, so an edit based on the old state gets `409 VERSION_CONFLICT`.
+- **Effect, in one transaction:** the WO's status and hold reason (cleared when leaving `on_hold`), the assignee on self-assignment (B-39), one `wo_events` row (`status_change`: from, to, user, `occurred_at` = request time, hold reason, reason text as `body`) and one `work_order.transition` audit event.
+- **Idempotency:** `op_id` is unique on `wo_events`. A retry returns the WO as it is now and records nothing; an `op_id` already used for another WO is `400 VALIDATION_FAILED`.
+- **Errors:** no access to the WO's site `404`; not allowed `403 FORBIDDEN` (`details.action` = the transition's permission); missing hold reason or reason text `400 VALIDATION_FAILED` (`hold_reason` / `reason`); status does not allow it `409 WO_INVALID_TRANSITION` (`details.status`, `details.transition`); `409 WO_NO_ASSIGNEE`, `409 WO_VERIFIER_IS_COMPLETER`, `409 WO_VERIFICATION_DISABLED`.
+- **Completer** for `wo.verify_not_self` is the user of the latest `wo_events` change to `completed`.
+- **Not yet:** the completion rules of B-04 on `complete` (M5), and the WO settings in `settings` (until an admin screen stores them, the defaults of B-02 and B-39 apply, as for the matrix settings).

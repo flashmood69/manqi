@@ -34,6 +34,14 @@ export const ERROR_STATUS = {
   LAST_ADMIN: 409,
   /** A verified or cancelled work order cannot be edited (B-02 terminal states, B-40). */
   WO_CLOSED: 409,
+  /** The work order's status does not allow this transition (B-02). */
+  WO_INVALID_TRANSITION: 409,
+  /** Starting needs an assignee and self-assignment does not apply (B-02, B-39). */
+  WO_NO_ASSIGNEE: 409,
+  /** `wo.verify_not_self`: the user who completed the work order cannot verify it (B-02). */
+  WO_VERIFIER_IS_COMPLETER: 409,
+  /** `wo.require_verification` is off: there is no verify step (B-39). */
+  WO_VERIFICATION_DISABLED: 409,
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
   /** A CSV import has invalid rows; nothing was written. `details.report` lists them. */

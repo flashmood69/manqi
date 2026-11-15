@@ -1,16 +1,18 @@
 // /api/v1/work-orders. Reading: Admins, Managers and Technicians of the WO's site. Creating:
 // staff (technicians corrective only, unplanned). Editing, assigning and planning: Admins and
-// Managers of the site (PRD §13). WOs of other sites are reported as not found.
+// Managers of the site (PRD §13). Transitions: per B-02, checked by the shared state machine.
+// WOs of other sites are reported as not found.
 
 import type { FastifyInstance } from 'fastify';
 import { idParamsSchema } from '../../../shared/schemas/common.ts';
 import {
   createWorkOrderSchema,
+  transitionWorkOrderSchema,
   updateWorkOrderSchema,
 } from '../../../shared/schemas/work-orders.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
-import { createWorkOrder, getWorkOrder, updateWorkOrder } from './service.ts';
+import { createWorkOrder, getWorkOrder, transitionWorkOrder, updateWorkOrder } from './service.ts';
 
 export async function workOrdersRoutes(app: FastifyInstance, options: { db: Db }): Promise<void> {
   const { db } = options;
@@ -35,5 +37,13 @@ export async function workOrdersRoutes(app: FastifyInstance, options: { db: Db }
     const { id } = idParamsSchema.parse(request.params);
     const body = updateWorkOrderSchema.parse(request.body);
     return updateWorkOrder({ db, now: request.now, user }, id, body);
+  });
+
+  app.post('/work-orders/:id/transition', async (request) => {
+    // Role first (staff); who may do which transition on this WO is checked by the service.
+    const user = authorize(request, 'work_orders.view');
+    const { id } = idParamsSchema.parse(request.params);
+    const body = transitionWorkOrderSchema.parse(request.body);
+    return transitionWorkOrder({ db, now: request.now, user }, id, body);
   });
 }

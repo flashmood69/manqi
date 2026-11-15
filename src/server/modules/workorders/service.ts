@@ -1,14 +1,21 @@
-// Work orders (PRD WO-01, WO-02, DECISIONS B-02, B-03, B-30, B-38, B-40): create, read and edit,
-// including assignment, priority and the planning fields. Status changes are transitions
-// (shared/domain/workorder.ts) with their own endpoint. Never deleted: cancelled instead.
+// Work orders (PRD WO-01–03, DECISIONS B-02, B-03, B-30, B-38–B-41): create, read and edit,
+// including assignment, priority and the planning fields, and status transitions checked by
+// shared/domain/workorder.ts and recorded as `wo_events`. Never deleted: cancelled instead.
 
 import type { Selectable } from 'kysely';
 import { can } from '../../../shared/domain/permissions.ts';
+import {
+  checkTransition,
+  DEFAULT_WORK_ORDER_SETTINGS,
+  type TransitionProblem,
+  WO_TRANSITIONS,
+} from '../../../shared/domain/workorder.ts';
 import { AppError } from '../../../shared/errors.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { SessionUser } from '../../../shared/schemas/auth.ts';
 import {
   type CreateWorkOrder,
+  type TransitionWorkOrder,
   type UpdateWorkOrder,
   WO_PLANNING_FIELDS,
   type WorkOrder,
@@ -282,6 +289,145 @@ export async function updateWorkOrder(
         entity_id: id,
         site_id: row.site_id,
         details: { changes },
+      },
+    );
+    return toWorkOrder(row);
+  });
+}
+
+/** The API error for a transition `checkTransition` refused. */
+function transitionError(
+  problem: TransitionProblem,
+  input: TransitionWorkOrder,
+  status: WorkOrderRow['status'],
+): AppError {
+  switch (problem) {
+    case 'FORBIDDEN':
+      return forbidden(WO_TRANSITIONS[input.transition].permission);
+    case 'INVALID_TRANSITION':
+      return new AppError('WO_INVALID_TRANSITION', 'The work order status does not allow this.', {
+        status,
+        transition: input.transition,
+      });
+    case 'HOLD_REASON_REQUIRED':
+      return invalid('hold_reason', 'is required');
+    case 'REASON_REQUIRED':
+      return invalid('reason', 'is required');
+    case 'NO_ASSIGNEE':
+      return new AppError('WO_NO_ASSIGNEE', 'Assign the work order before starting it.');
+    case 'VERIFIER_IS_COMPLETER':
+      return new AppError(
+        'WO_VERIFIER_IS_COMPLETER',
+        'Work must be verified by someone other than the person who completed it.',
+      );
+    case 'VERIFICATION_DISABLED':
+      return new AppError('WO_VERIFICATION_DISABLED', 'Verification is switched off.');
+  }
+}
+
+/**
+ * Applies a B-02 transition: checks it against the WO's current state with the shared state
+ * machine, then updates the WO (status, hold reason, self-assignment, version), appends one
+ * `wo_events` row and one audit event in the same transaction. A retry with the same op_id
+ * returns the WO as it is now and records nothing.
+ *
+ * The completion rules of B-04 are added to `complete` in M5. The WO settings are not stored
+ * yet (admin settings come later); the defaults of B-02 and B-39 apply.
+ */
+export async function transitionWorkOrder(
+  ctx: WorkOrdersContext,
+  id: string,
+  input: TransitionWorkOrder,
+): Promise<WorkOrder> {
+  return ctx.db.transaction().execute(async (trx) => {
+    const current = await trx
+      .selectFrom('work_orders')
+      .selectAll()
+      .where('id', '=', id)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!current || !can(ctx.user, 'work_orders.view', { site_id: current.site_id })) {
+      throw notFound(id);
+    }
+    const done = await trx
+      .selectFrom('wo_events')
+      .select('wo_id')
+      .where('op_id', '=', input.op_id)
+      .executeTakeFirst();
+    if (done) {
+      if (done.wo_id !== id) throw invalid('op_id', 'was already used for another work order');
+      return toWorkOrder(current);
+    }
+
+    // Who completed the WO last (for wo.verify_not_self).
+    const completion = await trx
+      .selectFrom('wo_events')
+      .select('user_id')
+      .where('wo_id', '=', id)
+      .where('event_type', '=', 'status_change')
+      .where('to_status', '=', 'completed')
+      .orderBy('occurred_at', 'desc')
+      .orderBy('id', 'desc')
+      .executeTakeFirst();
+    const result = checkTransition({
+      user: ctx.user,
+      transition: input.transition,
+      wo: {
+        site_id: current.site_id,
+        status: current.status,
+        assignee_id: current.assignee_id,
+        completed_by: completion?.user_id ?? null,
+      },
+      hold_reason: input.hold_reason,
+      reason: input.reason,
+      settings: DEFAULT_WORK_ORDER_SETTINGS,
+    });
+    if (!result.ok) throw transitionError(result.problem, input, current.status);
+
+    const row = await trx
+      .updateTable('work_orders')
+      .set({
+        status: result.to,
+        hold_reason: result.hold_reason,
+        ...(result.assign_to !== null ? { assignee_id: result.assign_to } : {}),
+        version: current.version + 1,
+        updated_at: ctx.now,
+      })
+      .where('id', '=', id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await trx
+      .insertInto('wo_events')
+      .values({
+        id: newId(),
+        op_id: input.op_id,
+        wo_id: id,
+        user_id: ctx.user.id,
+        event_type: 'status_change',
+        from_status: result.from,
+        to_status: result.to,
+        hold_reason: result.hold_reason,
+        body: result.reason,
+        occurred_at: ctx.now,
+        created_at: ctx.now,
+      })
+      .execute();
+    await audit(
+      trx,
+      { now: ctx.now, actor: userActor(ctx.user) },
+      {
+        action: 'work_order.transition',
+        entity_type: 'work_order',
+        entity_id: id,
+        site_id: row.site_id,
+        details: {
+          transition: input.transition,
+          from: result.from,
+          to: result.to,
+          hold_reason: result.hold_reason,
+          reason: result.reason,
+          ...(result.assign_to !== null ? { assign_to: result.assign_to } : {}),
+        },
       },
     );
     return toWorkOrder(row);
