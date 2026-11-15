@@ -127,6 +127,8 @@ export type SessionsTable = {
 
 export type ApiKeysTable = {
   id: Generated<string>;
+  /** Idempotency key of the create request (0004). */
+  op_id: WithDefault<string | null>;
   name: string;
   /** 8 characters `[a-z0-9]`: the `<prefix>` of `mq_<prefix>_<secret>` and the MQTT username. */
   prefix: string;

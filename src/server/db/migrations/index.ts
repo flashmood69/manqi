@@ -5,9 +5,11 @@ import type { Migration } from 'kysely/migration';
 import * as m0001 from './0001_platform.ts';
 import * as m0002 from './0002_identity.ts';
 import * as m0003 from './0003_op_ids.ts';
+import * as m0004 from './0004_api_key_op_id.ts';
 
 export const migrations: Record<string, Migration> = {
   '0001_platform': m0001,
   '0002_identity': m0002,
   '0003_op_ids': m0003,
+  '0004_api_key_op_id': m0004,
 };

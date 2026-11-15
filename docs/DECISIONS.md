@@ -252,3 +252,11 @@ An admin cannot disable their own account or change their own role. At least one
 - Successful sign-ins and sign-outs are audited (`auth.login`, `auth.logout`, actor and record = the user, no IP or user agent). Failed sign-ins are only logged by the server (warn, with the email), because they have no account and could flood the table.
 - Nothing in ManQI updates or deletes audit events. Retention is unlimited until a retention setting is decided (WO-10: "administrator-configurable or documented").
 - CSV export of the filtered, scoped list is capped at 10,000 rows; a final line says when more matched.
+
+### B-25 API key lifecycle — Accepted (2026-11-15)
+
+- A key cannot be renamed or re-scoped after creation. To change one, revoke it and create a new one, so a key's scope is always exactly what was handed to the device.
+- Revoking is final; there is no restore. Revoked keys stay listed (on request) for history and audit.
+- `last_used_at` is written at most once a minute per key, so frequent ingest does not write on every request.
+- The whole key is shown once, in the response that creates it (`Cache-Control: no-store`). A retried create with the same `op_id` returns the key with `secret: null`; the admin revokes it and creates a new one if the first answer was lost.
+- A key whose sites are all archived authenticates as nothing.

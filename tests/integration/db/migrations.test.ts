@@ -27,7 +27,7 @@ beforeAll(async () => {
 });
 afterAll(() => fresh.drop());
 
-const ALL_MIGRATIONS = ['0001_platform', '0002_identity', '0003_op_ids'];
+const ALL_MIGRATIONS = ['0001_platform', '0002_identity', '0003_op_ids', '0004_api_key_op_id'];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
 const USER_ID = '019a8c7e-0000-7000-8000-0000000000aa';
@@ -80,6 +80,7 @@ describe('0001_platform', () => {
     expect(rows.map((r) => r.indexname)).toEqual([
       'api_key_sites_site_idx',
       'api_keys_key_hash_key',
+      'api_keys_op_id_key',
       'api_keys_prefix_key',
       'audit_events_actor_idx',
       'audit_events_entity_idx',
