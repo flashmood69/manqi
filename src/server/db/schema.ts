@@ -6,6 +6,7 @@
 
 import type { ColumnType, Generated } from 'kysely';
 import type { UserRole } from '../../shared/domain/permissions.ts';
+import type { AssetKind, AssetStatus } from '../../shared/schemas/assets.ts';
 import type { LookupCategory } from '../../shared/schemas/lookups.ts';
 
 /** A column with a database default: optional on insert. */
@@ -23,6 +24,8 @@ export type Database = {
   api_keys: ApiKeysTable;
   api_key_sites: ApiKeySitesTable;
   lookups: LookupsTable;
+  asset_types: AssetTypesTable;
+  assets: AssetsTable;
 };
 
 export type SettingsTable = {
@@ -159,6 +162,49 @@ export type LookupsTable = {
   code: string;
   label: string;
   sort_order: WithDefault<number>;
+  version: WithDefault<number>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+  archived_at: Date | null;
+};
+
+export type { AssetKind, AssetStatus };
+
+/** Global asset classifications with their custom field definitions (0005). */
+export type AssetTypesTable = {
+  id: string;
+  op_id: WithDefault<string | null>;
+  /** Upper-case; unique, archived rows included. */
+  code: string;
+  name: string;
+  /** JSON array, validated by the shared zod schema; written as JSON text. */
+  field_defs: ColumnType<unknown[], string | undefined, string>;
+  /** A `work_category` lookup, preselected on requests for assets of this type (B-30). */
+  default_work_category_id: string | null;
+  version: WithDefault<number>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+  archived_at: Date | null;
+};
+
+/** The asset tree of each site (0005). */
+export type AssetsTable = {
+  id: string;
+  op_id: WithDefault<string | null>;
+  site_id: string;
+  /** Same site as the asset (composite foreign key). */
+  parent_id: string | null;
+  kind: AssetKind;
+  type_id: string | null;
+  /** B-23 format; unique in the installation, archived rows included (B-31). */
+  code: string;
+  name: string;
+  status: WithDefault<AssetStatus>;
+  /** A `criticality` lookup. */
+  criticality_id: string | null;
+  /** JSON object keyed by field definition; written as JSON text. */
+  custom_fields: ColumnType<Record<string, unknown>, string | undefined, string>;
+  search_text: WithDefault<string>;
   version: WithDefault<number>;
   created_at: WithDefault<Date>;
   updated_at: WithDefault<Date>;

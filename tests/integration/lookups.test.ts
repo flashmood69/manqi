@@ -140,6 +140,20 @@ describe('POST /api/v1/lookups', () => {
     expect(res.json().sort_order).toBe(0);
   });
 
+  test('work categories are a lookup list (DECISIONS B-30)', async () => {
+    const res = await req('POST', '/api/v1/lookups', manager, {
+      op_id: newId(),
+      category: 'work_category',
+      code: 'plumbing',
+      label: 'Plumbing',
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ category: 'work_category', code: 'PLUMBING' });
+    const list = await req('GET', '/api/v1/lookups?category=work_category', requester);
+    expect(list.statusCode).toBe(200);
+    expect(list.json().items.map((l: { code: string }) => l.code)).toEqual(['PLUMBING']);
+  });
+
   test('a duplicate code in the same category is 409 CODE_TAKEN, archived codes included', async () => {
     await insertLookup(t.db, { category: 'labor_category', code: 'WELD', archived_at: NOW });
     const res = await req('POST', '/api/v1/lookups', admin, {

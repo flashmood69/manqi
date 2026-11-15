@@ -38,6 +38,7 @@ const CATEGORY_LABEL: Record<LookupCategory, MessageKey> = {
   failure_remedy: 'lookups.category.failure_remedy',
   labor_category: 'lookups.category.labor_category',
   unit: 'lookups.category.unit',
+  work_category: 'lookups.category.work_category',
 };
 
 function LookupDialog({

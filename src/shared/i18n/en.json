@@ -102,6 +102,7 @@
   "lookups.category.failure_remedy": "Failure remedies",
   "lookups.category.labor_category": "Labor categories",
   "lookups.category.unit": "Units",
+  "lookups.category.work_category": "Work categories",
   "admin.users_body": "Accounts, roles, sites and temporary passwords.",
   "users.title": "Users",
   "users.add": "Add user",

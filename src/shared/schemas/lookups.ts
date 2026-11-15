@@ -16,6 +16,7 @@ export const LOOKUP_CATEGORIES = [
   'failure_remedy',
   'labor_category',
   'unit',
+  'work_category',
 ] as const;
 export type LookupCategory = (typeof LOOKUP_CATEGORIES)[number];
 

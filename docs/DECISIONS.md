@@ -316,3 +316,8 @@ Requests are not all for the same people: a water leak goes to the facility mana
 - **Routing never restricts access:** any Manager or Admin of the site can still see, recategorize, convert or reject any request of the site (holidays, absences). Changing a request's category notifies the new category's routed users and is audited.
 - **On work orders:** `work_orders.category_id` (nullable). A converted WO inherits the request's category; Managers/Admins can set or change it on any WO, and technicians when creating a corrective WO. PM- and rule-generated WOs have none in release 1 unless edited. Backlog lists, exports and reports can filter and group by category.
 - Teams (named groups of users, also usable for WO assignment) are *Later*; they would replace the user list per route without changing the rest.
+
+### B-31 Asset codes and asset type codes — Accepted (2026-11-15)
+
+- An **asset code** follows the format of B-23 (`A–Z`, `0–9`, `_`, `-`, starts with a letter or digit, at most 32 characters, upper-cased on input) and is **unique in the whole installation**, archived assets included. The QR URL `/a/<CODE>` (B-20, B-28) names no site, so the code alone must identify one asset. The database enforces both (`assets_code_check`, `assets_code_key`). Plant tags with other characters (dots, slashes, spaces) are entered with `-` or `_` instead; to be confirmed against a real plant extract at the M3 checkpoint.
+- **Asset types** are global, like lookups (A-24), and have a **code** (B-23 rules, unique, archived included, unchangeable) as well as a name. Asset CSV imports match the type by its code.

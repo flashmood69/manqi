@@ -81,6 +81,7 @@ describe('Admin › Lookups', () => {
       'Failure remedies',
       'Labor categories',
       'Units',
+      'Work categories',
     ]);
     expect(requests.some((r) => r.url.includes('category=criticality'))).toBe(true);
   });

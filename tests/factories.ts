@@ -8,6 +8,8 @@ import type { Db } from '../src/server/db/connection.ts';
 import type {
   ApiKeySitesTable,
   ApiKeysTable,
+  AssetsTable,
+  AssetTypesTable,
   AuditEventsTable,
   FilesTable,
   JobStateTable,
@@ -222,6 +224,45 @@ export async function insertLookup(
       created_at: FACTORY_NOW,
       updated_at: FACTORY_NOW,
       ...overrides,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertAssetType(
+  db: Db,
+  overrides: Partial<Insertable<AssetTypesTable>> = {},
+): Promise<Selectable<AssetTypesTable>> {
+  const suffix = unique().toUpperCase();
+  return db
+    .insertInto('asset_types')
+    .values({
+      id: newId(),
+      code: `T${suffix}`,
+      name: `Type ${suffix}`,
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...overrides,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertAsset(
+  db: Db,
+  values: Pick<Insertable<AssetsTable>, 'site_id'> & Partial<Insertable<AssetsTable>>,
+): Promise<Selectable<AssetsTable>> {
+  const suffix = unique().toUpperCase();
+  return db
+    .insertInto('assets')
+    .values({
+      id: newId(),
+      kind: 'equipment',
+      code: `A${suffix}`,
+      name: `Asset ${suffix}`,
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...values,
     })
     .returningAll()
     .executeTakeFirstOrThrow();
