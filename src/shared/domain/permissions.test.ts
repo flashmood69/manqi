@@ -198,15 +198,15 @@ describe('conditional rules', () => {
     const tech = user('technician');
     const off = { ...DEFAULT_PERMISSION_SETTINGS, technician_create_corrective: false };
     expect(can(tech, 'work_orders.create', { site_id: SITE_A, wo_kind: 'corrective' })).toBe(true);
-    expect(can(tech, 'work_orders.create', { site_id: SITE_A, wo_kind: 'pm' })).toBe(false);
+    expect(can(tech, 'work_orders.create', { site_id: SITE_A, wo_kind: 'preventive' })).toBe(false);
     expect(can(tech, 'work_orders.create', { site_id: SITE_A })).toBe(false);
     expect(can(tech, 'work_orders.create', { site_id: SITE_A, wo_kind: 'corrective' }, off)).toBe(
       false,
     );
     expect(can(tech, 'work_orders.create', undefined, off)).toBe(false);
-    expect(can(user('manager'), 'work_orders.create', { site_id: SITE_A, wo_kind: 'pm' })).toBe(
-      true,
-    );
+    expect(
+      can(user('manager'), 'work_orders.create', { site_id: SITE_A, wo_kind: 'preventive' }),
+    ).toBe(true);
   });
 
   test('defaults follow the PRD: technicians create corrective WOs, execute assigned only', () => {

@@ -34,6 +34,7 @@ test('every code has an HTTP error status', () => {
     SETUP_COMPLETE: 409,
     CANNOT_CHANGE_SELF: 409,
     LAST_ADMIN: 409,
+    WO_CLOSED: 409,
     PAYLOAD_TOO_LARGE: 413,
     UNSUPPORTED_MEDIA_TYPE: 415,
     IMPORT_INVALID: 422,

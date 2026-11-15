@@ -7,6 +7,8 @@
 // Without a resource, `can()` answers whether the role may do the action on *some* records;
 // list routes rely on that and filter their queries by the user's sites.
 
+import type { WoKind } from '../schemas/work-orders.ts';
+
 export const ROLES = ['admin', 'manager', 'technician', 'requester'] as const;
 export type UserRole = (typeof ROLES)[number];
 
@@ -25,7 +27,7 @@ export type PermissionResource = {
   /** Assignee of a work order. */
   assignee_id?: string | null;
   /** Kind of the work order being created. */
-  wo_kind?: 'corrective' | 'pm';
+  wo_kind?: WoKind;
 };
 
 /** Admin settings that change the matrix (PRD §13 "(setting)"); defaults follow the PRD. */

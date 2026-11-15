@@ -1,0 +1,53 @@
+import { describe, expect, test } from 'vitest';
+import { createWorkOrderSchema, updateWorkOrderSchema, woNumber } from './work-orders.ts';
+
+const ID = '019a8c7e-0000-7000-8000-000000000001';
+
+test('woNumber pads to six digits and grows beyond', () => {
+  expect(woNumber(1)).toBe('WO-000001');
+  expect(woNumber(123456)).toBe('WO-123456');
+  expect(woNumber(1234567)).toBe('WO-1234567');
+});
+
+describe('createWorkOrderSchema', () => {
+  test('defaults; planning fields stay undefined when left out', () => {
+    const parsed = createWorkOrderSchema.parse({ op_id: ID, site_id: ID, title: ' Leak ' });
+    expect(parsed).toEqual({
+      op_id: ID,
+      site_id: ID,
+      asset_id: null,
+      category_id: null,
+      kind: 'corrective',
+      title: 'Leak',
+      description: '',
+    });
+  });
+
+  test('rejects bad dates, minutes, unknown fields and long text', () => {
+    const base = { op_id: ID, site_id: ID, title: 'Leak' };
+    for (const bad of [
+      { due_on: '2026-13-01' },
+      { estimated_minutes: 1.5 },
+      { estimated_minutes: 60_001 },
+      { status: 'open' },
+      { title: 'x'.repeat(201) },
+      { description: 'x'.repeat(4001) },
+    ]) {
+      expect(
+        createWorkOrderSchema.safeParse({ ...base, ...bad }).success,
+        JSON.stringify(bad),
+      ).toBe(false);
+    }
+  });
+});
+
+describe('updateWorkOrderSchema', () => {
+  test('needs a version and at least one field', () => {
+    expect(updateWorkOrderSchema.safeParse({ version: 1 }).success).toBe(false);
+    expect(updateWorkOrderSchema.safeParse({ title: 'x' }).success).toBe(false);
+    expect(updateWorkOrderSchema.parse({ version: 1, assignee_id: null })).toEqual({
+      version: 1,
+      assignee_id: null,
+    });
+  });
+});

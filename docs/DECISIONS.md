@@ -404,3 +404,13 @@ Settles the points of B-02 that it leaves open; implemented in `src/shared/domai
 - **`wo.require_verification` off** removes the verify step: `completed → verified` is refused and `completed` is final. Reopening (`completed → in_progress`) stays available to Managers and Admins.
 - **Reasons:** a hold needs its reason code (parts / access / other); the text is optional, also for `other`. Reopen and cancel need a non-blank reason text. Any transition may carry an optional text, recorded on its `wo_events` row.
 - **Order of checks:** permission, then current status, then required reasons, then the conditions (assignee, verifier ≠ completer, verification on). The completion rules of B-04 are checked by the caller before `complete` (M5).
+
+### B-40 Creating and editing work orders — Accepted (2026-11-15)
+
+Settles how WO-01, B-03 and the PRD §13 rows "Create work orders" and "Assign, prioritize, plan, cancel" meet in the API (`src/server/modules/workorders`).
+
+- **Endpoints:** `POST /work-orders` (`op_id`; a retry returns the WO it created), `GET /work-orders/:id`, `PATCH /work-orders/:id` (`version`). Numbers come from `work_order_number_seq` and are shown as `WO-000123` (`woNumber()`). Lists and views come with the views task of M4; cancelling is the `cancel` transition of `POST /work-orders/:id/transition`.
+- **Technicians** may create corrective WOs (`wo.technician_create_corrective`) but not set the planning fields — priority, assignee, `planned_start_on`, `due_on`, `estimated_minutes` — which need `work_orders.plan` ("prioritize, assign, plan" is a Manager/Admin row). Sending any of them is `403 FORBIDDEN` with `details.action = work_orders.plan`. Their WO starts unassigned and at `medium`; with `wo.self_assign` (B-39) they can then start it themselves.
+- **Editing** (title, description, asset, category, priority, assignee, planning fields) is `work_orders.plan`: Admins and Managers of the site. Site and kind are fixed after creation; status changes only through transitions. A verified or cancelled WO is final (B-02) and cannot be edited: `409 WO_CLOSED`. Every change is one `work_order.update` audit event with the changed fields; an edit that changes nothing writes nothing.
+- **References:** a newly chosen asset must be an active asset of the WO's site, a category an active `work_category` lookup, and an assignee an enabled **technician** with that site (B-03 "one technician"). References kept from before stay valid even if archived or disabled since.
+- WOs of a site the user does not have are reported as not found (`404`), like assets.

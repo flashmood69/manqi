@@ -32,6 +32,8 @@ export const ERROR_STATUS = {
   CANNOT_CHANGE_SELF: 409,
   /** The change would leave no enabled admin (B-22). */
   LAST_ADMIN: 409,
+  /** A verified or cancelled work order cannot be edited (B-02 terminal states, B-40). */
+  WO_CLOSED: 409,
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
   /** A CSV import has invalid rows; nothing was written. `details.report` lists them. */

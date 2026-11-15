@@ -24,6 +24,7 @@ type Access = 'public' | readonly UserRole[];
 const ALL: readonly UserRole[] = ['admin', 'manager', 'technician', 'requester'];
 const ADMIN: readonly UserRole[] = ['admin'];
 const ADMIN_MANAGER: readonly UserRole[] = ['admin', 'manager'];
+const STAFF: readonly UserRole[] = ['admin', 'manager', 'technician'];
 
 /** Who may call each API route. Public routes work without a session. */
 const ACCESS: Record<string, Access> = {
@@ -82,6 +83,11 @@ const ACCESS: Record<string, Access> = {
   'GET /api/v1/api-keys': ADMIN,
   'POST /api/v1/api-keys': ADMIN,
   'POST /api/v1/api-keys/:id/revoke': ADMIN,
+  // Work orders: staff read and create (technicians corrective only, unplanned); admins and
+  // managers of the site edit, assign and plan (§13 rows "Create" and "Assign, prioritize").
+  'GET /api/v1/work-orders/:id': STAFF,
+  'POST /api/v1/work-orders': STAFF,
+  'PATCH /api/v1/work-orders/:id': ADMIN_MANAGER,
   // Audit log: admins all, managers their own sites (§13 last row, B-24).
   'GET /api/v1/audit-events': ADMIN_MANAGER,
 };
@@ -456,6 +462,19 @@ describe('every admin change is audited (M2 "done when")', () => {
     await expectAudited('asset.status', manager, 'POST', `/api/v1/assets/${asset.id}/status`, {
       version: 4,
       status: 'down',
+    });
+
+    // Work orders (by a manager of site A).
+    const wo = await expectAudited<{ id: string }>(
+      'work_order.create',
+      manager,
+      'POST',
+      '/api/v1/work-orders',
+      { op_id: newId(), site_id: siteA.id, title: 'Audited work' },
+    );
+    await expectAudited('work_order.update', manager, 'PATCH', `/api/v1/work-orders/${wo.id}`, {
+      version: 1,
+      priority: 'high',
     });
 
     // Users.

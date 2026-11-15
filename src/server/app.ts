@@ -24,6 +24,7 @@ import { setupRoutes } from './modules/setup/routes.ts';
 import type { SetupState } from './modules/setup/service.ts';
 import { sitesRoutes } from './modules/sites/routes.ts';
 import { usersRoutes } from './modules/users/routes.ts';
+import { workOrdersRoutes } from './modules/workorders/routes.ts';
 
 /**
  * Log fields that may hold credentials (ARCHITECTURE §9: logs never contain passwords,
@@ -135,6 +136,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(usersRoutes, { prefix: '/api/v1', db: options.db });
   app.register(auditRoutes, { prefix: '/api/v1', db: options.db });
   app.register(apiKeysRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(workOrdersRoutes, { prefix: '/api/v1', db: options.db });
 
   const web = registerWebApp(app, options.webDir);
   app.setNotFoundHandler((request, reply) => {
