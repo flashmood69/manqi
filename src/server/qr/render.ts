@@ -1,7 +1,7 @@
 // QR images and the printable label sheet (PRD AST-04, DECISIONS B-20, B-36).
-// Sheet: A4 portrait, 3 × 8 labels of 70 × 37 mm without sheet margins; each label has the QR
-// code (at most 30 mm; pdfmake draws whole-point modules, so typically 23–26 mm) and the asset
-// code, name, site code and a short caption.
+// Sheet: A4 portrait, 3 × 8 labels of 70 × 37 mm without sheet margins. Each label has a 24 mm
+// QR code and the asset code, name, site code and a short caption. Everything stays at least
+// 4 mm inside the label, so nothing falls into a printer's unprintable border at the sheet edge.
 
 import path from 'node:path';
 import pdfmake from 'pdfmake';
@@ -15,9 +15,17 @@ const COLUMNS = 3;
 const LABEL = { width: 70 * MM, height: 37 * MM };
 /** 8 × 37 mm = 296 mm: the spare millimetre of A4 is split above and below. */
 const TOP = 0.5 * MM;
-/** The space for the QR code; the drawn code is at most this size. */
-const QR_SIZE = 30 * MM;
-const PADDING = 3 * MM;
+/** The drawn QR code, exactly (the white label around it is its quiet zone). */
+const QR_SIZE = 24 * MM;
+/** From the label's left edge to the QR code. */
+const QR_LEFT = 5 * MM;
+/** From the QR code to the text, and from the text to the label's right edge. */
+const GAP = 3 * MM;
+const RIGHT = 4 * MM;
+const TEXT_LEFT = QR_LEFT + QR_SIZE + GAP;
+const TEXT_WIDTH = LABEL.width - TEXT_LEFT - RIGHT;
+/** QR code and text start at the same height; the QR code is centred in the label. */
+const CONTENT_TOP = (LABEL.height - QR_SIZE) / 2;
 const NAME_MAX = 60;
 
 const FONT_DIR = path.dirname(roboto.Roboto?.normal ?? '');
@@ -31,6 +39,37 @@ export type LabelData = { url: string; code: string; name: string; siteCode: str
 /** The QR code of `url` as an SVG document (error correction M, quiet zone of 2 modules). */
 export function qrSvg(url: string): Promise<string> {
   return QRCode.toString(url, { type: 'svg', errorCorrectionLevel: 'M', margin: 2 });
+}
+
+/**
+ * The QR code of `url` as pdfmake canvas rectangles of exactly `size` points, from the same
+ * encoder as the SVG. Dark modules next to each other in a row are drawn as one rectangle.
+ */
+function qrCanvas(url: string, size: number) {
+  const { modules } = QRCode.create(url, { errorCorrectionLevel: 'M' });
+  const n = modules.size;
+  const unit = size / n;
+  const rects: Record<string, unknown>[] = [];
+  for (let row = 0; row < n; row++) {
+    let col = 0;
+    while (col < n) {
+      if (!modules.data[row * n + col]) {
+        col++;
+        continue;
+      }
+      const from = col;
+      while (col < n && modules.data[row * n + col]) col++;
+      rects.push({
+        type: 'rect',
+        x: from * unit,
+        y: row * unit,
+        w: (col - from) * unit,
+        h: unit,
+        color: '#000000',
+      });
+    }
+  }
+  return rects;
 }
 
 function shorten(text: string): string {
@@ -52,18 +91,16 @@ export async function labelSheetPdf(
     const position = slot % LABELS_PER_SHEET;
     if (position === 0 && slot > 0) content.push({ text: '', pageBreak: 'before' });
     const x = (position % COLUMNS) * LABEL.width;
-    const y = TOP + Math.floor(position / COLUMNS) * LABEL.height;
+    const y = TOP + Math.floor(position / COLUMNS) * LABEL.height + CONTENT_TOP;
     content.push({
-      absolutePosition: { x: x + PADDING / 2, y: y + (LABEL.height - QR_SIZE) / 2 },
-      qr: label.url,
-      fit: QR_SIZE,
-      eccLevel: 'M',
+      absolutePosition: { x: x + QR_LEFT, y },
+      canvas: qrCanvas(label.url, QR_SIZE),
     });
     content.push({
-      absolutePosition: { x: x + PADDING + QR_SIZE, y: y + PADDING },
+      absolutePosition: { x: x + TEXT_LEFT, y },
       columns: [
         {
-          width: LABEL.width - QR_SIZE - PADDING * 2,
+          width: TEXT_WIDTH,
           stack: [
             { text: label.code, bold: true, fontSize: 11 },
             { text: shorten(label.name), fontSize: 8, margin: [0, 2, 0, 0] },
