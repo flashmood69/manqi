@@ -40,6 +40,7 @@ const workOrders: Section = {
   label: 'nav.work_orders',
   icon: ClipboardList,
   milestone: 'M4',
+  anyOf: ['work_orders.view'],
 };
 const requests: Section = {
   path: '/requests',
@@ -79,11 +80,13 @@ const admin: Section = {
     'audit.view',
   ],
 };
+// Online in M4; the offline technician module comes in M10.
 const myWork: Section = {
   path: '/my-work',
   label: 'nav.my_work',
   icon: ListChecks,
-  milestone: 'M10',
+  milestone: 'M4',
+  anyOf: ['work_orders.execute'],
 };
 const scan: Section = { path: '/scan', label: 'nav.scan', icon: ScanLine, milestone: 'M10' };
 

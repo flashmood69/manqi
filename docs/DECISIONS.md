@@ -474,3 +474,15 @@ Implements B-05, B-27, B-28 and B-29 for people without an account (`src/server/
 - **Status page** (`/r/<token>`): reference, site, date, and the status in plain words — *new*, *rejected*, *accepted* while the work order is open, *done* once it is completed, verified or cancelled (decided: a cancelled WO shows as done). Never the description, notes or rejection reason.
 - **Pages:** `/request` and `/r/:token` are public pages outside the app shell. `/a/:code` shows the app to signed-in users (B-29) and the public form to everyone else; a signed-in user without access to the asset's site gets the public form when the label is valid and its site is open, otherwise "no access" (B-29). The *Staff: open in ManQI* link goes to `MANQI_PUBLIC_URL/login?next=/a/<CODE>` rather than `/a/<CODE>` *(proposed)*: the sign-in page continues to the asset when the user is already signed in, and a signed-out staff member is not sent back to the public form.
 - **CSRF:** the `MANQI_PORTAL_URL` origin is accepted for `/api/v1/public/*` only. The photo of B-05 comes with the file store (M5).
+
+### B-46 Work-order views — Proposed (2026-11-15)
+
+Implements the views of B-03 and PM-05 (`src/server/modules/workorders/list.ts`, `src/web/features/workorders`).
+
+- **One list API** (`GET /work-orders`) serves the backlog, "my work" and the week calendar: filters `site_id`, `status` (one or more, comma-separated), `priority`, `kind`, `assignee_id` (a user, `me` or `none`), `category_id` (B-30), `asset_id`, `planned_from`/`planned_to`, `due_before`, `q` (title, asset code or name); paging; CSV/JSON export of the filtered list (B-10) with codes and names instead of ids. Staff see the work of their sites (Requesters none, PRD §13).
+- **Order:** priority (critical first, WO-02), then due date (none last), then number — the default; also by due date, planned start or number.
+- **Backlog** (`/work-orders`) opens on work that is not finished (`open`, `in_progress`, `on_hold`, the B-18 open backlog); *New work order* for everyone who may create one (B-40 decides which fields).
+- **Week calendar** (`/work-orders?view=calendar`): one site, Monday to Sunday, work by `planned_start_on` (unplanned work is not shown), "today" in the site's time zone, previous/next/this week.
+- **My work** (`/my-work`): the user's unfinished work orders, most urgent first. Online now; the offline technician module (M10) builds on it. The section is shown to roles that execute work.
+- **Detail** (`/work-orders/:id`, which now also returns the asset and assignee names): the status actions the user may take now (`availableTransitions()`, B-39; hold asks for its reason, reopen and cancel for a reason text), *Edit* for planners (only changed fields are sent), the checklist (add, reorder, required; B-42), and the timeline with a note form for those who execute the work.
+- **Assigning:** `GET /work-orders/assignees?site_id=` lists the enabled technicians of a site for Admins and Managers of it (Managers cannot list users, B-21).

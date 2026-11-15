@@ -1,0 +1,594 @@
+// /work-orders/:id: one work order (PRD WO-01–04): its details, the status actions the user may
+// take now (B-02, B-39), editing and planning (B-40), the checklist (B-42) and the timeline of
+// status changes and notes.
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type FormEvent, type ReactNode, useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { can } from '../../../shared/domain/permissions.ts';
+import {
+  availableTransitions,
+  DEFAULT_WORK_ORDER_SETTINGS,
+  WO_TRANSITIONS,
+  type WoTransitionName,
+} from '../../../shared/domain/workorder.ts';
+import { t } from '../../../shared/i18n/index.ts';
+import { newId } from '../../../shared/ids.ts';
+import {
+  type ChecklistItem,
+  WO_HOLD_REASONS,
+  type WoEvent,
+  type WoHoldReason,
+  type WorkOrderListItem,
+  woNumber,
+} from '../../../shared/schemas/work-orders.ts';
+import { saveErrorMessage } from '../../admin/errors.ts';
+import { Button } from '../../components/ui/button.tsx';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '../../components/ui/dialog.tsx';
+import { Input, Label } from '../../components/ui/input.tsx';
+import { ApiError, api } from '../../lib/api.ts';
+import { formatDay, formatInstant } from '../../lib/format.ts';
+import { useSession } from '../../session.tsx';
+import { useSites } from '../assets/common.tsx';
+import { categoryLabel, useWorkCategories } from '../requests/common.tsx';
+import {
+  HOLD_REASON_LABEL,
+  KIND_LABEL,
+  PRIORITY_LABEL,
+  statusLabel,
+  TRANSITION_LABEL,
+  WO_KEY,
+  WO_STATUS_LABEL,
+  WoStatusBadge,
+} from './common.tsx';
+import { WorkOrderFormDialog } from './WorkOrderFormDialog.tsx';
+
+const TEXTAREA_CLASS = 'rounded-md border bg-background px-3 py-2 text-base md:text-sm';
+
+/** The message for a failed status change. */
+function transitionError(err: unknown): string {
+  if (!(err instanceof ApiError)) return t('common.error.generic');
+  switch (err.code) {
+    case 'WO_INVALID_TRANSITION':
+      return t('wo.error.transition');
+    case 'WO_NO_ASSIGNEE':
+      return t('wo.error.no_assignee');
+    case 'WO_VERIFIER_IS_COMPLETER':
+      return t('wo.error.verifier');
+    case 'WO_CLOSED':
+      return t('wo.error.closed');
+    default:
+      return saveErrorMessage(err, t('common.error.generic'));
+  }
+}
+
+export function WorkOrderDetailPage() {
+  const { id = '' } = useParams();
+  const { user } = useSession();
+  const queryClient = useQueryClient();
+  const sites = useSites();
+  const categories = useWorkCategories();
+  const [dialog, setDialog] = useState<'edit' | WoTransitionName | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const detail = useQuery({
+    queryKey: [...WO_KEY, id],
+    queryFn: () => api<WorkOrderListItem>(`/work-orders/${id}`),
+    retry: false,
+  });
+  const events = useQuery({
+    queryKey: [...WO_KEY, id, 'events'],
+    queryFn: () => api<WoEvent[]>(`/work-orders/${id}/events`),
+    enabled: detail.isSuccess,
+  });
+
+  const quick = useMutation({
+    mutationFn: (transition: WoTransitionName) =>
+      api(`/work-orders/${id}/transition`, {
+        method: 'POST',
+        body: { op_id: newId(), transition },
+      }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: WO_KEY }),
+    onError: (err) => {
+      setActionError(transitionError(err));
+      void queryClient.invalidateQueries({ queryKey: WO_KEY });
+    },
+  });
+
+  if (detail.isPending) return <p className="p-6 text-muted-foreground">{t('common.loading')}</p>;
+  if (detail.isError) {
+    const notFound = detail.error instanceof ApiError && detail.error.code === 'NOT_FOUND';
+    return (
+      <section className="mx-auto max-w-3xl p-6">
+        <h1 className="text-2xl font-semibold">
+          {notFound ? t('wo.not_found') : t('common.load_error')}
+        </h1>
+        <Button asChild variant="outline" className="mt-4">
+          <Link to="/work-orders">{t('wo.back')}</Link>
+        </Button>
+      </section>
+    );
+  }
+
+  const wo = detail.data;
+  const site = (sites.data?.items ?? []).find((s) => s.id === wo.site_id);
+  const timeZone = site?.time_zone ?? 'UTC';
+  const closed = wo.status === 'verified' || wo.status === 'cancelled';
+  const mayPlan = !closed && can(user, 'work_orders.plan', { site_id: wo.site_id });
+  const mayExecute =
+    !closed &&
+    can(user, 'work_orders.execute', { site_id: wo.site_id, assignee_id: wo.assignee_id });
+  // Who completed it last (for "verifier is not the completer").
+  const completedBy =
+    [...(events.data ?? [])].reverse().find((e) => e.to_status === 'completed')?.user_id ?? null;
+  const actions = availableTransitions(
+    user,
+    {
+      site_id: wo.site_id,
+      status: wo.status,
+      assignee_id: wo.assignee_id,
+      completed_by: completedBy,
+    },
+    DEFAULT_WORK_ORDER_SETTINGS,
+  );
+
+  function act(transition: WoTransitionName) {
+    setActionError(null);
+    // Hold needs its reason code, reopen and cancel a reason text: those open a dialog.
+    if (WO_TRANSITIONS[transition].reason === 'none') quick.mutate(transition);
+    else setDialog(transition);
+  }
+
+  return (
+    <section className="mx-auto max-w-4xl p-4 sm:p-6">
+      <Link to="/work-orders" className="text-sm text-muted-foreground hover:underline">
+        {t('wo.back')}
+      </Link>
+      <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-sm text-muted-foreground">{woNumber(wo.number)}</p>
+          <h1 className="text-2xl font-semibold">{wo.title}</h1>
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+            <WoStatusBadge status={wo.status} holdReason={wo.hold_reason} />
+            <span>{t(PRIORITY_LABEL[wo.priority])}</span>
+            <span className="text-muted-foreground">{t(KIND_LABEL[wo.kind])}</span>
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {actions.map((transition) => (
+            <Button
+              key={transition}
+              variant={transition === 'cancel' ? 'outline' : 'default'}
+              disabled={quick.isPending}
+              onClick={() => act(transition)}
+            >
+              {t(TRANSITION_LABEL[transition])}
+            </Button>
+          ))}
+          {mayPlan && (
+            <Button variant="outline" onClick={() => setDialog('edit')}>
+              {t('common.edit')}
+            </Button>
+          )}
+        </div>
+      </div>
+      {actionError && (
+        <p role="alert" className="mt-4 text-sm text-destructive">
+          {actionError}
+        </p>
+      )}
+
+      {wo.description && <p className="mt-6 whitespace-pre-wrap">{wo.description}</p>}
+
+      <dl className="mt-6 grid gap-4 sm:grid-cols-3">
+        <Detail label={t('wo.field.site')}>{site ? `${site.code} · ${site.name}` : ''}</Detail>
+        <Detail label={t('wo.field.asset')}>
+          {wo.asset_id && wo.asset_code ? (
+            <Link to={`/assets/${wo.asset_id}`} className="underline-offset-4 hover:underline">
+              {wo.asset_code} · {wo.asset_name}
+            </Link>
+          ) : (
+            '—'
+          )}
+        </Detail>
+        <Detail label={t('wo.field.category')}>
+          {categoryLabel(categories.data?.items, wo.category_id)}
+        </Detail>
+        <Detail label={t('wo.field.assignee')}>{wo.assignee_name ?? t('wo.unassigned')}</Detail>
+        <Detail label={t('wo.field.planned')}>
+          {wo.planned_start_on ? formatDay(wo.planned_start_on) : '—'}
+        </Detail>
+        <Detail label={t('wo.field.due')}>{wo.due_on ? formatDay(wo.due_on) : '—'}</Detail>
+        <Detail label={t('wo.field.estimate')}>
+          {wo.estimated_minutes === null ? '—' : t('wo.minutes', { count: wo.estimated_minutes })}
+        </Detail>
+        <Detail label={t('wo.field.created')}>{formatInstant(wo.created_at, timeZone)}</Detail>
+        {wo.request_id && (
+          <Detail label={t('nav.requests')}>
+            <Link to={`/requests/${wo.request_id}`} className="underline-offset-4 hover:underline">
+              {t('wo.open_request')}
+            </Link>
+          </Detail>
+        )}
+      </dl>
+
+      <Checklist woId={wo.id} mayPlan={mayPlan} />
+      <Timeline woId={wo.id} events={events.data} timeZone={timeZone} mayAddNote={mayExecute} />
+
+      {dialog === 'edit' && (
+        <WorkOrderFormDialog
+          workOrder={wo}
+          asset={
+            wo.asset_id && wo.asset_code
+              ? { id: wo.asset_id, code: wo.asset_code, name: wo.asset_name ?? '' }
+              : null
+          }
+          assigneeName={wo.assignee_name}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog !== null && dialog !== 'edit' && (
+        <ReasonDialog wo={wo} transition={dialog} onClose={() => setDialog(null)} />
+      )}
+    </section>
+  );
+}
+
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="mt-1">{children}</dd>
+    </div>
+  );
+}
+
+/** Hold (reason code, optional note), reopen and cancel (reason required). */
+function ReasonDialog({
+  wo,
+  transition,
+  onClose,
+}: {
+  wo: WorkOrderListItem;
+  transition: WoTransitionName;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [opId] = useState(newId);
+  const [holdReason, setHoldReason] = useState<WoHoldReason | ''>('');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const rule = WO_TRANSITIONS[transition].reason;
+  const action = t(TRANSITION_LABEL[transition]);
+  const save = useMutation({
+    mutationFn: () =>
+      api(`/work-orders/${wo.id}/transition`, {
+        method: 'POST',
+        body: {
+          op_id: opId,
+          transition,
+          ...(holdReason ? { hold_reason: holdReason } : {}),
+          ...(reason.trim() ? { reason } : {}),
+        },
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: WO_KEY });
+      onClose();
+    },
+    onError: (err) => {
+      setError(transitionError(err));
+      void queryClient.invalidateQueries({ queryKey: WO_KEY });
+    },
+  });
+  const ready =
+    !save.isPending &&
+    (rule !== 'hold' || holdReason !== '') &&
+    (rule !== 'text' || reason.trim() !== '');
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    save.mutate();
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogTitle>
+          {t('wo.transition_title', { action, number: woNumber(wo.number) })}
+        </DialogTitle>
+        <DialogDescription className="sr-only">{wo.title}</DialogDescription>
+        <form className="grid gap-4" onSubmit={submit} noValidate>
+          {rule === 'hold' && (
+            <fieldset className="grid gap-1">
+              <legend className="mb-1 text-sm font-medium">{t('wo.hold_reason')}</legend>
+              {WO_HOLD_REASONS.map((r) => (
+                <label key={r} className="flex min-h-11 items-center gap-3 text-sm">
+                  <input
+                    type="radio"
+                    name="hold-reason"
+                    className="size-4"
+                    checked={holdReason === r}
+                    onChange={() => setHoldReason(r)}
+                  />
+                  {t(HOLD_REASON_LABEL[r])}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <div className="grid gap-2">
+            <Label htmlFor="wo-reason">
+              {rule === 'text' ? t('wo.reason') : t('wo.note_optional')}
+            </Label>
+            <textarea
+              id="wo-reason"
+              value={reason}
+              maxLength={2000}
+              rows={3}
+              onChange={(e) => setReason(e.target.value)}
+              className={TEXTAREA_CLASS}
+            />
+          </div>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" disabled={!ready}>
+              {save.isPending ? t('common.saving') : action}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The checklist: shown to staff; steps added, ordered and marked required by planners. */
+function Checklist({ woId, mayPlan }: { woId: string; mayPlan: boolean }) {
+  const queryClient = useQueryClient();
+  const key = [...WO_KEY, woId, 'checklist'];
+  const items = useQuery({
+    queryKey: key,
+    queryFn: () => api<ChecklistItem[]>(`/work-orders/${woId}/checklist`),
+  });
+  const [label, setLabel] = useState('');
+  const [required, setRequired] = useState(false);
+  const [opId, setOpId] = useState(newId);
+  const [error, setError] = useState<string | null>(null);
+  const onError = (err: unknown) => {
+    setError(transitionError(err));
+    void queryClient.invalidateQueries({ queryKey: key });
+  };
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: key });
+
+  const add = useMutation({
+    mutationFn: () =>
+      api(`/work-orders/${woId}/checklist`, {
+        method: 'POST',
+        body: { op_id: opId, label, is_required: required },
+      }),
+    onSuccess: () => {
+      setLabel('');
+      setRequired(false);
+      setOpId(newId());
+      refresh();
+    },
+    onError,
+  });
+  const toggle = useMutation({
+    mutationFn: (item: ChecklistItem) =>
+      api(`/work-orders/${woId}/checklist/${item.id}`, {
+        method: 'PATCH',
+        body: { is_required: !item.is_required },
+      }),
+    onSuccess: refresh,
+    onError,
+  });
+  const reorder = useMutation({
+    mutationFn: (ids: string[]) =>
+      api(`/work-orders/${woId}/checklist/order`, { method: 'POST', body: { item_ids: ids } }),
+    onSuccess: refresh,
+    onError,
+  });
+
+  const list = items.data ?? [];
+  function move(index: number, by: -1 | 1) {
+    const ids = list.map((i) => i.id);
+    const [moved] = ids.splice(index, 1);
+    if (moved === undefined) return;
+    ids.splice(index + by, 0, moved);
+    setError(null);
+    reorder.mutate(ids);
+  }
+
+  return (
+    <section className="mt-8">
+      <h2 className="text-lg font-semibold">{t('wo.checklist')}</h2>
+      {list.length === 0 ? (
+        <p className="mt-2 text-muted-foreground">{t('wo.checklist_empty')}</p>
+      ) : (
+        <ol className="mt-3 grid gap-2">
+          {list.map((item, index) => (
+            <li key={item.id} className="flex flex-wrap items-center gap-3 rounded-md border p-2">
+              <span className="flex-1">
+                {item.label}
+                {item.is_required && !mayPlan && (
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    ({t('wo.checklist_required')})
+                  </span>
+                )}
+              </span>
+              {mayPlan && (
+                <>
+                  <label className="flex min-h-11 items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="size-4"
+                      checked={item.is_required}
+                      onChange={() => toggle.mutate(item)}
+                      aria-label={t('wo.checklist_required_for', { label: item.label })}
+                    />
+                    {t('wo.checklist_required')}
+                  </label>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={index === 0 || reorder.isPending}
+                    onClick={() => move(index, -1)}
+                    aria-label={t('wo.checklist_up', { label: item.label })}
+                  >
+                    ↑
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={index === list.length - 1 || reorder.isPending}
+                    onClick={() => move(index, 1)}
+                    aria-label={t('wo.checklist_down', { label: item.label })}
+                  >
+                    ↓
+                  </Button>
+                </>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      {mayPlan && (
+        <form
+          className="mt-3 flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setError(null);
+            add.mutate();
+          }}
+        >
+          <div className="grid flex-1 gap-2">
+            <Label htmlFor="wo-checklist-new">{t('wo.checklist_label')}</Label>
+            <Input
+              id="wo-checklist-new"
+              value={label}
+              maxLength={500}
+              onChange={(e) => setLabel(e.target.value)}
+            />
+          </div>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4"
+              checked={required}
+              onChange={(e) => setRequired(e.target.checked)}
+            />
+            {t('wo.checklist_required')}
+          </label>
+          <Button type="submit" variant="outline" disabled={label.trim() === '' || add.isPending}>
+            {t('wo.checklist_add')}
+          </Button>
+        </form>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** Status changes and notes, oldest first; a note form for those who execute the work. */
+function Timeline({
+  woId,
+  events,
+  timeZone,
+  mayAddNote,
+}: {
+  woId: string;
+  events: WoEvent[] | undefined;
+  timeZone: string;
+  mayAddNote: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [body, setBody] = useState('');
+  const [opId, setOpId] = useState(newId);
+  const [error, setError] = useState<string | null>(null);
+  const add = useMutation({
+    mutationFn: () =>
+      api(`/work-orders/${woId}/notes`, { method: 'POST', body: { op_id: opId, body } }),
+    onSuccess: () => {
+      setBody('');
+      setOpId(newId());
+      void queryClient.invalidateQueries({ queryKey: [...WO_KEY, woId, 'events'] });
+    },
+    onError: (err) => setError(transitionError(err)),
+  });
+
+  return (
+    <section className="mt-8">
+      <h2 className="text-lg font-semibold">{t('wo.timeline')}</h2>
+      {(events ?? []).length === 0 ? (
+        <p className="mt-2 text-muted-foreground">{t('wo.timeline_empty')}</p>
+      ) : (
+        <ol className="mt-3 grid gap-3">
+          {(events ?? []).map((e) => (
+            <li key={e.id} className="border-l-2 pl-3">
+              <p className="text-sm text-muted-foreground">
+                {formatInstant(e.occurred_at, timeZone)} · {e.user_name}
+              </p>
+              {e.event_type === 'status_change' && e.from_status && e.to_status && (
+                <p className="font-medium">
+                  {t('wo.event.status', {
+                    from: t(WO_STATUS_LABEL[e.from_status]),
+                    to: statusLabel(e.to_status, e.hold_reason),
+                  })}
+                  {e.hold_reason && (
+                    <span className="font-normal"> · {t(HOLD_REASON_LABEL[e.hold_reason])}</span>
+                  )}
+                </p>
+              )}
+              {e.body && <p className="whitespace-pre-wrap">{e.body}</p>}
+            </li>
+          ))}
+        </ol>
+      )}
+      {mayAddNote && (
+        <form
+          className="mt-4 grid gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setError(null);
+            add.mutate();
+          }}
+        >
+          <Label htmlFor="wo-note">{t('wo.note_label')}</Label>
+          <textarea
+            id="wo-note"
+            value={body}
+            maxLength={4000}
+            rows={3}
+            onChange={(e) => setBody(e.target.value)}
+            className={TEXTAREA_CLASS}
+          />
+          <div>
+            <Button type="submit" variant="outline" disabled={body.trim() === '' || add.isPending}>
+              {t('wo.note_add')}
+            </Button>
+          </div>
+        </form>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}

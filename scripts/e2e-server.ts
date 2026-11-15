@@ -24,6 +24,11 @@ Object.assign(process.env, {
   MANQI_DATABASE_URL: databaseUrl(E2E_DATABASE),
   MANQI_PORT: port,
   MANQI_PUBLIC_URL: `http://localhost:${port}`,
+  MANQI_PORTAL_URL: `http://localhost:${port}`,
+  // The browsers run on this machine: trusting the loopback address as a proxy lets each
+  // request-portal test send its own X-Forwarded-For, so the per-address limit of 5 reports
+  // an hour (DECISIONS B-05) is per test, not per machine (tests/e2e/requests.spec.ts).
+  MANQI_TRUST_PROXY: '127.0.0.1,::1',
   MANQI_DATA_DIR: await mkdtemp(path.join(os.tmpdir(), 'manqi-e2e-')),
   MANQI_MQTT_MODE: 'off',
   MANQI_AUTO_MIGRATE: 'true',

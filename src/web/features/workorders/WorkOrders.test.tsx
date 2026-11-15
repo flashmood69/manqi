@@ -1,0 +1,376 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { UserRole } from '../../../shared/domain/permissions.ts';
+import type {
+  ChecklistItem,
+  WoEvent,
+  WorkOrderListItem,
+} from '../../../shared/schemas/work-orders.ts';
+import { type FakeRequest, fakeServer, json, renderApp } from '../../testing.tsx';
+import { SITE_A } from '../assets/fake.ts';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const STAMP = '2026-11-15T09:00:00.000Z';
+const ME = '019a8c7e-0000-7000-8000-0000000000e1';
+const TOM = { id: '019a8c7e-0000-7000-8000-0000000000f1', name: 'Tom Tech' };
+
+function wo(overrides: Partial<WorkOrderListItem> = {}): WorkOrderListItem {
+  return {
+    id: '019a8c7e-0000-7000-8000-0000000000d1',
+    number: 7,
+    site_id: SITE_A.id,
+    asset_id: null,
+    category_id: null,
+    request_id: null,
+    kind: 'corrective',
+    title: 'Replace seal',
+    description: 'Drips at the shaft',
+    priority: 'high',
+    status: 'open',
+    hold_reason: null,
+    assignee_id: TOM.id,
+    planned_start_on: '2026-11-16',
+    due_on: '2026-11-20',
+    estimated_minutes: 90,
+    created_by: ME,
+    version: 1,
+    created_at: STAMP,
+    updated_at: STAMP,
+    asset_code: null,
+    asset_name: null,
+    assignee_name: TOM.name,
+    ...overrides,
+  };
+}
+
+function item(id: string, label: string, sort_order: number): ChecklistItem {
+  return {
+    id,
+    wo_id: wo().id,
+    sort_order,
+    label,
+    is_required: false,
+    created_at: STAMP,
+    updated_at: STAMP,
+  };
+}
+
+/** A fake API around one work order (changed in place), its checklist and events. */
+function woServer(
+  role: UserRole,
+  options: {
+    workOrders?: WorkOrderListItem[];
+    checklist?: ChecklistItem[];
+    events?: WoEvent[];
+    extra?: (req: FakeRequest) => Response | undefined;
+  } = {},
+) {
+  const workOrders = options.workOrders ?? [wo()];
+  const checklist = options.checklist ?? [];
+  const events = options.events ?? [];
+  return fakeServer(
+    role,
+    (req) => {
+      const answer = options.extra?.(req);
+      if (answer) return answer;
+      const { url, method } = req;
+      if (url.startsWith('/api/v1/sites')) return json({ items: [SITE_A], total: 1 });
+      if (url.startsWith('/api/v1/lookups')) return json({ items: [], total: 0 });
+      if (url.startsWith('/api/v1/work-orders/assignees')) return json([TOM]);
+      if (url.startsWith('/api/v1/work-orders?')) {
+        return json({ items: workOrders, total: workOrders.length });
+      }
+      if (url === '/api/v1/work-orders' && method === 'POST') {
+        return json(wo({ id: 'new-wo', title: (req.body as { title: string }).title }), 201);
+      }
+      const found = workOrders.find((w) => url.startsWith(`/api/v1/work-orders/${w.id}`));
+      if (!found) return undefined;
+      const rest = url.slice(`/api/v1/work-orders/${found.id}`.length);
+      if (rest === '' && method === 'GET') return json(found);
+      if (rest === '' && method === 'PATCH') {
+        Object.assign(found, req.body, { version: found.version + 1 });
+        return json(found);
+      }
+      if (rest === '/events') return json(events);
+      if (rest === '/checklist' && method === 'GET') return json(checklist);
+      if (rest === '/checklist' && method === 'POST') {
+        const body = req.body as { label: string; is_required: boolean };
+        checklist.push({
+          ...item(`i${checklist.length}`, body.label, checklist.length + 1),
+          is_required: body.is_required,
+        });
+        return json(checklist.at(-1), 201);
+      }
+      if (rest === '/checklist/order') {
+        const ids = (req.body as { item_ids: string[] }).item_ids;
+        checklist.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+        return json(checklist);
+      }
+      if (rest.startsWith('/checklist/') && method === 'PATCH') {
+        const target = checklist.find((i) => rest.endsWith(i.id));
+        if (target) Object.assign(target, req.body);
+        return json(target);
+      }
+      if (rest === '/transition') {
+        const { transition, hold_reason } = req.body as {
+          transition: string;
+          hold_reason?: string;
+        };
+        const to = { start: 'in_progress', hold: 'on_hold', cancel: 'cancelled' }[transition];
+        Object.assign(found, { status: to, hold_reason: hold_reason ?? null });
+        return json(found);
+      }
+      if (rest === '/notes') return json({}, 201);
+      return undefined;
+    },
+    { siteIds: [SITE_A.id] },
+  );
+}
+
+describe('the backlog', () => {
+  test('opens on unfinished work, most urgent first; filters go to the API and the exports', async () => {
+    const requests = woServer('manager', {
+      workOrders: [
+        wo(),
+        wo({
+          id: 'w2',
+          number: 8,
+          title: 'Unassigned job',
+          assignee_id: null,
+          assignee_name: null,
+        }),
+      ],
+    });
+    renderApp('/work-orders');
+    expect(await screen.findByRole('link', { name: 'WO-000007' })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: 'Tom Tech' })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: 'Unassigned' })).toBeTruthy();
+    expect(requests.some((r) => r.url.includes('status=open%2Cin_progress%2Con_hold'))).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('Priority'), { target: { value: 'critical' } });
+    await waitFor(() =>
+      expect(requests.some((r) => r.url.includes('priority=critical'))).toBe(true),
+    );
+    const csv = screen.getByRole('link', { name: /CSV/ });
+    expect(csv.getAttribute('href')).toContain('priority=critical');
+    expect(csv.getAttribute('href')).toContain('format=csv');
+  });
+
+  test('a manager creates planned work and lands on it', async () => {
+    const requests = woServer('manager', { workOrders: [] });
+    const router = renderApp('/work-orders');
+    fireEvent.click(await screen.findByRole('button', { name: 'New work order' }));
+    const dialog = screen.getByRole('dialog', { name: 'New work order' });
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'Leak in hall 2' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Priority'), { target: { value: 'critical' } });
+    await within(dialog).findByRole('option', { name: 'Tom Tech' });
+    fireEvent.change(within(dialog).getByLabelText('Assigned to'), { target: { value: TOM.id } });
+    fireEvent.change(within(dialog).getByLabelText('Planned start'), {
+      target: { value: '2026-11-17' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/work-orders/new-wo'));
+    expect(requests.find((r) => r.method === 'POST')?.body).toEqual({
+      op_id: expect.any(String),
+      site_id: SITE_A.id,
+      kind: 'corrective',
+      title: 'Leak in hall 2',
+      description: '',
+      asset_id: null,
+      category_id: null,
+      priority: 'critical',
+      assignee_id: TOM.id,
+      planned_start_on: '2026-11-17',
+      due_on: null,
+      estimated_minutes: null,
+    });
+  });
+
+  test('a technician creates corrective work without planning fields', async () => {
+    const requests = woServer('technician', { workOrders: [] });
+    renderApp('/work-orders');
+    fireEvent.click(await screen.findByRole('button', { name: 'New work order' }));
+    const dialog = screen.getByRole('dialog', { name: 'New work order' });
+    expect(within(dialog).queryByLabelText('Priority')).toBeNull();
+    expect(within(dialog).queryByLabelText('Assigned to')).toBeNull();
+    expect(within(dialog).queryByLabelText('Kind')).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText('Title'), { target: { value: 'Noisy fan' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(requests.some((r) => r.method === 'POST')).toBe(true));
+    expect(Object.keys(requests.find((r) => r.method === 'POST')?.body as object).sort()).toEqual([
+      'asset_id',
+      'category_id',
+      'description',
+      'kind',
+      'op_id',
+      'site_id',
+      'title',
+    ]);
+  });
+
+  test('the week calendar shows planned work by day; weeks can be paged', async () => {
+    const requests = woServer('manager', { workOrders: [wo()] });
+    renderApp('/work-orders?view=calendar&week=2026-11-18');
+    expect(await screen.findByRole('heading', { name: 'Week of Nov 16, 2026' })).toBeTruthy();
+    const monday = (await screen.findByRole('heading', { name: 'Nov 16, 2026' })).closest(
+      'li',
+    ) as HTMLElement;
+    expect(await within(monday).findByText('Replace seal')).toBeTruthy();
+    expect(
+      requests.some((r) => r.url.includes('planned_from=2026-11-16&planned_to=2026-11-22')),
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    expect(await screen.findByRole('heading', { name: 'Week of Nov 23, 2026' })).toBeTruthy();
+  });
+});
+
+describe('a work order', () => {
+  test('details, actions for a manager, and an edit that sends only what changed', async () => {
+    const requests = woServer('manager');
+    renderApp(`/work-orders/${wo().id}`);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Replace seal' })).toBeTruthy();
+    expect(screen.getByText('WO-000007')).toBeTruthy();
+    expect(screen.getByText('90 min')).toBeTruthy();
+    for (const name of ['Start', 'Cancel work order', 'Edit']) {
+      expect(screen.getByRole('button', { name })).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit WO-000007' });
+    fireEvent.change(within(dialog).getByLabelText('Due'), { target: { value: '2026-11-25' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({
+        version: 1,
+        due_on: '2026-11-25',
+      }),
+    );
+  });
+
+  test('start goes straight through; hold asks for its reason', async () => {
+    // The signed-in technician is the assignee.
+    const requests = woServer('technician', {
+      workOrders: [wo({ assignee_id: ME, assignee_name: 'Test technician' })],
+    });
+    renderApp(`/work-orders/${wo().id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
+    expect(await screen.findByRole('button', { name: 'Put on hold' })).toBeTruthy();
+    expect(requests.find((r) => r.url.endsWith('/transition'))?.body).toEqual({
+      op_id: expect.any(String),
+      transition: 'start',
+    });
+    // Technicians do not plan.
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Put on hold' }));
+    const dialog = screen.getByRole('dialog', { name: 'Put on hold: WO-000007' });
+    const confirm = within(dialog).getByRole('button', {
+      name: 'Put on hold',
+    }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(within(dialog).getByLabelText('Waiting for parts'));
+    fireEvent.click(confirm);
+    expect(await screen.findAllByText('Pending parts')).not.toHaveLength(0);
+    expect(requests.filter((r) => r.url.endsWith('/transition')).at(-1)?.body).toEqual({
+      op_id: expect.any(String),
+      transition: 'hold',
+      hold_reason: 'parts',
+    });
+  });
+
+  test('cancel needs a reason', async () => {
+    const requests = woServer('admin');
+    renderApp(`/work-orders/${wo().id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel work order' }));
+    const dialog = screen.getByRole('dialog');
+    const confirm = within(dialog).getByRole('button', {
+      name: 'Cancel work order',
+    }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Duplicate' } });
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(requests.find((r) => r.url.endsWith('/transition'))?.body).toMatchObject({
+        transition: 'cancel',
+        reason: 'Duplicate',
+      }),
+    );
+  });
+
+  test('checklist: a manager adds, reorders and marks steps required', async () => {
+    const requests = woServer('manager', {
+      checklist: [item('a', 'Isolate', 1), item('b', 'Replace', 2)],
+    });
+    renderApp(`/work-orders/${wo().id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Move down: Isolate' }));
+    await waitFor(() =>
+      expect(requests.find((r) => r.url.endsWith('/checklist/order'))?.body).toEqual({
+        item_ids: ['b', 'a'],
+      }),
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Required: Replace' }));
+    await waitFor(() =>
+      expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({ is_required: true }),
+    );
+    fireEvent.change(screen.getByLabelText('New step'), { target: { value: 'Test run' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add step' }));
+    expect(await screen.findByText('Test run')).toBeTruthy();
+  });
+
+  test('timeline and notes; a closed work order offers no actions', async () => {
+    const events: WoEvent[] = [
+      {
+        id: 'e1',
+        wo_id: wo().id,
+        user_id: TOM.id,
+        user_name: 'Tom Tech',
+        event_type: 'status_change',
+        from_status: 'open',
+        to_status: 'in_progress',
+        hold_reason: null,
+        body: null,
+        occurred_at: STAMP,
+      },
+    ];
+    const requests = woServer('technician', {
+      events,
+      workOrders: [wo({ status: 'in_progress', assignee_id: ME })],
+    });
+    renderApp(`/work-orders/${wo().id}`);
+    expect(await screen.findByText('Open → In progress')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Seal is cracked' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+    await waitFor(() =>
+      expect(requests.find((r) => r.url.endsWith('/notes'))?.body).toEqual({
+        op_id: expect.any(String),
+        body: 'Seal is cracked',
+      }),
+    );
+    cleanup();
+    woServer('manager', { workOrders: [wo({ status: 'cancelled' })] });
+    renderApp(`/work-orders/${wo().id}`);
+    await screen.findByRole('heading', { level: 1, name: 'Replace seal' });
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+    expect(screen.queryByLabelText('Note')).toBeNull();
+  });
+});
+
+describe('my work', () => {
+  test('my unfinished work, linked to each work order', async () => {
+    const requests = woServer('technician', { workOrders: [wo()] });
+    renderApp('/my-work');
+    expect(await screen.findByRole('heading', { name: 'My work' })).toBeTruthy();
+    const link = await screen.findByRole('link', { name: /Replace seal/ });
+    expect(link.getAttribute('href')).toBe(`/work-orders/${wo().id}`);
+    expect(
+      requests.some((r) => r.url.includes('assignee_id=me&status=open,in_progress,on_hold')),
+    ).toBe(true);
+  });
+});

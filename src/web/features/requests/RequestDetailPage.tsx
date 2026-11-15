@@ -146,7 +146,18 @@ export function RequestDetailPage() {
           </Detail>
         )}
         {request.work_order_number !== null && (
-          <Detail label={t('requests.work_order')}>{woNumber(request.work_order_number)}</Detail>
+          <Detail label={t('requests.work_order')}>
+            {request.work_order_id && can(user, 'work_orders.view', request) ? (
+              <Link
+                to={`/work-orders/${request.work_order_id}`}
+                className="underline-offset-4 hover:underline"
+              >
+                {woNumber(request.work_order_number)}
+              </Link>
+            ) : (
+              woNumber(request.work_order_number)
+            )}
+          </Detail>
         )}
         {request.reject_reason && (
           <Detail label={t('requests.reject_reason')}>{request.reject_reason}</Detail>

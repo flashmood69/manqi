@@ -109,9 +109,10 @@ test('create a site, import assets from CSV, open the asset from its label; othe
   });
   try {
     const them = await other.newPage();
-    // Signed out, the label leads to sign-in and back to the label afterwards.
+    // Signed out, a label opens the public report form (B-28); sign-in returns to the label.
     await them.goto(`/a/${pump}?k=AAAAAAAAAAAAAAAA`);
-    await expect(them).toHaveURL(/\/login\?next=/);
+    await expect(them.getByText('This label could not be checked')).toBeVisible();
+    await them.goto(`/login?next=${encodeURIComponent(`/a/${pump}?k=AAAAAAAAAAAAAAAA`)}`);
     await them.getByLabel('Email').fill(email);
     await them.getByLabel('Password').fill(E2E_PASSWORD);
     await them.getByRole('button', { name: 'Sign in' }).click();

@@ -86,6 +86,9 @@ const ACCESS: Record<string, Access> = {
   'POST /api/v1/api-keys/:id/revoke': ADMIN,
   // Work orders: staff read and create (technicians corrective only, unplanned); admins and
   // managers of the site edit, assign and plan (§13 rows "Create" and "Assign, prioritize").
+  'GET /api/v1/work-orders': STAFF,
+  // Assignment choices: who plans the site's work (B-03, B-46).
+  'GET /api/v1/work-orders/assignees': ADMIN_MANAGER,
   'GET /api/v1/work-orders/:id': STAFF,
   'POST /api/v1/work-orders': STAFF,
   'PATCH /api/v1/work-orders/:id': ADMIN_MANAGER,

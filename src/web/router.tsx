@@ -19,6 +19,9 @@ import {
 } from './features/portal/PortalPages.tsx';
 import { RequestDetailPage } from './features/requests/RequestDetailPage.tsx';
 import { NewRequestPage, RequestsPage } from './features/requests/RequestsPage.tsx';
+import { MyWorkPage } from './features/workorders/MyWorkPage.tsx';
+import { WorkOrderDetailPage } from './features/workorders/WorkOrderDetailPage.tsx';
+import { WorkOrdersPage } from './features/workorders/WorkOrdersPage.tsx';
 import { LoginPage } from './LoginPage.tsx';
 import { ALL_SECTIONS } from './navigation.ts';
 import { Providers } from './Providers.tsx';
@@ -30,6 +33,8 @@ import { RequireSession } from './session.tsx';
 const PAGES: Record<string, RouteObject['element']> = {
   '/assets': <AssetsPage />,
   '/requests': <RequestsPage />,
+  '/work-orders': <WorkOrdersPage />,
+  '/my-work': <MyWorkPage />,
   '/admin': <AdminPage />,
 };
 
@@ -68,6 +73,7 @@ export const routes: RouteObject[] = [
             element: PAGES[section.path] ?? <PlaceholderPage section={section} />,
           })),
           { path: '/assets/:id', element: <AssetDetailPage /> },
+          { path: '/work-orders/:id', element: <WorkOrderDetailPage /> },
           { path: '/requests/new', element: <NewRequestPage /> },
           { path: '/requests/:id', element: <RequestDetailPage /> },
           { path: '/admin/users', element: <UsersPage /> },

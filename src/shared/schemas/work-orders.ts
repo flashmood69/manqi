@@ -3,7 +3,7 @@
 
 import { z } from 'zod';
 import { WO_TRANSITION_NAMES } from '../domain/workorder.ts';
-import { textSchema, versionSchema } from './common.ts';
+import { exportFormatSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
 
 /** B-02. `on_hold` is labelled "Pending parts" when the hold reason is `parts` (WO-03). */
 export const WO_STATUSES = [
@@ -201,3 +201,50 @@ export type WoEvent = {
   body: string | null;
   occurred_at: string;
 };
+
+/** The backlog statuses (B-18 "Open backlog"): work that is not finished. */
+export const WO_OPEN_STATUSES = ['open', 'in_progress', 'on_hold'] as const satisfies WoStatus[];
+
+/** A list row: the work order with the names lists show. */
+export type WorkOrderListItem = WorkOrder & {
+  asset_code: string | null;
+  asset_name: string | null;
+  assignee_name: string | null;
+};
+
+export const WO_SORTS = ['priority', 'due_on', 'planned_start_on', 'number', '-number'] as const;
+export type WoSort = (typeof WO_SORTS)[number];
+
+/** `status=open,in_progress`: one or more statuses, comma-separated. */
+const statusListSchema = z
+  .string()
+  .transform((v) => v.split(',').map((s) => s.trim()))
+  .pipe(z.array(z.enum(WO_STATUSES)).min(1));
+
+/**
+ * `GET /work-orders` (B-03 backlog, "my work", week calendar; B-46): filters, sort, paging and
+ * CSV/JSON export (B-10). `assignee_id` takes `me` and `none`; `planned_from`/`planned_to`
+ * select a calendar range by `planned_start_on`.
+ */
+export const workOrderListQuerySchema = listQuerySchema(50, 500)
+  .omit({ include_archived: true })
+  .extend({
+    site_id: z.uuid().optional(),
+    status: statusListSchema.optional(),
+    priority: z.enum(WO_PRIORITIES).optional(),
+    kind: z.enum(WO_KINDS).optional(),
+    assignee_id: z.union([z.uuid(), z.literal('me'), z.literal('none')]).optional(),
+    category_id: z.uuid().optional(),
+    asset_id: z.uuid().optional(),
+    planned_from: dateSchema.optional(),
+    planned_to: dateSchema.optional(),
+    due_before: dateSchema.optional(),
+    q: z.string().trim().max(100).optional(),
+    sort: z.enum(WO_SORTS).default('priority'),
+    format: exportFormatSchema,
+  });
+export type WorkOrderListQuery = z.infer<typeof workOrderListQuerySchema>;
+
+/** `GET /work-orders/assignees?site_id=`: who a WO of the site can be assigned to (B-03). */
+export const assigneesQuerySchema = z.object({ site_id: z.uuid() });
+export type Assignee = { id: string; name: string };

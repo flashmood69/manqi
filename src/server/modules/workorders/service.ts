@@ -19,6 +19,7 @@ import {
   type UpdateWorkOrder,
   WO_PLANNING_FIELDS,
   type WorkOrder,
+  type WorkOrderListItem,
 } from '../../../shared/schemas/work-orders.ts';
 import { audit, userActor } from '../../audit.ts';
 import type { Db } from '../../db/connection.ts';
@@ -236,9 +237,17 @@ export async function readableWorkOrder(ctx: WorkOrdersContext, id: string): Pro
   return row;
 }
 
-/** One work order. */
-export async function getWorkOrder(ctx: WorkOrdersContext, id: string): Promise<WorkOrder> {
-  return toWorkOrder(await readableWorkOrder(ctx, id));
+/** One work order, with the asset and assignee names the detail page shows. */
+export async function getWorkOrder(ctx: WorkOrdersContext, id: string): Promise<WorkOrderListItem> {
+  const row = await readableWorkOrder(ctx, id);
+  const names = await ctx.db
+    .selectFrom('work_orders as wo')
+    .leftJoin('assets as a', 'a.id', 'wo.asset_id')
+    .leftJoin('users as u', 'u.id', 'wo.assignee_id')
+    .select(['a.code as asset_code', 'a.name as asset_name', 'u.name as assignee_name'])
+    .where('wo.id', '=', id)
+    .executeTakeFirstOrThrow();
+  return { ...toWorkOrder(row), ...names };
 }
 
 /**

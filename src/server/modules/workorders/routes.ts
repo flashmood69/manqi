@@ -9,15 +9,18 @@ import { idParamsSchema } from '../../../shared/schemas/common.ts';
 import {
   addChecklistItemSchema,
   addNoteSchema,
+  assigneesQuerySchema,
   checklistItemParamsSchema,
   createWorkOrderSchema,
   reorderChecklistSchema,
   transitionWorkOrderSchema,
   updateChecklistItemSchema,
   updateWorkOrderSchema,
+  workOrderListQuerySchema,
 } from '../../../shared/schemas/work-orders.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
+import { EXPORT_MAX_ROWS, sendExport } from '../../http/export.ts';
 import {
   addChecklistItem,
   listChecklist,
@@ -25,10 +28,33 @@ import {
   updateChecklistItem,
 } from './checklist.ts';
 import { addNote, listEvents } from './events.ts';
+import { listAssignees, listWorkOrders, workOrderCsv } from './list.ts';
 import { createWorkOrder, getWorkOrder, transitionWorkOrder, updateWorkOrder } from './service.ts';
 
 export async function workOrdersRoutes(app: FastifyInstance, options: { db: Db }): Promise<void> {
   const { db } = options;
+
+  app.get('/work-orders', async (request, reply) => {
+    const user = authorize(request, 'work_orders.view');
+    const query = workOrderListQuerySchema.parse(request.query);
+    const ctx = { db, now: request.now, user };
+    if (!query.format) return listWorkOrders(ctx, query);
+    const { items } = await listWorkOrders(ctx, { ...query, limit: EXPORT_MAX_ROWS, offset: 0 });
+    return sendExport(reply, {
+      now: request.now,
+      name: 'work-orders',
+      format: query.format,
+      items,
+      csv: await workOrderCsv(db),
+    });
+  });
+
+  // Static path before /work-orders/:id.
+  app.get('/work-orders/assignees', async (request) => {
+    const user = authorize(request, 'work_orders.plan');
+    const { site_id } = assigneesQuerySchema.parse(request.query);
+    return listAssignees({ db, now: request.now, user }, site_id);
+  });
 
   app.get('/work-orders/:id', async (request) => {
     const user = authorize(request, 'work_orders.view');

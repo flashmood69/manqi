@@ -4,6 +4,7 @@ import {
   updateChecklistItemSchema,
   updateWorkOrderSchema,
   woNumber,
+  workOrderListQuerySchema,
 } from './work-orders.ts';
 
 const ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -61,5 +62,22 @@ describe('updateChecklistItemSchema', () => {
   test('needs at least one field', () => {
     expect(updateChecklistItemSchema.safeParse({}).success).toBe(false);
     expect(updateChecklistItemSchema.parse({ is_required: true })).toEqual({ is_required: true });
+  });
+});
+
+describe('workOrderListQuerySchema', () => {
+  test('statuses are comma-separated; defaults; unknown values refused', () => {
+    expect(
+      workOrderListQuerySchema.parse({ status: 'open, in_progress', assignee_id: 'me' }),
+    ).toMatchObject({
+      status: ['open', 'in_progress'],
+      assignee_id: 'me',
+      sort: 'priority',
+      limit: 50,
+      offset: 0,
+    });
+    for (const bad of [{ status: 'open,closed' }, { status: '' }, { assignee_id: 'you' }]) {
+      expect(workOrderListQuerySchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
   });
 });

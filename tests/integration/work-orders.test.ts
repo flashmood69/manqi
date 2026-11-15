@@ -260,7 +260,12 @@ describe('GET /api/v1/work-orders/:id', () => {
     for (const who of [admin, manager, technician]) {
       const res = await req('GET', `/api/v1/work-orders/${wo.id}`, who);
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual(wo);
+      expect(res.json()).toEqual({
+        ...wo,
+        asset_code: null,
+        asset_name: null,
+        assignee_name: null,
+      });
     }
     expect((await req('GET', `/api/v1/work-orders/${wo.id}`, requester)).statusCode).toBe(403);
     const foreign = await req('GET', `/api/v1/work-orders/${wo.id}`, managerB);
