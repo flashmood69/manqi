@@ -9,15 +9,28 @@ import {
 } from '../../../shared/schemas/lookups.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
+import { EXPORT_MAX_ROWS, sendExport } from '../../http/export.ts';
 import { createLookup, listLookups, setLookupArchived, updateLookup } from './service.ts';
 
 export async function lookupsRoutes(app: FastifyInstance, options: { db: Db }): Promise<void> {
   const { db } = options;
 
-  app.get('/lookups', async (request) => {
+  app.get('/lookups', async (request, reply) => {
     const user = authorize(request, 'lookups.view');
     const query = lookupListQuerySchema.parse(request.query);
-    return listLookups({ db, now: request.now, user }, query);
+    const ctx = { db, now: request.now, user };
+    if (!query.format) return listLookups(ctx, query);
+    const { items } = await listLookups(ctx, { ...query, limit: EXPORT_MAX_ROWS, offset: 0 });
+    return sendExport(reply, {
+      now: request.now,
+      name: 'lookups',
+      format: query.format,
+      items,
+      csv: {
+        header: ['category', 'code', 'label', 'sort_order', 'archived'],
+        row: (l) => [l.category, l.code, l.label, l.sort_order, l.archived_at !== null],
+      },
+    });
   });
 
   app.post('/lookups', async (request, reply) => {

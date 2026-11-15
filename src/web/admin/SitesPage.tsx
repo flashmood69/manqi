@@ -21,6 +21,7 @@ import {
 import { ApiError, api } from '../lib/api.ts';
 import { useSession } from '../session.tsx';
 import { saveErrorMessage } from './errors.ts';
+import { ExportButtons, ImportDialog } from './ImportExport.tsx';
 
 const SITES_KEY = ['sites'] as const;
 /** Every zone the browser knows, for the time-zone suggestions. */
@@ -140,6 +141,7 @@ export function SitesPage() {
   const [showArchived, setShowArchived] = useState(false);
   // undefined: no dialog; null: new site; a site: edit it.
   const [editing, setEditing] = useState<Site | null | undefined>(undefined);
+  const [importing, setImporting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const sites = useQuery({
@@ -166,7 +168,15 @@ export function SitesPage() {
     <section className="mx-auto max-w-4xl p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">{t('sites.title')}</h1>
-        <Button onClick={() => setEditing(null)}>{t('sites.add')}</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setImporting(true)}>
+            {t('import.button')}
+          </Button>
+          <Button onClick={() => setEditing(null)}>{t('sites.add')}</Button>
+        </div>
+      </div>
+      <div className="mt-4">
+        <ExportButtons path={`/sites?include_archived=${showArchived}`} />
       </div>
       <label className="mt-4 flex items-center gap-2 text-sm">
         <input
@@ -237,6 +247,16 @@ export function SitesPage() {
         </Table>
       )}
       {editing !== undefined && <SiteDialog site={editing} onClose={() => setEditing(undefined)} />}
+      {importing && (
+        <ImportDialog
+          what={t('import.what_sites')}
+          columns={t('import.sites_columns')}
+          endpoint="/sites/import"
+          templatePath="/sites?include_archived=true"
+          onImported={() => void queryClient.invalidateQueries({ queryKey: SITES_KEY })}
+          onClose={() => setImporting(false)}
+        />
+      )}
     </section>
   );
 }

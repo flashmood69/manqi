@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import { auditQuerySchema } from './audit.ts';
 
-test('defaults: JSON, 50 per page', () => {
-  expect(auditQuerySchema.parse({})).toEqual({ format: 'json', limit: 50, offset: 0 });
+test('defaults: the paged list, 50 per page', () => {
+  expect(auditQuerySchema.parse({})).toEqual({ limit: 50, offset: 0 });
 });
 
 test('filters are validated', () => {

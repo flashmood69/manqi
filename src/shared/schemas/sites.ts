@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import {
   codeSchema,
+  exportFormatSchema,
   listQuerySchema,
   textSchema,
   timeZoneSchema,
@@ -21,7 +22,7 @@ export type Site = {
   updated_at: string;
 };
 
-export const siteListQuerySchema = listQuerySchema(100, 500);
+export const siteListQuerySchema = listQuerySchema(100, 500).extend({ format: exportFormatSchema });
 
 export const createSiteSchema = z.object({
   op_id: z.uuid(),

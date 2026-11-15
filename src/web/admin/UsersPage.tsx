@@ -6,6 +6,7 @@ import { type FormEvent, useState } from 'react';
 import { can, ROLES, type UserRole } from '../../shared/domain/permissions.ts';
 import { type MessageKey, t } from '../../shared/i18n/index.ts';
 import { newId } from '../../shared/ids.ts';
+import { generatePassword } from '../../shared/password.ts';
 import type { ListResponse } from '../../shared/schemas/common.ts';
 import type { Site } from '../../shared/schemas/sites.ts';
 import type { User } from '../../shared/schemas/users.ts';
@@ -21,9 +22,9 @@ import {
   TableRow,
 } from '../components/ui/table.tsx';
 import { ApiError, api } from '../lib/api.ts';
-import { generatePassword } from '../lib/password.ts';
 import { useSession } from '../session.tsx';
 import { saveErrorMessage } from './errors.ts';
+import { ExportButtons, ImportDialog } from './ImportExport.tsx';
 
 const USERS_KEY = ['users'] as const;
 
@@ -284,6 +285,7 @@ export function UsersPage() {
   const sites = useActiveSites();
   const [filters, setFilters] = useState({ q: '', role: '', status: 'active' });
   const [editing, setEditing] = useState<User | null | undefined>(undefined);
+  const [importing, setImporting] = useState(false);
   const [resetting, setResetting] = useState<User | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const allowed = can(me, 'users.manage');
@@ -291,6 +293,9 @@ export function UsersPage() {
   const params = new URLSearchParams({ status: filters.status, limit: '500' });
   if (filters.q.trim()) params.set('q', filters.q.trim());
   if (filters.role) params.set('role', filters.role);
+  // The export takes the same filters, without paging.
+  const exportParams = new URLSearchParams(params);
+  exportParams.delete('limit');
   const users = useQuery({
     queryKey: [...USERS_KEY, filters],
     queryFn: () => api<ListResponse<User>>(`/users?${params}`),
@@ -316,7 +321,12 @@ export function UsersPage() {
     <section className="mx-auto max-w-5xl p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">{t('users.title')}</h1>
-        <Button onClick={() => setEditing(null)}>{t('users.add')}</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setImporting(true)}>
+            {t('import.button')}
+          </Button>
+          <Button onClick={() => setEditing(null)}>{t('users.add')}</Button>
+        </div>
       </div>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <div className="grid min-w-56 flex-1 gap-2">
@@ -357,6 +367,9 @@ export function UsersPage() {
             <option value="all">{t('users.status.all')}</option>
           </select>
         </div>
+      </div>
+      <div className="mt-4">
+        <ExportButtons path={`/users?${exportParams}`} />
       </div>
       {actionError && (
         <p role="alert" className="mt-4 text-sm text-destructive">
@@ -438,6 +451,16 @@ export function UsersPage() {
       )}
       {editing !== undefined && <UserDialog user={editing} onClose={() => setEditing(undefined)} />}
       {resetting && <PasswordDialog user={resetting} onClose={() => setResetting(null)} />}
+      {importing && (
+        <ImportDialog
+          what={t('import.what_users')}
+          columns={t('import.users_columns')}
+          endpoint="/users/import"
+          templatePath="/users?status=all"
+          onImported={() => void queryClient.invalidateQueries({ queryKey: USERS_KEY })}
+          onClose={() => setImporting(false)}
+        />
+      )}
     </section>
   );
 }

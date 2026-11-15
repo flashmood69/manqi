@@ -21,6 +21,7 @@ import {
 } from '../components/ui/table.tsx';
 import { api } from '../lib/api.ts';
 import { useSession } from '../session.tsx';
+import { ExportButtons } from './ImportExport.tsx';
 
 const PAGE_SIZE = 50;
 
@@ -143,18 +144,12 @@ export function AuditPage() {
 
   const items = events.data?.pages.flatMap((p) => p.items) ?? [];
   const total = events.data?.pages[0]?.total ?? 0;
-  const exportParams = new URLSearchParams(params);
-  exportParams.set('format', 'csv');
 
   return (
     <section className="mx-auto max-w-6xl p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">{t('audit.title')}</h1>
-        <Button asChild variant="outline">
-          <a href={`/api/v1/audit-events?${exportParams}`} download>
-            {t('audit.export')}
-          </a>
-        </Button>
+        <ExportButtons path={`/audit-events?${params}`} />
       </div>
 
       <div className="mt-4 flex flex-wrap items-end gap-3">

@@ -27,6 +27,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs.
 import { ApiError, api } from '../lib/api.ts';
 import { useSession } from '../session.tsx';
 import { saveErrorMessage } from './errors.ts';
+import { ExportButtons } from './ImportExport.tsx';
 
 const LOOKUPS_KEY = ['lookups'] as const;
 
@@ -282,7 +283,10 @@ export function LookupsPage() {
 
   return (
     <section className="mx-auto max-w-4xl p-6">
-      <h1 className="text-2xl font-semibold">{t('lookups.title')}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold">{t('lookups.title')}</h1>
+        <ExportButtons path={`/lookups?category=${category}&include_archived=${showArchived}`} />
+      </div>
       <label className="mt-4 flex items-center gap-2 text-sm">
         <input
           type="checkbox"

@@ -33,6 +33,7 @@ test('every code has an HTTP error status', () => {
     LAST_ADMIN: 409,
     PAYLOAD_TOO_LARGE: 413,
     UNSUPPORTED_MEDIA_TYPE: 415,
+    IMPORT_INVALID: 422,
     RATE_LIMITED: 429,
     INTERNAL_ERROR: 500,
   });

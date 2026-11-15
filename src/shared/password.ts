@@ -1,5 +1,6 @@
-// Random temporary passwords made in the browser (DECISIONS B-21): 16 characters from an
-// alphabet without look-alikes (0/O, 1/l/I), so they can be read out or written down.
+// Random temporary passwords (DECISIONS B-21), made in the browser and by user imports:
+// 16 characters from an alphabet without look-alikes (0/O, 1/l/I), so they can be read out or
+// written down. Uses Web Crypto, available in browsers and in Node.
 
 const ALPHABET = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 

@@ -51,7 +51,8 @@ async function checkSites(trx: Trx, siteIds: string[]): Promise<void> {
   }
 }
 
-async function assignSites(trx: Trx, userId: string, siteIds: string[], now: Date) {
+/** Replaces the user's sites. */
+export async function assignSites(trx: Trx, userId: string, siteIds: string[], now: Date) {
   await trx.deleteFrom('user_sites').where('user_id', '=', userId).execute();
   if (siteIds.length > 0) {
     await trx
@@ -269,7 +270,8 @@ async function enforceAccountRules(
   }
 }
 
-function sameIds(a: readonly string[], b: readonly string[]): boolean {
+/** Same ids, ignoring order. */
+export function sameIds(a: readonly string[], b: readonly string[]): boolean {
   const sa = [...a].sort();
   const sb = [...b].sort();
   return sa.length === sb.length && sa.every((id, i) => id === sb[i]);

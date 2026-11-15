@@ -88,6 +88,18 @@ export async function listAuditEvents(
   return { items: await fetchItems(ctx, query, query.limit, query.offset), total };
 }
 
+/** The same filtered, scoped list as JSON, at most AUDIT_EXPORT_MAX_ROWS events. */
+export async function exportAuditEventsJson(
+  ctx: AuditContext,
+  filters: Filters,
+): Promise<{ items: AuditEventItem[]; truncated: boolean }> {
+  const items = await fetchItems(ctx, filters, AUDIT_EXPORT_MAX_ROWS + 1, 0);
+  return {
+    items: items.slice(0, AUDIT_EXPORT_MAX_ROWS),
+    truncated: items.length > AUDIT_EXPORT_MAX_ROWS,
+  };
+}
+
 const CSV_HEADER = [
   'occurred_at',
   'actor_type',

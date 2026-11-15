@@ -1,7 +1,13 @@
 // /api/v1/lookups: global configurable codes (ARCHITECTURE §7, DECISIONS A-24, B-23).
 
 import { z } from 'zod';
-import { codeSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
+import {
+  codeSchema,
+  exportFormatSchema,
+  listQuerySchema,
+  textSchema,
+  versionSchema,
+} from './common.ts';
 
 export const LOOKUP_CATEGORIES = [
   'criticality',
@@ -27,6 +33,7 @@ export type Lookup = {
 
 export const lookupListQuerySchema = listQuerySchema(500, 1000).extend({
   category: z.enum(LOOKUP_CATEGORIES).optional(),
+  format: exportFormatSchema,
 });
 
 const sortOrderSchema = z.number().int().min(0).max(1_000_000);

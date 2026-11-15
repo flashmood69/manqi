@@ -28,6 +28,8 @@ export const ERROR_STATUS = {
   LAST_ADMIN: 409,
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
+  /** A CSV import has invalid rows; nothing was written. `details.report` lists them. */
+  IMPORT_INVALID: 422,
   RATE_LIMITED: 429,
   INTERNAL_ERROR: 500,
 } as const satisfies Record<string, number>;

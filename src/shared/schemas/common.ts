@@ -53,3 +53,6 @@ export function listQuerySchema(defaultLimit: number, maxLimit: number) {
 export const idParamsSchema = z.object({ id: z.uuid() });
 
 export type ListResponse<T> = { items: T[]; total: number };
+
+/** `?format=csv|json` downloads the whole filtered list as a file (DECISIONS B-10). */
+export const exportFormatSchema = z.enum(['csv', 'json']).optional();

@@ -166,7 +166,6 @@
   "audit.clear": "Clear filter",
   "audit.show_record": "History of this record",
   "audit.show_actor": "Changes by this person",
-  "audit.export": "Export CSV",
   "audit.load_more": "Load more",
   "audit.count": {
     "one": "{count} event",
@@ -201,5 +200,34 @@
   "api_keys.retried": "The key was already created by an earlier attempt, so it cannot be shown again. Revoke it and create a new one if you did not copy it.",
   "api_keys.mqtt_hint": "For MQTT: user name {prefix}, password = the whole key.",
   "api_keys.empty": "No API keys yet.",
-  "api_keys.by": "by {name}"
+  "api_keys.by": "by {name}",
+  "export.csv": "Export CSV",
+  "export.json": "Export JSON",
+  "import.button": "Import CSV",
+  "import.title": "Import {what} from CSV",
+  "import.intro": "Choose a CSV file (comma or semicolon separated). Check it first: nothing is written until you import, and either every row is imported or none.",
+  "import.template": "Download the current list as a template",
+  "import.file": "CSV file",
+  "import.check": "Check file",
+  "import.checking": "Checking…",
+  "import.apply": "Import",
+  "import.applying": "Importing…",
+  "import.read_error": "The file could not be read.",
+  "import.errors": {
+    "one": "{count} problem: fix the file and check it again. Nothing was written.",
+    "other": "{count} problems: fix the file and check it again. Nothing was written."
+  },
+  "import.row": "Row",
+  "import.column": "Column",
+  "import.problem": "Problem",
+  "import.plan": "{create} new, {update} changed, {unchanged} unchanged.",
+  "import.ready": "The file is valid. Import it now?",
+  "import.done": "Imported: {create} new, {update} changed, {unchanged} unchanged.",
+  "import.passwords": "New users must sign in with a temporary password. Download the list now: it is shown only once.",
+  "import.download_passwords": "Download temporary passwords",
+  "import.close": "Done",
+  "import.sites_columns": "Columns: code, name, time_zone. An existing code updates that site.",
+  "import.users_columns": "Columns: email, name, role, sites (site codes separated by |, empty for administrators). An existing email updates that user.",
+  "import.what_sites": "sites",
+  "import.what_users": "users"
 }

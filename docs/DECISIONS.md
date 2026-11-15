@@ -260,3 +260,12 @@ An admin cannot disable their own account or change their own role. At least one
 - `last_used_at` is written at most once a minute per key, so frequent ingest does not write on every request.
 - The whole key is shown once, in the response that creates it (`Cache-Control: no-store`). A retried create with the same `op_id` returns the key with `secret: null`; the admin revokes it and creates a new one if the first answer was lost.
 - A key whose sites are all archived authenticates as nothing.
+
+### B-26 CSV import behavior — Accepted (2026-11-15)
+
+- An import matches records by their natural key (sites: `code`; users: `email`). A new key creates the record; an existing key updates it. The dry run reports each row as new, changed or unchanged, and importing the same file again changes nothing, which also makes a retried import safe.
+- Imports never change a record's status: archived sites stay archived; users are never disabled or enabled, and existing users keep their password.
+- New users get a generated 16-character temporary password each (B-21). The passwords are returned once, by the request that imported them, and offered as an `email,temporary_password` CSV download. No password is ever read from a CSV file.
+- The B-22 rules apply to role changes in an import.
+- Files: comma or semicolon separated (detected), UTF-8 with or without BOM, header names case-insensitive, at most 5,000 data rows and 5 MB. Rows are numbered as a spreadsheet shows them (header = row 1).
+- Every problem is reported with its row, column and reason; with any problem, nothing is written. The Sites and Users CSV exports have exactly the import columns, so an export can be edited and imported again.

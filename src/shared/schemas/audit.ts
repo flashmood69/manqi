@@ -40,7 +40,8 @@ export const auditQuerySchema = z
     from: z.iso.datetime({ offset: true }).optional(),
     /** Exclusive upper bound. */
     to: z.iso.datetime({ offset: true }).optional(),
-    format: z.enum(['json', 'csv']).default('json'),
+    /** Absent: the paged list; csv or json: a download of the whole filtered list. */
+    format: z.enum(['csv', 'json']).optional(),
     limit: z.coerce.number().int().min(1).max(500).default(50),
     offset: z.coerce.number().int().min(0).default(0),
   })

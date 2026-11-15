@@ -4,7 +4,7 @@
 import { z } from 'zod';
 import { ROLES, type UserRole } from '../domain/permissions.ts';
 import { emailSchema, passwordSchema } from './auth.ts';
-import { versionSchema } from './common.ts';
+import { exportFormatSchema, versionSchema } from './common.ts';
 import { personNameSchema } from './setup.ts';
 
 /** A user as the admin API returns it. Never contains the password hash. */
@@ -32,6 +32,7 @@ export const userListQuerySchema = z.object({
   site_id: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),
   offset: z.coerce.number().int().min(0).default(0),
+  format: exportFormatSchema,
 });
 export type UserListQuery = z.infer<typeof userListQuerySchema>;
 
