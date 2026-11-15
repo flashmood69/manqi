@@ -73,6 +73,8 @@ export function RequireSession({ children }: { children: ReactNode }) {
     const here = `${location.pathname}${location.search}${location.hash}`;
     return <Navigate to={loginPath(here)} replace />;
   }
+  // A temporary password must be changed first (B-21); the server refuses everything else.
+  if (state.user.is_password_temporary) return <Navigate to="/change-password" replace />;
   return (
     <SessionContext.Provider value={{ user: state.user, signOut }}>
       {children}

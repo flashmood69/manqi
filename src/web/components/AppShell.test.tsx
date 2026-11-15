@@ -131,7 +131,8 @@ describe('AppShell', () => {
     const router = await renderAt('/my-work');
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     const dialog = screen.getByRole('dialog', { name: 'All sections' });
-    expect(linkNames(dialog)).toHaveLength(8);
+    // 8 sections for a technician, plus "Change password" in the account area.
+    expect(linkNames(dialog).filter((name) => name !== 'Change password')).toHaveLength(8);
 
     fireEvent.click(within(dialog).getByRole('link', { name: 'Parts' }));
     expect(router.state.location.pathname).toBe('/parts');

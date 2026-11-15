@@ -75,7 +75,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] First-run setup: one-time setup token printed at start on empty DB; `/setup` page; `manqi create-admin` CLI.
 - [x] Sign-in page; redirect to it when signed out; sign-out in the app shell. (Added 2026-11-15: no earlier task covered the browser login.)
 - [x] Sites admin (code, name, time zone). Lookups admin (criticality, failure problem/cause/remedy, labor categories). (Moved before users admin 2026-11-15: users are assigned to sites, which must exist first. Also builds `authorize()`, the `audit()` helper and migration `0003_op_ids`.)
-- [ ] Users admin: create, edit, disable/enable, assign role and sites, set temporary password (force change at next login). (DECISIONS B-21, B-22; self-service password change endpoint and page; `users.op_id` for idempotent create.)
+- [x] Users admin: create, edit, disable/enable, assign role and sites, set temporary password (force change at next login). (DECISIONS B-21, B-22; self-service password change endpoint and page; `users.op_id` for idempotent create.)
 - [ ] `audit()` helper writing `audit_events` inside the caller's transaction (helper done with sites admin); audit log viewer (filter by entity, actor, date) for Admin/Manager per matrix.
 - [ ] API key management (create shows secret once; revoke; last used).
 - [ ] CSV import framework (dry-run report, atomic apply) — first used for users and sites.

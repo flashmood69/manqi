@@ -2,6 +2,8 @@ import type { RouteObject } from 'react-router';
 import { AdminPage } from './admin/AdminPage.tsx';
 import { LookupsPage } from './admin/LookupsPage.tsx';
 import { SitesPage } from './admin/SitesPage.tsx';
+import { UsersPage } from './admin/UsersPage.tsx';
+import { ChangePasswordPage } from './ChangePasswordPage.tsx';
 import { AppShell } from './components/AppShell.tsx';
 import { LoginPage } from './LoginPage.tsx';
 import { ALL_SECTIONS } from './navigation.ts';
@@ -20,6 +22,8 @@ export const routes: RouteObject[] = [
       // First-run setup: no user and no navigation yet, so outside the app shell.
       { path: '/setup', element: <SetupPage /> },
       { path: '/login', element: <LoginPage /> },
+      // Outside the shell: a user with a temporary password may do nothing else (B-21).
+      { path: '/change-password', element: <ChangePasswordPage /> },
       {
         // Everything else needs a signed-in user.
         element: (
@@ -32,6 +36,7 @@ export const routes: RouteObject[] = [
             path: section.path,
             element: PAGES[section.path] ?? <PlaceholderPage section={section} />,
           })),
+          { path: '/admin/users', element: <UsersPage /> },
           { path: '/admin/sites', element: <SitesPage /> },
           { path: '/admin/lookups', element: <LookupsPage /> },
           { path: '*', element: <NotFoundPage /> },

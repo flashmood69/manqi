@@ -84,7 +84,7 @@ describe('first-run setup on an empty database', () => {
         entity_type: 'user',
         entity_id: user.id,
         site_id: null,
-        details: { role: 'admin', email: 'ada@example.test', via: 'setup' },
+        details: { role: 'admin', email: 'ada@example.test', site_ids: [], via: 'setup' },
       }),
     ]);
 

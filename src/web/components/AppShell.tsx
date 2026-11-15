@@ -1,10 +1,10 @@
 // App shell: sidebar on desktop (≥ 768 px), bottom bar on phones (PRD MOB-05: large targets,
 // one-handed use). "More" opens the full section list in a dialog.
 
-import { LogOut, Menu, X } from 'lucide-react';
+import { KeyRound, LogOut, Menu, X } from 'lucide-react';
 import { Dialog } from 'radix-ui';
 import { useState } from 'react';
-import { NavLink, Outlet } from 'react-router';
+import { Link, NavLink, Outlet } from 'react-router';
 import { t } from '../../shared/i18n/index.ts';
 import logoUrl from '../assets/brand/manqi.svg';
 import { cn } from '../lib/utils.ts';
@@ -58,6 +58,13 @@ function Account() {
         </span>
         <span className="block truncate text-muted-foreground">{user.email}</span>
       </p>
+      <Link
+        to="/change-password"
+        className="flex min-h-11 items-center gap-3 rounded-md px-3 text-sm hover:bg-sidebar-accent"
+      >
+        <KeyRound className="size-5" aria-hidden />
+        {t('session.change_password')}
+      </Link>
       <button
         type="button"
         onClick={() => void signOut()}

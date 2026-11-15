@@ -79,9 +79,10 @@ export async function completeSetup(
     await sql`lock table users in share row exclusive mode`.execute(trx);
     const existing = await trx.selectFrom('users').select('id').limit(1).executeTakeFirst();
     if (existing) return null;
-    return createUser(
+    const created = await createUser(
       trx,
-      ctx.now,
+      // No one is signed in yet: the actor is the system.
+      { now: ctx.now, actor: { type: 'system' } },
       {
         email: input.email,
         name: input.name,
@@ -89,8 +90,9 @@ export async function completeSetup(
         password_hash: passwordHash,
         is_password_temporary: false,
       },
-      'setup',
+      { via: 'setup' },
     );
+    return created.id;
   });
 
   state.token = null;

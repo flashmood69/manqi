@@ -22,6 +22,16 @@ declare module 'fastify' {
 
 export const SESSION_COOKIE = 'manqi_session';
 
+/**
+ * What a user with a temporary password may still call (DECISIONS B-21): who am I, sign out,
+ * and change the password. Everything else answers 403 PASSWORD_CHANGE_REQUIRED.
+ */
+const ALLOWED_WITH_TEMPORARY_PASSWORD = new Set([
+  'GET /api/v1/auth/me',
+  'POST /api/v1/auth/logout',
+  'POST /api/v1/auth/password',
+]);
+
 export type CookiePolicy = {
   /** `Secure` flag: on when ManQI is reached over https (MANQI_PUBLIC_URL). */
   secure: boolean;
@@ -84,5 +94,14 @@ export function registerAuthentication(
     request.user = result.user;
     request.sessionToken = token;
     if (result.refreshed) setSessionCookie(reply, token, options.cookie);
+    if (
+      result.user.is_password_temporary &&
+      !ALLOWED_WITH_TEMPORARY_PASSWORD.has(`${request.method} ${request.routeOptions.url}`)
+    ) {
+      throw new AppError(
+        'PASSWORD_CHANGE_REQUIRED',
+        'Change your temporary password before continuing.',
+      );
+    }
   });
 }

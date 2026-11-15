@@ -6,8 +6,10 @@
 // written at most every 5 minutes.
 
 import { createHash, randomBytes, type ScryptOptions, scrypt, timingSafeEqual } from 'node:crypto';
+import { AppError } from '../../../shared/errors.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { SessionUser } from '../../../shared/schemas/auth.ts';
+import { audit } from '../../audit.ts';
 import type { Db } from '../../db/connection.ts';
 
 export type AuthContext = { db: Db; now: Date };
@@ -162,4 +164,48 @@ export async function authenticate(
 /** Ends the session of this token, if any. */
 export async function logout(ctx: AuthContext, token: string): Promise<void> {
   await ctx.db.deleteFrom('sessions').where('token_hash', '=', tokenHash(token)).execute();
+}
+
+/**
+ * The signed-in user changes their own password: the current one must be right. Clears the
+ * temporary-password flag (B-21) and ends the user's other sessions; this one stays signed in.
+ */
+export async function changePassword(
+  ctx: AuthContext,
+  userId: string,
+  currentToken: string,
+  input: { current_password: string; new_password: string },
+): Promise<SessionUser> {
+  const row = await ctx.db
+    .selectFrom('users')
+    .select(['password_hash', 'version'])
+    .where('id', '=', userId)
+    .executeTakeFirstOrThrow();
+  if (!(await verifyPassword(input.current_password, row.password_hash))) {
+    throw new AppError('WRONG_PASSWORD', 'The current password is wrong.');
+  }
+  const passwordHash = await hashPassword(input.new_password);
+  await ctx.db.transaction().execute(async (trx) => {
+    await trx
+      .updateTable('users')
+      .set({
+        password_hash: passwordHash,
+        is_password_temporary: false,
+        version: row.version + 1,
+        updated_at: ctx.now,
+      })
+      .where('id', '=', userId)
+      .execute();
+    await trx
+      .deleteFrom('sessions')
+      .where('user_id', '=', userId)
+      .where('token_hash', '<>', tokenHash(currentToken))
+      .execute();
+    await audit(
+      trx,
+      { now: ctx.now, actor: { type: 'user', id: userId } },
+      { action: 'user.password_change', entity_type: 'user', entity_id: userId },
+    );
+  });
+  return loadSessionUser(ctx.db, userId);
 }

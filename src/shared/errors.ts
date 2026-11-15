@@ -5,11 +5,15 @@
 
 export const ERROR_STATUS = {
   VALIDATION_FAILED: 400,
+  /** Changing one's own password: the current password is wrong. */
+  WRONG_PASSWORD: 400,
   BAD_REQUEST: 400,
   UNAUTHENTICATED: 401,
   /** Login with an unknown email, a wrong password or a disabled account (one message for all). */
   INVALID_CREDENTIALS: 401,
   FORBIDDEN: 403,
+  /** The signed-in user has a temporary password and must change it first (B-21). */
+  PASSWORD_CHANGE_REQUIRED: 403,
   NOT_FOUND: 404,
   VERSION_CONFLICT: 409,
   /** Another user already has this email address. */
@@ -18,6 +22,10 @@ export const ERROR_STATUS = {
   CODE_TAKEN: 409,
   /** First-run setup was already done (a user exists). */
   SETUP_COMPLETE: 409,
+  /** An admin may not disable their own account or change their own role (B-22). */
+  CANNOT_CHANGE_SELF: 409,
+  /** The change would leave no enabled admin (B-22). */
+  LAST_ADMIN: 409,
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
   RATE_LIMITED: 429,

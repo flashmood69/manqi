@@ -104,7 +104,7 @@ async function createAdmin(args: string[]): Promise<void> {
     await db.transaction().execute((trx) =>
       createUser(
         trx,
-        now,
+        { now, actor: { type: 'system' } },
         {
           email: parsed.email,
           name: parsed.name,
@@ -112,7 +112,7 @@ async function createAdmin(args: string[]): Promise<void> {
           password_hash: passwordHash,
           is_password_temporary: true,
         },
-        'cli',
+        { via: 'cli' },
       ),
     );
     process.stdout.write(
