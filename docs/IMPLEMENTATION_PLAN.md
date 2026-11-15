@@ -98,7 +98,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] QR: signed label URL (`?k=` HMAC token, `qr.secret` generated at first start, B-28; pure token helper 100% tested); `/a/:code` resolver route (auth-aware: asset page / requester form / no access, B-20, B-29; the unauthenticated form itself comes in M4); QR SVG per asset; printable A4 label sheet PDF.
 - [x] CSV import/export for assets (parent by code, `cf.*` columns); seed script with a realistic demo plant (`npm run seed`).
 
-**Done when:** e2e: create site → import assets CSV → scan URL opens asset; cross-site access denied.
+**Done when:** e2e: create site → import assets CSV → scan URL opens asset; cross-site access denied. (Covered by `tests/e2e/assets.spec.ts`.)
 **Human checkpoint:** product owner checks hierarchy and field model against a real plant extract.
 
 ---

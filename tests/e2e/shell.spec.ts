@@ -53,11 +53,12 @@ test('navigates between sections', async ({ page, isMobile }) => {
   expect(errors).toEqual([]);
 });
 
-test('a deep link survives a reload', async ({ page }) => {
-  await page.goto('/assets');
+test('a deep link survives a reload, with the state in its address', async ({ page }) => {
+  await page.goto('/assets?view=tree');
   await page.reload();
+  await expect(page).toHaveURL('/assets?view=tree');
   await expect(page.getByRole('heading', { level: 1, name: 'Assets' })).toBeVisible();
-  await expect(page.getByText('This section arrives in milestone M3.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tree' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('unknown pages show "Page not found"', async ({ page }) => {
