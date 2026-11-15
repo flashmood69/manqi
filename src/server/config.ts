@@ -4,6 +4,7 @@
 // config plus warnings, or throws a ConfigError listing every problem. Error messages name
 // the variable and the rule, never the rejected value (URLs and passwords may hold secrets).
 
+import { isIP } from 'node:net';
 import path from 'node:path';
 import { z } from 'zod';
 
@@ -26,6 +27,11 @@ export type Config = {
    * trailing slash. Defaults to `publicUrl`.
    */
   portalUrl: string;
+  /**
+   * MANQI_TRUST_PROXY: reverse proxies (addresses or CIDR ranges) trusted for X-Forwarded-For,
+   * so per-client rate limits see the reporter (B-27). Empty: trust none.
+   */
+  trustProxy: string[];
   /** Built-in HTTPS when set; `null` when TLS is terminated elsewhere or not used. */
   tls: { certFile: string; keyFile: string } | null;
   mqtt: {
@@ -56,6 +62,16 @@ export class ConfigError extends Error {
     this.name = 'ConfigError';
     this.problems = problems;
   }
+}
+
+/** An IPv4/IPv6 address, or one with a CIDR prefix length (`10.0.0.0/8`, `fd00::/8`). */
+function isAddressOrCidr(value: string): boolean {
+  const [address = '', prefix, extra] = value.split('/');
+  const version = isIP(address);
+  if (version === 0 || extra !== undefined) return false;
+  if (prefix === undefined) return true;
+  if (!/^\d{1,3}$/.test(prefix)) return false;
+  return Number(prefix) <= (version === 4 ? 32 : 128);
 }
 
 function hasProtocol(value: string, protocols: string[]): boolean {
@@ -92,6 +108,13 @@ const envSchema = z.object({
   MANQI_PORTAL_URL: z
     .string()
     .refine((v) => hasProtocol(v, ['http:', 'https:']), 'must be an http:// or https:// URL')
+    .optional(),
+  MANQI_TRUST_PROXY: z
+    .string()
+    .refine(
+      (v) => v.split(',').every((entry) => isAddressOrCidr(entry.trim())),
+      'must be a comma-separated list of IP addresses or CIDR ranges, e.g. 10.0.0.5,192.168.1.0/24',
+    )
     .optional(),
   MANQI_TLS_CERT_FILE: z.string().optional(),
   MANQI_TLS_KEY_FILE: z.string().optional(),
@@ -169,6 +192,10 @@ export function parseConfig(env: Record<string, string | undefined>, cwd: string
   }
 
   const portalUrl = e.MANQI_PORTAL_URL?.replace(/\/+$/, '') ?? publicUrl;
+  const trustProxy = (e.MANQI_TRUST_PROXY ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '');
 
   return {
     config: {
@@ -178,6 +205,7 @@ export function parseConfig(env: Record<string, string | undefined>, cwd: string
       port: e.MANQI_PORT,
       publicUrl,
       portalUrl,
+      trustProxy,
       tls,
       mqtt: {
         mode: e.MANQI_MQTT_MODE,

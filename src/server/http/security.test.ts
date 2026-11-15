@@ -18,6 +18,8 @@ describe('isAllowedOrigin', () => {
   const base = {
     host: 'localhost:3000',
     publicOrigin: 'https://manqi.example.test',
+    portalOrigin: 'https://report.example.test',
+    path: '/api/v1/work-orders',
     hasSessionCookie: true,
   };
 
@@ -40,6 +42,14 @@ describe('isAllowedOrigin', () => {
     expect(isAllowedOrigin({ ...base, origin: 'http://localhost:3000', host: undefined })).toBe(
       false,
     );
+  });
+
+  test('the portal origin is accepted for the request portal API only (B-27)', () => {
+    const portal = { ...base, origin: 'https://report.example.test', hasSessionCookie: false };
+    expect(isAllowedOrigin({ ...portal, path: '/api/v1/public/requests' })).toBe(true);
+    expect(isAllowedOrigin({ ...portal, path: '/api/v1/work-requests' })).toBe(false);
+    expect(isAllowedOrigin({ ...portal, path: '/api/v1/publicity' })).toBe(false);
+    expect(isAllowedOrigin({ ...portal, path: '/api/v1/auth/login' })).toBe(false);
   });
 
   test('no Origin: allowed only without a session cookie', () => {

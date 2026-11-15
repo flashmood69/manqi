@@ -42,6 +42,9 @@ export default defineConfig({
           environment: 'node',
           // Rebuilds the migrated template database once per run.
           globalSetup: ['tests/helpers/globalSetup.ts'],
+          // Some tests create and drop a database of their own; under the load of parallel test
+          // files (Docker Desktop on Windows) that can take longer than the 5 s default.
+          testTimeout: 30_000,
         },
       },
     ],

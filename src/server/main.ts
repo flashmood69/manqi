@@ -57,6 +57,7 @@ async function main(): Promise<void> {
     now: () => new Date(),
     publicUrl: config.publicUrl,
     portalUrl: config.portalUrl,
+    trustProxy: config.trustProxy,
     setup,
   });
   app = server;

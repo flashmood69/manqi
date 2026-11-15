@@ -11,6 +11,7 @@ import type { Db } from '../../db/connection.ts';
 import { isUniqueViolation } from '../../db/errors.ts';
 import type { SitesTable } from '../../db/schema.ts';
 import { siteScope } from '../../http/authorize.ts';
+import { hashPassword } from '../auth/service.ts';
 
 export type SitesContext = { db: Db; now: Date; user: SessionUser };
 
@@ -20,6 +21,9 @@ function toSite(row: Selectable<SitesTable>): Site {
     code: row.code,
     name: row.name,
     time_zone: row.time_zone,
+    is_portal_enabled: row.is_portal_enabled,
+    is_portal_without_qr: row.is_portal_without_qr,
+    has_portal_pin: row.portal_pin_hash !== null,
     version: row.version,
     archived_at: row.archived_at?.toISOString() ?? null,
     created_at: row.created_at.toISOString(),
@@ -126,7 +130,18 @@ export async function updateSite(ctx: SitesContext, id: string, input: UpdateSit
         code: input.code,
         name: input.name,
         time_zone: input.time_zone,
+        is_portal_enabled: input.is_portal_enabled,
+        is_portal_without_qr: input.is_portal_without_qr,
       });
+      // The PIN is audited as set or not set, never its value. A new PIN is always a change.
+      let pinHash: string | null | undefined;
+      if (
+        input.portal_pin !== undefined &&
+        !(input.portal_pin === null && current.portal_pin_hash === null)
+      ) {
+        pinHash = input.portal_pin === null ? null : await hashPassword(input.portal_pin);
+        changes.portal_pin = { from: current.portal_pin_hash !== null, to: pinHash !== null };
+      }
       if (Object.keys(changes).length === 0) return toSite(current);
 
       const row = await trx
@@ -135,6 +150,13 @@ export async function updateSite(ctx: SitesContext, id: string, input: UpdateSit
           ...(input.code !== undefined ? { code: input.code } : {}),
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.time_zone !== undefined ? { time_zone: input.time_zone } : {}),
+          ...(input.is_portal_enabled !== undefined
+            ? { is_portal_enabled: input.is_portal_enabled }
+            : {}),
+          ...(input.is_portal_without_qr !== undefined
+            ? { is_portal_without_qr: input.is_portal_without_qr }
+            : {}),
+          ...(pinHash !== undefined ? { portal_pin_hash: pinHash } : {}),
           version: current.version + 1,
           updated_at: ctx.now,
         })

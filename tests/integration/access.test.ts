@@ -110,6 +110,12 @@ const ACCESS: Record<string, Access> = {
   // Request routing: admins and managers of the site (§13 "Request routing", B-44).
   'GET /api/v1/sites/:id/request-routes': ADMIN_MANAGER,
   'PUT /api/v1/sites/:id/request-routes/:category_id': ADMIN_MANAGER,
+  // Request portal: no session needed (B-05, B-27, B-28); rate limited per address.
+  'GET /api/v1/public/form': 'public',
+  'GET /api/v1/public/labels/:code': 'public',
+  'POST /api/v1/public/assets/search': 'public',
+  'POST /api/v1/public/requests': 'public',
+  'GET /api/v1/public/requests/:token': 'public',
   // Audit log: admins all, managers their own sites (§13 last row, B-24).
   'GET /api/v1/audit-events': ADMIN_MANAGER,
 };
@@ -166,6 +172,27 @@ function protectedRoutes(): string[] {
 describe('the route table', () => {
   test('lists exactly the routes the app has', () => {
     expect([...routes].sort()).toEqual(Object.keys(ACCESS).sort());
+  });
+});
+
+describe('what answers without a session (B-27)', () => {
+  // Signing in and first-run setup must work signed out; everything else a reporter without an
+  // account needs is under /api/v1/public/, the one prefix a reverse proxy publishes.
+  const SIGN_IN = [
+    'POST /api/v1/auth/login',
+    'POST /api/v1/auth/logout',
+    'GET /api/v1/setup',
+    'POST /api/v1/setup',
+  ];
+
+  test('only the portal prefix and sign-in routes are public', () => {
+    const open = Object.keys(ACCESS).filter((key) => ACCESS[key] === 'public');
+    const outsidePortal = open.filter((key) => !key.split(' ')[1]?.startsWith('/api/v1/public/'));
+    expect(outsidePortal.sort()).toEqual([...SIGN_IN].sort());
+    // And every route under the prefix is public.
+    for (const key of Object.keys(ACCESS)) {
+      if (key.split(' ')[1]?.startsWith('/api/v1/public/')) expect(ACCESS[key], key).toBe('public');
+    }
   });
 });
 

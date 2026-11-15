@@ -42,6 +42,7 @@ const ALL_MIGRATIONS = [
   '0004_api_key_op_id',
   '0005_assets',
   '0006_work',
+  '0007_site_portal',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -1169,5 +1170,21 @@ describe('0006_work', () => {
       const err = await failure(insertWoEvent(fresh.db, { ...base, ...overrides }));
       expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
     }
+  });
+});
+
+describe('0007_site_portal', () => {
+  test('sites take no portal reports by default; an empty PIN hash is refused', async () => {
+    const site = await insertSite(fresh.db);
+    expect(site).toMatchObject({
+      is_portal_enabled: false,
+      is_portal_without_qr: false,
+      portal_pin_hash: null,
+    });
+    const err = await insertSite(fresh.db, { portal_pin_hash: '' }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(isCheckViolation(err, 'sites_portal_pin_hash_check')).toBe(true);
   });
 });

@@ -17,18 +17,26 @@ export function securityHeaders(options: { hsts: boolean }): Record<string, stri
 /**
  * CSRF check for a mutating /api request (ARCHITECTURE §9): the browser's Origin must be the
  * server itself (the Host the request was sent to, which also covers the Vite dev proxy) or the
- * public URL. Requests without an Origin come from non-browser clients and are allowed unless
- * they carry a session cookie, which only a browser would send.
+ * public URL; the portal URL's origin is accepted for the request portal API only
+ * (`/api/v1/public/*`, DECISIONS B-27). Requests without an Origin come from non-browser
+ * clients and are allowed unless they carry a session cookie, which only a browser would send.
  */
+/** Every API route an unauthenticated reporter needs is under this prefix (B-27). */
+export const PORTAL_API_PREFIX = '/api/v1/public/';
+
 export function isAllowedOrigin(input: {
   origin: string | undefined;
   host: string | undefined;
   publicOrigin: string;
+  portalOrigin: string;
+  /** The request URL (path and query). */
+  path: string;
   hasSessionCookie: boolean;
 }): boolean {
-  const { origin, host, publicOrigin, hasSessionCookie } = input;
+  const { origin, host, publicOrigin, portalOrigin, path, hasSessionCookie } = input;
   if (origin === undefined) return !hasSessionCookie;
   if (origin === publicOrigin) return true;
+  if (origin === portalOrigin && path.startsWith(PORTAL_API_PREFIX)) return true;
   if (!URL.canParse(origin)) return false;
   const url = new URL(origin);
   return (url.protocol === 'http:' || url.protocol === 'https:') && url.host === host;

@@ -33,7 +33,17 @@ type State =
   | { kind: 'error' }
   | { kind: 'signed_in'; user: SessionUser };
 
-export function RequireSession({ children }: { children: ReactNode }) {
+/**
+ * Renders `children` for a signed-in user. Signed out: the sign-in page (remembering where the
+ * user was), or `signedOut` when given (the public form of a scanned label, B-27).
+ */
+export function RequireSession({
+  children,
+  signedOut,
+}: {
+  children: ReactNode;
+  signedOut?: ReactNode;
+}) {
   const location = useLocation();
   const navigate = useNavigate();
   const [state, setState] = useState<State>({ kind: 'loading' });
@@ -70,6 +80,7 @@ export function RequireSession({ children }: { children: ReactNode }) {
     );
   }
   if (state.kind === 'signed_out') {
+    if (signedOut !== undefined) return signedOut;
     const here = `${location.pathname}${location.search}${location.hash}`;
     return <Navigate to={loginPath(here)} replace />;
   }

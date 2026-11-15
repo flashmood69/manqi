@@ -36,14 +36,33 @@ function SiteDialog({ site, onClose }: { site: Site | null; onClose: () => void 
     name: site?.name ?? '',
     time_zone: site?.time_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
+  // Request portal (B-05, B-28, B-45): sent only when changed; the PIN only when typed.
+  const [portal, setPortal] = useState({
+    enabled: site?.is_portal_enabled ?? false,
+    withoutQr: site?.is_portal_without_qr ?? false,
+  });
+  const [pin, setPin] = useState('');
+  const [removePin, setRemovePin] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  function portalChanges(current: Site) {
+    return {
+      ...(portal.enabled !== current.is_portal_enabled
+        ? { is_portal_enabled: portal.enabled }
+        : {}),
+      ...(portal.withoutQr !== current.is_portal_without_qr
+        ? { is_portal_without_qr: portal.withoutQr }
+        : {}),
+      ...(pin !== '' ? { portal_pin: pin } : removePin ? { portal_pin: null } : {}),
+    };
+  }
 
   const save = useMutation({
     mutationFn: () =>
       site
         ? api<Site>(`/sites/${site.id}`, {
             method: 'PATCH',
-            body: { version: site.version, ...form },
+            body: { version: site.version, ...form, ...portalChanges(site) },
           })
         : api<Site>('/sites', { method: 'POST', body: { op_id: opId, ...form } }),
     onSuccess: () => {
@@ -116,6 +135,63 @@ function SiteDialog({ site, onClose }: { site: Site | null; onClose: () => void 
               {t('sites.time_zone_hint')}
             </p>
           </div>
+          {site && (
+            <fieldset className="grid gap-2 rounded-lg border p-3">
+              <legend className="px-1 text-sm font-medium">{t('sites.portal')}</legend>
+              <p className="text-sm text-muted-foreground">{t('sites.portal_hint')}</p>
+              <label className="flex min-h-11 items-center gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4"
+                  checked={portal.enabled}
+                  onChange={(e) => setPortal({ ...portal, enabled: e.target.checked })}
+                />
+                {t('sites.portal_enabled')}
+              </label>
+              <label className="flex min-h-11 items-center gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4"
+                  checked={portal.withoutQr}
+                  disabled={!portal.enabled}
+                  onChange={(e) => setPortal({ ...portal, withoutQr: e.target.checked })}
+                />
+                {t('sites.portal_without_qr')}
+              </label>
+              <div className="grid gap-2">
+                <Label htmlFor="site-pin">
+                  {site.has_portal_pin ? t('sites.portal_pin_new') : t('sites.portal_pin')}
+                </Label>
+                <Input
+                  id="site-pin"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={pin}
+                  maxLength={8}
+                  disabled={removePin}
+                  onChange={(e) => setPin(e.target.value)}
+                  aria-describedby="site-pin-hint"
+                />
+                <p id="site-pin-hint" className="text-sm text-muted-foreground">
+                  {site.has_portal_pin ? t('sites.portal_pin_set') : t('sites.portal_pin_hint')}
+                </p>
+                {site.has_portal_pin && (
+                  <label className="flex min-h-11 items-center gap-3 text-sm">
+                    <input
+                      type="checkbox"
+                      className="size-4"
+                      checked={removePin}
+                      onChange={(e) => {
+                        setRemovePin(e.target.checked);
+                        setPin('');
+                      }}
+                    />
+                    {t('sites.portal_pin_remove')}
+                  </label>
+                )}
+              </div>
+            </fieldset>
+          )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}

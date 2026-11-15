@@ -37,6 +37,7 @@ beforeAll(async () => {
     setup: createSetupState(),
     publicUrl: 'http://localhost:3000',
     portalUrl: 'http://localhost:3000',
+    trustProxy: [],
     logStream: logs.stream,
   });
 
@@ -108,6 +109,7 @@ describe('/health', () => {
       setup: createSetupState(),
       publicUrl: 'http://localhost:3000',
       portalUrl: 'http://localhost:3000',
+      trustProxy: [],
     });
     try {
       const res = await other.inject({ method: 'GET', url: '/health/ready' });
@@ -135,6 +137,7 @@ describe('/health', () => {
       setup: createSetupState(),
       publicUrl: 'http://localhost:3000',
       portalUrl: 'http://localhost:3000',
+      trustProxy: [],
       logStream: own.stream,
     });
     try {
@@ -169,6 +172,7 @@ describe('/health', () => {
       setup: createSetupState(),
       publicUrl: 'http://localhost:3000',
       portalUrl: 'http://localhost:3000',
+      trustProxy: [],
       logStream: own.stream,
     });
     try {

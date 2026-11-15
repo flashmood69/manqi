@@ -63,3 +63,24 @@ export function routeRequest(
     .map((u) => u.id);
   return { user_ids: [...new Set(managers)].sort(), fallback: true };
 }
+
+/** The status a reporter sees on the public status page (B-05, B-45). */
+export type PublicRequestStatus = 'new' | 'accepted' | 'rejected' | 'done';
+
+/**
+ * What the reporter is shown, never internal detail: `new` until reviewed, `rejected`, then
+ * `accepted` while the work order is open and `done` once it is completed, verified or
+ * cancelled (a cancelled WO closes the report from the reporter's point of view, B-45).
+ */
+export function publicRequestStatus(
+  requestStatus: 'new' | 'converted' | 'rejected',
+  workOrderStatus: string | null,
+): PublicRequestStatus {
+  if (requestStatus === 'new') return 'new';
+  if (requestStatus === 'rejected') return 'rejected';
+  return workOrderStatus === 'completed' ||
+    workOrderStatus === 'verified' ||
+    workOrderStatus === 'cancelled'
+    ? 'done'
+    : 'accepted';
+}

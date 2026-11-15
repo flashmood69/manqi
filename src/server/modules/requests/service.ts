@@ -101,7 +101,7 @@ function canView(user: SessionUser, row: { site_id: string; requested_by: string
  * The category of a new or recategorized request: required whenever an active work category
  * exists (B-30); a chosen one must be active.
  */
-async function checkRequestCategory(trx: Db, categoryId: string | null): Promise<void> {
+export async function checkRequestCategory(trx: Db, categoryId: string | null): Promise<void> {
   if (categoryId !== null) return checkCategory(trx, categoryId);
   const any = await trx
     .selectFrom('lookups')

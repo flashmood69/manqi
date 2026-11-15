@@ -31,7 +31,14 @@ export const TICKED_SCHEDULER = { lastTickAt: () => new Date('2026-11-14T10:00:0
 export type TestAppOptions = Partial<
   Pick<
     AppOptions,
-    'logLevel' | 'logStream' | 'scheduler' | 'webDir' | 'now' | 'publicUrl' | 'portalUrl'
+    | 'logLevel'
+    | 'logStream'
+    | 'scheduler'
+    | 'webDir'
+    | 'now'
+    | 'publicUrl'
+    | 'portalUrl'
+    | 'trustProxy'
   >
 > & {
   /** Opens first-run setup with this token (default: setup closed). */
@@ -54,6 +61,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     now: options.now ?? (() => new Date()),
     publicUrl: options.publicUrl ?? 'http://localhost:3000',
     portalUrl: options.portalUrl ?? options.publicUrl ?? 'http://localhost:3000',
+    trustProxy: options.trustProxy ?? [],
     setup: createSetupState(options.setupToken ?? null),
     ...(options.logStream ? { logStream: options.logStream } : {}),
   });

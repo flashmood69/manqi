@@ -233,6 +233,82 @@ describe('PATCH /api/v1/sites/:id', () => {
   });
 });
 
+describe('request portal settings (B-45)', () => {
+  test('an admin switches the portal and sets a PIN; the PIN is never returned or audited', async () => {
+    const site = await insertSite(t.db, { code: 'PORTAL-1' });
+    const fresh = (await req('GET', '/api/v1/sites?limit=500', admin))
+      .json()
+      .items.find((s: { id: string }) => s.id === site.id);
+    expect(fresh).toMatchObject({
+      is_portal_enabled: false,
+      is_portal_without_qr: false,
+      has_portal_pin: false,
+    });
+
+    const res = await req('PATCH', `/api/v1/sites/${site.id}`, admin, {
+      version: 1,
+      is_portal_enabled: true,
+      is_portal_without_qr: true,
+      portal_pin: ' 4711 ',
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      is_portal_enabled: true,
+      is_portal_without_qr: true,
+      has_portal_pin: true,
+      version: 2,
+    });
+    expect(res.body).not.toContain('4711');
+    const row = await t.db
+      .selectFrom('sites')
+      .select('portal_pin_hash')
+      .where('id', '=', site.id)
+      .executeTakeFirstOrThrow();
+    expect(row.portal_pin_hash).toMatch(/^scrypt\$/);
+    const events = await auditFor(site.id);
+    expect(events.at(-1)?.details).toEqual({
+      changes: {
+        is_portal_enabled: { from: false, to: true },
+        is_portal_without_qr: { from: false, to: true },
+        portal_pin: { from: false, to: true },
+      },
+    });
+    expect(JSON.stringify(events)).not.toContain('4711');
+
+    // A new PIN is always a change; removing it too; removing none changes nothing.
+    const replaced = await req('PATCH', `/api/v1/sites/${site.id}`, admin, {
+      version: 2,
+      portal_pin: '123456',
+    });
+    expect(replaced.json().version).toBe(3);
+    const removed = await req('PATCH', `/api/v1/sites/${site.id}`, admin, {
+      version: 3,
+      portal_pin: null,
+    });
+    expect(removed.json()).toMatchObject({ has_portal_pin: false, version: 4 });
+    const nothing = await req('PATCH', `/api/v1/sites/${site.id}`, admin, {
+      version: 4,
+      portal_pin: null,
+    });
+    expect(nothing.json().version).toBe(4);
+  });
+
+  test('the PIN is 4 to 8 digits; managers may not change portal settings', async () => {
+    for (const portal_pin of ['123', '123456789', '12a4', '']) {
+      const res = await req('PATCH', `/api/v1/sites/${siteA.id}`, admin, {
+        version: 1,
+        portal_pin,
+      });
+      expect(res.statusCode, portal_pin).toBe(400);
+    }
+    const res = await req('PATCH', `/api/v1/sites/${siteA.id}`, manager, {
+      version: 1,
+      is_portal_enabled: true,
+    });
+    expect(res.statusCode).toBe(403);
+  });
+});
+
 describe('archive and restore', () => {
   test('archive hides the site; restore brings it back; each change audited once', async () => {
     const site = await insertSite(t.db, { code: 'HOTEL' });

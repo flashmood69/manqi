@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { canBeRouted, type RequestRoute, type RouteUser, routeRequest } from './requests.ts';
+import {
+  canBeRouted,
+  publicRequestStatus,
+  type RequestRoute,
+  type RouteUser,
+  routeRequest,
+} from './requests.ts';
 
 const SITE = 'site-a';
 const OTHER_SITE = 'site-b';
@@ -106,5 +112,18 @@ describe('routeRequest', () => {
       user_ids: ['m-facility'],
       fallback: true,
     });
+  });
+});
+
+describe('publicRequestStatus', () => {
+  test('new and rejected as they are; converted by the state of its work order', () => {
+    expect(publicRequestStatus('new', null)).toBe('new');
+    expect(publicRequestStatus('rejected', null)).toBe('rejected');
+    for (const wo of ['open', 'in_progress', 'on_hold', null]) {
+      expect(publicRequestStatus('converted', wo)).toBe('accepted');
+    }
+    for (const wo of ['completed', 'verified', 'cancelled']) {
+      expect(publicRequestStatus('converted', wo)).toBe('done');
+    }
   });
 });

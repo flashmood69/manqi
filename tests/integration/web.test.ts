@@ -32,6 +32,7 @@ beforeAll(async () => {
     setup: createSetupState(),
     publicUrl: 'http://localhost:3000',
     portalUrl: 'http://localhost:3000',
+    trustProxy: [],
   } as const;
   app = buildApp({ ...common, webDir });
   notBuilt = buildApp({ ...common, webDir: path.join(tmp, 'missing') });

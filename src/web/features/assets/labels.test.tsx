@@ -78,24 +78,63 @@ describe('/a/:code (scanned label)', () => {
     expect(screen.getByRole('button', { name: 'Send report' })).toBeTruthy();
   });
 
-  test('no access (another site or unknown label)', async () => {
-    fakeServer('manager', (req) =>
-      req.url.startsWith('/api/v1/assets/resolve') ? json({ result: 'no_access' }) : undefined,
+  test('no access (another site or unknown label), when the portal does not help', async () => {
+    const requests = fakeServer('manager', (req) =>
+      req.url.startsWith('/api/v1/assets/resolve')
+        ? json({ result: 'no_access' })
+        : req.url.startsWith('/api/v1/public/labels/')
+          ? json({ result: 'closed', staff_url: 'https://manqi.test/login' })
+          : undefined,
     );
-    renderApp('/a/P-101');
+    renderApp('/a/P-101?k=abcdEFGH12345678');
     expect(
       await screen.findByRole('heading', { name: 'You do not have access to this asset' }),
     ).toBeTruthy();
+    expect(requests.some((r) => r.url === '/api/v1/public/labels/P-101?k=abcdEFGH12345678')).toBe(
+      true,
+    );
   });
 
-  test('signed out: the sign-in page, which returns to the label afterwards', async () => {
+  test('no access, but a valid label of a portal site: the public form (B-29)', async () => {
+    fakeServer('manager', (req) =>
+      req.url.startsWith('/api/v1/assets/resolve')
+        ? json({ result: 'no_access' })
+        : req.url.startsWith('/api/v1/public/labels/')
+          ? json({
+              result: 'form',
+              site: { id: SITE_A.id, name: 'Alpha plant' },
+              asset: { id: PRESS.id, code: 'P-101', name: 'Feed pump' },
+              categories: [],
+              staff_url: 'https://manqi.test/login',
+            })
+          : undefined,
+    );
+    renderApp('/a/P-101?k=abcdEFGH12345678');
+    expect(await screen.findByRole('heading', { name: 'Report a problem' })).toBeTruthy();
+    expect(screen.getByLabelText('Your name')).toBeTruthy();
+    // Already signed in: no staff link.
+    expect(screen.queryByRole('link', { name: 'Staff: open in ManQI' })).toBeNull();
+  });
+
+  test('signed out: the public report form with the staff link (B-27, B-28)', async () => {
     vi.stubGlobal('fetch', async (url: string) =>
-      url === '/api/v1/auth/me' ? apiError(401, 'UNAUTHENTICATED') : apiError(404, 'NOT_FOUND'),
+      url === '/api/v1/auth/me'
+        ? apiError(401, 'UNAUTHENTICATED')
+        : url === '/api/v1/public/labels/P-101?k=abcdEFGH12345678'
+          ? json({
+              result: 'form',
+              site: { id: SITE_A.id, name: 'Alpha plant' },
+              asset: { id: PRESS.id, code: 'P-101', name: 'Feed pump' },
+              categories: [],
+              staff_url: 'https://manqi.test/login?next=%2Fa%2FP-101',
+            })
+          : apiError(404, 'NOT_FOUND'),
     );
     const router = renderApp('/a/P-101?k=abcdEFGH12345678');
-    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
-    expect(router.state.location.search).toBe(
-      `?next=${encodeURIComponent('/a/P-101?k=abcdEFGH12345678')}`,
+    expect(await screen.findByRole('heading', { name: 'Report a problem' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/a/P-101');
+    expect(screen.getByRole('link', { name: 'Staff: open in ManQI' }).getAttribute('href')).toBe(
+      'https://manqi.test/login?next=%2Fa%2FP-101',
     );
   });
 });

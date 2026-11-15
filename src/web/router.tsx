@@ -12,6 +12,11 @@ import { AppShell } from './components/AppShell.tsx';
 import { AssetDetailPage } from './features/assets/AssetDetailPage.tsx';
 import { AssetsPage } from './features/assets/AssetsPage.tsx';
 import { ScanPage } from './features/assets/ScanPage.tsx';
+import {
+  PublicLabelPage,
+  PublicRequestPage,
+  PublicStatusPage,
+} from './features/portal/PortalPages.tsx';
 import { RequestDetailPage } from './features/requests/RequestDetailPage.tsx';
 import { NewRequestPage, RequestsPage } from './features/requests/RequestsPage.tsx';
 import { LoginPage } from './LoginPage.tsx';
@@ -37,6 +42,19 @@ export const routes: RouteObject[] = [
       { path: '/login', element: <LoginPage /> },
       // Outside the shell: a user with a temporary password may do nothing else (B-21).
       { path: '/change-password', element: <ChangePasswordPage /> },
+      // The request portal (B-27): public pages, no session needed.
+      { path: '/request', element: <PublicRequestPage /> },
+      { path: '/r/:token', element: <PublicStatusPage /> },
+      {
+        // Scanned labels: the app for signed-in users (B-29), the public form otherwise (B-28).
+        path: '/a/:code',
+        element: (
+          <RequireSession signedOut={<PublicLabelPage />}>
+            <AppShell />
+          </RequireSession>
+        ),
+        children: [{ index: true, element: <ScanPage /> }],
+      },
       {
         // Everything else needs a signed-in user.
         element: (
@@ -52,8 +70,6 @@ export const routes: RouteObject[] = [
           { path: '/assets/:id', element: <AssetDetailPage /> },
           { path: '/requests/new', element: <NewRequestPage /> },
           { path: '/requests/:id', element: <RequestDetailPage /> },
-          // Scanned asset labels (B-20, B-29); a portal path (B-27).
-          { path: '/a/:code', element: <ScanPage /> },
           { path: '/admin/users', element: <UsersPage /> },
           { path: '/admin/sites', element: <SitesPage /> },
           { path: '/admin/lookups', element: <LookupsPage /> },

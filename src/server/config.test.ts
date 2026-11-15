@@ -29,6 +29,7 @@ describe('parseConfig defaults', () => {
       port: 3000,
       publicUrl: 'http://localhost:3000',
       portalUrl: 'http://localhost:3000',
+      trustProxy: [],
       tls: null,
       mqtt: {
         mode: 'embedded',
@@ -137,6 +138,35 @@ describe('MANQI_PORTAL_URL (DECISIONS B-27, B-28)', () => {
     expect(
       errorOf({ MANQI_DATABASE_URL: DB_URL, MANQI_PORTAL_URL: 'report.example.test' }).problems,
     ).toEqual(['MANQI_PORTAL_URL must be an http:// or https:// URL']);
+  });
+});
+
+describe('MANQI_TRUST_PROXY (DECISIONS B-27)', () => {
+  test('unset: no proxy is trusted', () => {
+    expect(parse({}).config.trustProxy).toEqual([]);
+  });
+
+  test('a comma-separated list of addresses and CIDR ranges', () => {
+    const { config } = parse({ MANQI_TRUST_PROXY: ' 10.0.0.5, 192.168.1.0/24,fd00::/8 ,::1' });
+    expect(config.trustProxy).toEqual(['10.0.0.5', '192.168.1.0/24', 'fd00::/8', '::1']);
+  });
+
+  test('rejects names, bad ranges and junk', () => {
+    for (const value of [
+      'proxy.local',
+      '10.0.0.0/33',
+      'fd00::/129',
+      '10.0.0.1/8/1',
+      '10.0.0.1/x',
+      '10.0.0.1,,',
+    ]) {
+      expect(
+        errorOf({ MANQI_DATABASE_URL: DB_URL, MANQI_TRUST_PROXY: value }).problems,
+        value,
+      ).toEqual([
+        'MANQI_TRUST_PROXY must be a comma-separated list of IP addresses or CIDR ranges, e.g. 10.0.0.5,192.168.1.0/24',
+      ]);
+    }
   });
 });
 

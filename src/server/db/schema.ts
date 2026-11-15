@@ -99,6 +99,12 @@ export type SitesTable = {
   name: string;
   /** IANA time zone, e.g. `Europe/Rome`. */
   time_zone: string;
+  /** Takes reports through the public portal (0007, B-05). */
+  is_portal_enabled: WithDefault<boolean>;
+  /** Also takes portal reports without a scanned label (0007, B-28). */
+  is_portal_without_qr: WithDefault<boolean>;
+  /** scrypt hash of the site PIN for reports without a label (0007, B-05); null: no PIN. */
+  portal_pin_hash: WithDefault<string | null>;
   version: WithDefault<number>;
   created_at: WithDefault<Date>;
   updated_at: WithDefault<Date>;

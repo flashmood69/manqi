@@ -20,6 +20,7 @@ import { assetsRoutes } from './modules/assets/routes.ts';
 import { auditRoutes } from './modules/audit/routes.ts';
 import { authRoutes } from './modules/auth/routes.ts';
 import { lookupsRoutes } from './modules/lookups/routes.ts';
+import { portalRoutes } from './modules/portal/routes.ts';
 import { requestsRoutes } from './modules/requests/routes.ts';
 import { setupRoutes } from './modules/setup/routes.ts';
 import type { SetupState } from './modules/setup/service.ts';
@@ -65,6 +66,11 @@ export type AppOptions = {
   publicUrl: string;
   /** Base URL printed in QR labels (MANQI_PORTAL_URL, default publicUrl; B-27, B-28). */
   portalUrl: string;
+  /**
+   * Reverse proxies trusted for X-Forwarded-For (MANQI_TRUST_PROXY, B-27): addresses or CIDR
+   * ranges; empty trusts none, so request.ip is the connecting address.
+   */
+  trustProxy: readonly string[];
   /** First-run setup: holds the one-time token while no user exists (set by main.ts). */
   setup: SetupState;
   /** Log destination; default stdout. Tests pass a collector. */
@@ -74,6 +80,7 @@ export type AppOptions = {
 export function buildApp(options: AppOptions): FastifyInstance {
   const tls = options.https;
   const app = Fastify({
+    trustProxy: options.trustProxy.length > 0 ? [...options.trustProxy] : false,
     logger: {
       level: options.logLevel,
       redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
@@ -104,6 +111,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(fastifyRateLimit, { global: false });
 
   const publicOrigin = new URL(options.publicUrl).origin;
+  const portalOrigin = new URL(options.portalUrl).origin;
   const cookie = { secure: publicOrigin.startsWith('https:') };
   app.addHook('onRequest', async (request) => {
     if (!request.url.startsWith('/api/')) return;
@@ -112,6 +120,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
       origin: request.headers.origin,
       host: request.headers.host,
       publicOrigin,
+      portalOrigin,
+      path: request.url,
       hasSessionCookie: readSessionCookie(app, request) !== null,
     });
     if (!allowed) throw new AppError('FORBIDDEN', 'Cross-site request refused.');
@@ -139,6 +149,13 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(apiKeysRoutes, { prefix: '/api/v1', db: options.db });
   app.register(workOrdersRoutes, { prefix: '/api/v1', db: options.db });
   app.register(requestsRoutes, { prefix: '/api/v1', db: options.db });
+  // The request portal: the only API routes that answer without a session (B-27).
+  app.register(portalRoutes, {
+    prefix: '/api/v1',
+    db: options.db,
+    publicUrl: options.publicUrl,
+    portalUrl: options.portalUrl,
+  });
 
   const web = registerWebApp(app, options.webDir);
   app.setNotFoundHandler((request, reply) => {

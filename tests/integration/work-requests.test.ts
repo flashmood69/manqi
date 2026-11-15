@@ -486,6 +486,5 @@ describe('an installation without work categories', () => {
     } finally {
       await bare.close();
     }
-    // Creates and drops a database of its own: slower than the others under load.
-  }, 30_000);
+  });
 });
