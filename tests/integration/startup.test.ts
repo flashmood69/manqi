@@ -288,6 +288,17 @@ describe('start-up (main.ts)', () => {
     });
     expect(await pendingMigrations(fresh.db)).toEqual([]);
 
+    // The QR label secret exists from the first start (B-28) and is never logged.
+    const secret = await fresh.db
+      .selectFrom('settings')
+      .select('setting_value')
+      .where('setting_key', '=', 'qr.secret')
+      .executeTakeFirstOrThrow();
+    expect(Buffer.from(secret.setting_value as string, 'base64')).toHaveLength(32);
+    expect(
+      server.logs.some((l) => JSON.stringify(l).includes(secret.setting_value as string)),
+    ).toBe(false);
+
     // The scheduler started and ran its demo job.
     await expect
       .poll(async () => {

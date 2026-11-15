@@ -61,6 +61,8 @@ export type AppOptions = {
   now: () => Date;
   /** Base URL users open ManQI with (MANQI_PUBLIC_URL): trusted Origin, Secure cookie on https. */
   publicUrl: string;
+  /** Base URL printed in QR labels (MANQI_PORTAL_URL, default publicUrl; B-27, B-28). */
+  portalUrl: string;
   /** First-run setup: holds the one-time token while no user exists (set by main.ts). */
   setup: SetupState;
   /** Log destination; default stdout. Tests pass a collector. */
@@ -125,7 +127,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(sitesRoutes, { prefix: '/api/v1', db: options.db });
   app.register(lookupsRoutes, { prefix: '/api/v1', db: options.db });
   app.register(assetTypesRoutes, { prefix: '/api/v1', db: options.db });
-  app.register(assetsRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(assetsRoutes, {
+    prefix: '/api/v1',
+    db: options.db,
+    portalUrl: options.portalUrl,
+  });
   app.register(usersRoutes, { prefix: '/api/v1', db: options.db });
   app.register(auditRoutes, { prefix: '/api/v1', db: options.db });
   app.register(apiKeysRoutes, { prefix: '/api/v1', db: options.db });

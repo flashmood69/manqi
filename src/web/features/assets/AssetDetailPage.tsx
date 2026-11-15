@@ -23,6 +23,7 @@ import {
   useCriticalities,
   useSites,
 } from './common.tsx';
+import { PrintLabelsDialog } from './PrintLabelsDialog.tsx';
 import { StatusDialog } from './StatusDialog.tsx';
 
 function fieldValue(def: FieldDef, value: unknown): string {
@@ -58,7 +59,11 @@ export function AssetDetailPage() {
   const types = useAssetTypes();
   const criticalities = useCriticalities();
   const [dialog, setDialog] = useState<
-    { kind: 'edit' } | { kind: 'status' } | { kind: 'child'; defaults: AssetFormDefaults } | null
+    | { kind: 'edit' }
+    | { kind: 'status' }
+    | { kind: 'label' }
+    | { kind: 'child'; defaults: AssetFormDefaults }
+    | null
   >(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -227,6 +232,27 @@ export function AssetDetailPage() {
         )}
       </section>
 
+      {mayManage && !asset.archived_at && (
+        <section className="mt-8">
+          <h2 className="text-lg font-semibold">{t('assets.label')}</h2>
+          <div className="mt-3 flex flex-wrap items-center gap-4">
+            <img
+              src={`/api/v1/assets/${asset.id}/qr.svg?v=${asset.code}`}
+              alt={t('assets.label_alt', { code: asset.code })}
+              className="size-32 rounded border bg-white"
+            />
+            <div className="grid gap-2">
+              <p className="max-w-sm text-sm text-muted-foreground">{t('assets.label_hint')}</p>
+              <div>
+                <Button variant="outline" onClick={() => setDialog({ kind: 'label' })}>
+                  {t('assets.print_label')}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className="mt-8">
         <h2 className="text-lg font-semibold">{t('assets.history')}</h2>
         <p className="mt-2 text-muted-foreground">{t('assets.history_placeholder')}</p>
@@ -242,6 +268,13 @@ export function AssetDetailPage() {
         />
       )}
       {dialog?.kind === 'status' && <StatusDialog asset={asset} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'label' && (
+        <PrintLabelsDialog
+          filters={new URLSearchParams({ id: asset.id })}
+          count={1}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </section>
   );
 }

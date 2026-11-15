@@ -47,10 +47,17 @@ export default defineConfig({
     ],
     coverage: {
       provider: 'v8',
-      include: ['src/shared/**'],
+      // src/shared, plus the QR label token, which needs node:crypto (DECISIONS B-28).
+      include: ['src/shared/**', 'src/server/qr/token.ts'],
       exclude: ['src/**/*.test.{ts,tsx}'],
       thresholds: {
         'src/shared/domain/**': {
+          lines: 100,
+          branches: 100,
+          functions: 100,
+          statements: 100,
+        },
+        'src/server/qr/token.ts': {
           lines: 100,
           branches: 100,
           functions: 100,

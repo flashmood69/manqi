@@ -36,6 +36,7 @@ beforeAll(async () => {
     now: () => new Date(),
     setup: createSetupState(),
     publicUrl: 'http://localhost:3000',
+    portalUrl: 'http://localhost:3000',
     logStream: logs.stream,
   });
 
@@ -106,6 +107,7 @@ describe('/health', () => {
       now: () => new Date(),
       setup: createSetupState(),
       publicUrl: 'http://localhost:3000',
+      portalUrl: 'http://localhost:3000',
     });
     try {
       const res = await other.inject({ method: 'GET', url: '/health/ready' });
@@ -132,6 +134,7 @@ describe('/health', () => {
       now: () => new Date(),
       setup: createSetupState(),
       publicUrl: 'http://localhost:3000',
+      portalUrl: 'http://localhost:3000',
       logStream: own.stream,
     });
     try {
@@ -165,6 +168,7 @@ describe('/health', () => {
       now: () => new Date(),
       setup: createSetupState(),
       publicUrl: 'http://localhost:3000',
+      portalUrl: 'http://localhost:3000',
       logStream: own.stream,
     });
     try {

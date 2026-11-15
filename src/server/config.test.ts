@@ -28,6 +28,7 @@ describe('parseConfig defaults', () => {
       pgDump: 'pg_dump',
       port: 3000,
       publicUrl: 'http://localhost:3000',
+      portalUrl: 'http://localhost:3000',
       tls: null,
       mqtt: {
         mode: 'embedded',
@@ -113,6 +114,29 @@ describe('server settings', () => {
     expect(errorOf({ MANQI_DATABASE_URL: DB_URL, MANQI_LOG_LEVEL: 'verbose' }).problems).toEqual([
       'MANQI_LOG_LEVEL must be one of fatal, error, warn, info, debug, trace, silent',
     ]);
+  });
+});
+
+describe('MANQI_PORTAL_URL (DECISIONS B-27, B-28)', () => {
+  test('defaults to MANQI_PUBLIC_URL', () => {
+    const { config } = parse({ MANQI_PUBLIC_URL: 'https://manqi.intranet.test' });
+    expect(config.portalUrl).toBe('https://manqi.intranet.test');
+  });
+
+  test('when set, is used for labels; a trailing slash is removed', () => {
+    const { config, warnings } = parse({
+      MANQI_PUBLIC_URL: 'https://manqi.intranet.test',
+      MANQI_PORTAL_URL: 'https://report.example.test/',
+    });
+    expect(config.portalUrl).toBe('https://report.example.test');
+    expect(config.publicUrl).toBe('https://manqi.intranet.test');
+    expect(warnings).toEqual([]);
+  });
+
+  test('rejects non-http URLs', () => {
+    expect(
+      errorOf({ MANQI_DATABASE_URL: DB_URL, MANQI_PORTAL_URL: 'report.example.test' }).problems,
+    ).toEqual(['MANQI_PORTAL_URL must be an http:// or https:// URL']);
   });
 });
 

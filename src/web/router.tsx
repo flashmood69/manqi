@@ -10,6 +10,7 @@ import { ChangePasswordPage } from './ChangePasswordPage.tsx';
 import { AppShell } from './components/AppShell.tsx';
 import { AssetDetailPage } from './features/assets/AssetDetailPage.tsx';
 import { AssetsPage } from './features/assets/AssetsPage.tsx';
+import { ScanPage } from './features/assets/ScanPage.tsx';
 import { LoginPage } from './LoginPage.tsx';
 import { ALL_SECTIONS } from './navigation.ts';
 import { Providers } from './Providers.tsx';
@@ -45,6 +46,8 @@ export const routes: RouteObject[] = [
             element: PAGES[section.path] ?? <PlaceholderPage section={section} />,
           })),
           { path: '/assets/:id', element: <AssetDetailPage /> },
+          // Scanned asset labels (B-20, B-29); a portal path (B-27).
+          { path: '/a/:code', element: <ScanPage /> },
           { path: '/admin/users', element: <UsersPage /> },
           { path: '/admin/sites', element: <SitesPage /> },
           { path: '/admin/lookups', element: <LookupsPage /> },

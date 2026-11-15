@@ -95,7 +95,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Asset CRUD + archive; hierarchy rules (parent in same site, no cycles, `kind` ordering) in `shared/domain/assets.ts` (100%).
 - [x] Status changes (Operational/Degraded/Down/Decommissioned) with audit; criticality from lookups.
 - [x] Asset tree view + searchable list + detail page (history panel placeholder until M5).
-- [ ] QR: signed label URL (`?k=` HMAC token, `qr.secret` generated at first start, B-28; pure token helper 100% tested); `/a/:code` resolver route (auth-aware: asset page / requester form / no access, B-20, B-29; the unauthenticated form itself comes in M4); QR SVG per asset; printable A4 label sheet PDF.
+- [x] QR: signed label URL (`?k=` HMAC token, `qr.secret` generated at first start, B-28; pure token helper 100% tested); `/a/:code` resolver route (auth-aware: asset page / requester form / no access, B-20, B-29; the unauthenticated form itself comes in M4); QR SVG per asset; printable A4 label sheet PDF.
 - [ ] CSV import/export for assets (parent by code, `cf.*` columns); seed script with a realistic demo plant (`npm run seed`).
 
 **Done when:** e2e: create site → import assets CSV → scan URL opens asset; cross-site access denied.
@@ -114,7 +114,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [ ] Checklist items (add/reorder/required) and notes.
 - [ ] Work requests: in-app submission (all roles) with category (required when categories exist, preselected from the asset type), review queue ("Routed to me" / all of my sites), recategorize, convert to WO (category inherited), reject with reason (B-30).
 - [ ] Request routing: users per site × category (Managers/Admins of the site), edit screen, audit; pure `routeRequest()` in `shared/domain/requests.ts` incl. fallback to site managers (100%). Notifications are wired in M8.
-- [ ] Public request portal (B-05, B-27, B-28): all routes under the fixed portal paths; per-site enable; signed-label check and `requests.public_without_qr` + optional PIN; honeypot, rate limit; reference number and status link; `MANQI_PORTAL_URL` and `MANQI_TRUST_PROXY` in `config.ts` and `.env.example`; "Staff: open in ManQI" link; test that no non-portal route answers without a session.
+- [ ] Public request portal (B-05, B-27, B-28): all routes under the fixed portal paths; per-site enable; signed-label check and `requests.public_without_qr` + optional PIN; honeypot, rate limit; reference number and status link; `MANQI_PORTAL_URL` CSRF origin (the variable exists since M3, B-36) and `MANQI_TRUST_PROXY` in `config.ts` and `.env.example`; "Staff: open in ManQI" link; test that no non-portal route answers without a session.
 - [ ] Draft the portal-publishing section of `docs/OPERATIONS.md` (three setups of B-27, proxy allow-list for IIS, nginx, Caddy); M14 completes the guide.
 - [ ] Views: backlog list with filters, "my work", weekly calendar per site, WO detail with timeline of events.
 

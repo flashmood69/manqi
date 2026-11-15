@@ -21,6 +21,11 @@ export type Config = {
   port: number;
   /** Base URL without trailing slash, e.g. `https://manqi.example.com`. */
   publicUrl: string;
+  /**
+   * Base URL printed in QR labels and requester status links (DECISIONS B-27, B-28); without
+   * trailing slash. Defaults to `publicUrl`.
+   */
+  portalUrl: string;
   /** Built-in HTTPS when set; `null` when TLS is terminated elsewhere or not used. */
   tls: { certFile: string; keyFile: string } | null;
   mqtt: {
@@ -81,6 +86,10 @@ const envSchema = z.object({
   MANQI_PG_DUMP: z.string().default('pg_dump'),
   MANQI_PORT: portSchema(3000),
   MANQI_PUBLIC_URL: z
+    .string()
+    .refine((v) => hasProtocol(v, ['http:', 'https:']), 'must be an http:// or https:// URL')
+    .optional(),
+  MANQI_PORTAL_URL: z
     .string()
     .refine((v) => hasProtocol(v, ['http:', 'https:']), 'must be an http:// or https:// URL')
     .optional(),
@@ -159,6 +168,8 @@ export function parseConfig(env: Record<string, string | undefined>, cwd: string
     publicUrl = e.MANQI_PUBLIC_URL.replace(/\/+$/, '');
   }
 
+  const portalUrl = e.MANQI_PORTAL_URL?.replace(/\/+$/, '') ?? publicUrl;
+
   return {
     config: {
       databaseUrl: e.MANQI_DATABASE_URL,
@@ -166,6 +177,7 @@ export function parseConfig(env: Record<string, string | undefined>, cwd: string
       pgDump: e.MANQI_PG_DUMP,
       port: e.MANQI_PORT,
       publicUrl,
+      portalUrl,
       tls,
       mqtt: {
         mode: e.MANQI_MQTT_MODE,

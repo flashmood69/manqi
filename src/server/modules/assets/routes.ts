@@ -4,7 +4,9 @@
 
 import type { FastifyInstance } from 'fastify';
 import {
+  assetLabelQuerySchema,
   assetListQuerySchema,
+  assetResolveQuerySchema,
   assetStatusSchema,
   createAssetSchema,
   updateAssetSchema,
@@ -12,6 +14,8 @@ import {
 import { idParamsSchema } from '../../../shared/schemas/common.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
+import { fileStamp } from '../../http/export.ts';
+import { assetLabelSheet, assetQrSvg, resolveAssetCode } from './labels.ts';
 import {
   createAsset,
   getAsset,
@@ -21,8 +25,43 @@ import {
   updateAsset,
 } from './service.ts';
 
-export async function assetsRoutes(app: FastifyInstance, options: { db: Db }): Promise<void> {
-  const { db } = options;
+export async function assetsRoutes(
+  app: FastifyInstance,
+  options: { db: Db; portalUrl: string },
+): Promise<void> {
+  const { db, portalUrl } = options;
+
+  // What a scanned label /a/<CODE> opens (B-29). Static paths win over /assets/:id.
+  app.get('/assets/resolve', async (request) => {
+    const user = authorize(request, 'assets.view_basic');
+    const { code } = assetResolveQuerySchema.parse(request.query);
+    return resolveAssetCode({ db, user }, code);
+  });
+
+  // Printing labels: Admins and Managers of the asset's site (PRD §13, B-36).
+  app.get('/assets/labels.pdf', async (request, reply) => {
+    const user = authorize(request, 'assets.manage');
+    const query = assetLabelQuerySchema.parse(request.query);
+    const pdf = await assetLabelSheet({ db, now: request.now, portalUrl, user }, query);
+    reply
+      .header('content-type', 'application/pdf')
+      .header(
+        'content-disposition',
+        `attachment; filename="asset-labels-${fileStamp(request.now)}.pdf"`,
+      );
+    return pdf;
+  });
+
+  app.get('/assets/:id/qr.svg', async (request, reply) => {
+    const user = authorize(request, 'assets.manage');
+    const { id } = idParamsSchema.parse(request.params);
+    const svg = await assetQrSvg({ db, now: request.now, portalUrl, user }, id);
+    // The image depends on the label secret: never cache it in shared caches.
+    reply
+      .header('content-type', 'image/svg+xml; charset=utf-8')
+      .header('cache-control', 'private, no-cache');
+    return svg;
+  });
 
   app.get('/assets', async (request) => {
     const user = authorize(request, 'assets.view_basic');

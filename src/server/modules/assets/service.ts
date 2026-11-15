@@ -21,6 +21,7 @@ import type {
   AssetListItem,
   AssetListQuery,
   AssetRef,
+  AssetSort,
   AssetStatusChange,
   CreateAsset,
   UpdateAsset,
@@ -104,7 +105,57 @@ function sameJson(a: Record<string, unknown>, b: Record<string, unknown>): boole
   return sorted(a) === sorted(b);
 }
 
-/** Assets of the user's sites, ordered by code; staff get full records, requesters basic. */
+/** Filters of the asset list, also used by the label sheet (`id`: one asset). */
+export type AssetFilters = Pick<
+  AssetListQuery,
+  | 'site_id'
+  | 'parent_id'
+  | 'kind'
+  | 'type_id'
+  | 'status'
+  | 'criticality_id'
+  | 'q'
+  | 'include_archived'
+> & { id?: string };
+
+/**
+ * Assets of `scope` (null: every site) matching `filters`, joined to their criticality for
+ * sorting. The caller handles an empty scope (no sites: nothing to show).
+ */
+export function filteredAssets(db: Db, scope: readonly string[] | null, filters: AssetFilters) {
+  let base = db.selectFrom('assets as a').leftJoin('lookups as c', 'c.id', 'a.criticality_id');
+  if (scope !== null) base = base.where('a.site_id', 'in', scope);
+  if (filters.id !== undefined) base = base.where('a.id', '=', filters.id);
+  if (filters.site_id !== undefined) base = base.where('a.site_id', '=', filters.site_id);
+  if (filters.parent_id === 'none') base = base.where('a.parent_id', 'is', null);
+  else if (filters.parent_id !== undefined) {
+    base = base.where('a.parent_id', '=', filters.parent_id);
+  }
+  if (filters.kind !== undefined) base = base.where('a.kind', '=', filters.kind);
+  if (filters.type_id !== undefined) base = base.where('a.type_id', '=', filters.type_id);
+  if (filters.status !== undefined) base = base.where('a.status', '=', filters.status);
+  if (filters.criticality_id !== undefined) {
+    base = base.where('a.criticality_id', '=', filters.criticality_id);
+  }
+  if (filters.q) base = base.where('a.search_text', 'ilike', likeContains(filters.q));
+  if (!filters.include_archived) base = base.where('a.archived_at', 'is', null);
+  return base;
+}
+
+/** All asset columns in the list order (B-34), ending in `id` for stable paging. */
+export function orderedAssets(base: ReturnType<typeof filteredAssets>, sort: AssetSort) {
+  const desc = sort.startsWith('-');
+  let ordered = base.selectAll('a');
+  if (sort.endsWith('criticality')) {
+    // By the lookup's sort order; assets without a criticality come last either way.
+    ordered = ordered.orderBy('c.sort_order', (ob) => (desc ? ob.desc() : ob.asc()).nullsLast());
+  } else if (sort.endsWith('name')) {
+    ordered = ordered.orderBy('a.name', desc ? 'desc' : 'asc');
+  }
+  return ordered.orderBy('a.code', sort === '-code' ? 'desc' : 'asc').orderBy('a.id');
+}
+
+/** Assets of the user's sites, ordered per `sort`; staff get full records, requesters basic. */
 export async function listAssets(
   ctx: AssetsContext,
   query: AssetListQuery,
@@ -112,35 +163,12 @@ export async function listAssets(
   const scope = siteScope(ctx.user);
   if (scope !== null && scope.length === 0) return { items: [], total: 0 };
 
-  let base = ctx.db.selectFrom('assets as a').leftJoin('lookups as c', 'c.id', 'a.criticality_id');
-  if (scope !== null) base = base.where('a.site_id', 'in', scope);
-  if (query.site_id !== undefined) base = base.where('a.site_id', '=', query.site_id);
-  if (query.parent_id === 'none') base = base.where('a.parent_id', 'is', null);
-  else if (query.parent_id !== undefined) base = base.where('a.parent_id', '=', query.parent_id);
-  if (query.kind !== undefined) base = base.where('a.kind', '=', query.kind);
-  if (query.type_id !== undefined) base = base.where('a.type_id', '=', query.type_id);
-  if (query.status !== undefined) base = base.where('a.status', '=', query.status);
-  if (query.criticality_id !== undefined) {
-    base = base.where('a.criticality_id', '=', query.criticality_id);
-  }
-  if (query.q) base = base.where('a.search_text', 'ilike', likeContains(query.q));
-  if (!query.include_archived) base = base.where('a.archived_at', 'is', null);
-
+  const base = filteredAssets(ctx.db, scope, query);
   const { total } = await base
     .select((eb) => eb.fn.countAll<number>().as('total'))
     .executeTakeFirstOrThrow();
-
-  const desc = query.sort.startsWith('-');
-  let ordered = base.selectAll('a').select(hasChildren);
-  if (query.sort.endsWith('criticality')) {
-    // By the lookup's sort order; assets without a criticality come last either way.
-    ordered = ordered.orderBy('c.sort_order', (ob) => (desc ? ob.desc() : ob.asc()).nullsLast());
-  } else if (query.sort.endsWith('name')) {
-    ordered = ordered.orderBy('a.name', desc ? 'desc' : 'asc');
-  }
-  const rows = await ordered
-    .orderBy('a.code', query.sort === '-code' ? 'desc' : 'asc')
-    .orderBy('a.id')
+  const rows = await orderedAssets(base, query.sort)
+    .select(hasChildren)
     .limit(query.limit)
     .offset(query.offset)
     .execute();

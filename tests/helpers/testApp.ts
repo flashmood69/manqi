@@ -29,7 +29,10 @@ export type TestApp = {
 export const TICKED_SCHEDULER = { lastTickAt: () => new Date('2026-11-14T10:00:00.000Z') };
 
 export type TestAppOptions = Partial<
-  Pick<AppOptions, 'logLevel' | 'logStream' | 'scheduler' | 'webDir' | 'now' | 'publicUrl'>
+  Pick<
+    AppOptions,
+    'logLevel' | 'logStream' | 'scheduler' | 'webDir' | 'now' | 'publicUrl' | 'portalUrl'
+  >
 > & {
   /** Opens first-run setup with this token (default: setup closed). */
   setupToken?: string;
@@ -50,6 +53,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     // Tests that care about time pass a fixed or movable clock.
     now: options.now ?? (() => new Date()),
     publicUrl: options.publicUrl ?? 'http://localhost:3000',
+    portalUrl: options.portalUrl ?? options.publicUrl ?? 'http://localhost:3000',
     setup: createSetupState(options.setupToken ?? null),
     ...(options.logStream ? { logStream: options.logStream } : {}),
   });

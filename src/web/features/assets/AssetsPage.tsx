@@ -38,6 +38,7 @@ import {
   useCriticalities,
   useSites,
 } from './common.tsx';
+import { PrintLabelsDialog } from './PrintLabelsDialog.tsx';
 
 const PAGE_SIZE = 50;
 /** Children shown per tree level; a larger level shows a note and a link to the list. */
@@ -80,8 +81,18 @@ function FilterSelect({
   );
 }
 
+/** The list query without paging: what the label sheet prints. */
+function labelFilters(query: URLSearchParams): URLSearchParams {
+  const filters = new URLSearchParams(query);
+  filters.delete('limit');
+  filters.delete('offset');
+  return filters;
+}
+
 function AssetList() {
+  const { user } = useSession();
   const [params, setParams] = useSearchParams();
+  const [printing, setPrinting] = useState(false);
   const sites = useSites();
   const types = useAssetTypes();
   const criticalities = useCriticalities();
@@ -229,6 +240,20 @@ function AssetList() {
         </FilterSelect>
       </div>
 
+      {can(user, 'assets.manage') && assets.data && assets.data.total > 0 && (
+        <div className="mt-4">
+          <Button variant="outline" onClick={() => setPrinting(true)}>
+            {t('assets.print_labels')}
+          </Button>
+        </div>
+      )}
+      {printing && (
+        <PrintLabelsDialog
+          filters={labelFilters(query)}
+          count={total}
+          onClose={() => setPrinting(false)}
+        />
+      )}
       {assets.isPending && <p className="mt-4 text-muted-foreground">{t('common.loading')}</p>}
       {assets.isError && (
         <p role="alert" className="mt-4 text-destructive">

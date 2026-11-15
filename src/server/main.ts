@@ -12,6 +12,7 @@ import { migrateToLatest, pendingMigrations } from './db/migrate.ts';
 import { JOBS } from './jobs/index.ts';
 import { createScheduler } from './jobs/scheduler.ts';
 import { createSetupState, hasUsers, newSetupToken } from './modules/setup/service.ts';
+import { qrSecret } from './qr/secret.ts';
 
 /** Built by `npm run build:web`; part of the install, not of the data directory. */
 const WEB_DIR = path.resolve(import.meta.dirname, '../../dist/web');
@@ -55,6 +56,7 @@ async function main(): Promise<void> {
     // The one place that reads the real clock for requests; services get it as ctx.now.
     now: () => new Date(),
     publicUrl: config.publicUrl,
+    portalUrl: config.portalUrl,
     setup,
   });
   app = server;
@@ -73,6 +75,9 @@ async function main(): Promise<void> {
       process.exit(1);
     }
   }
+
+  // The QR label secret is created at first start (DECISIONS B-28).
+  await qrSecret(db, new Date());
 
   if (!(await hasUsers(db))) {
     setup.token = newSetupToken();

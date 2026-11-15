@@ -7,7 +7,8 @@ import { type CsvValue, stringifyCsv } from '../../shared/csv.ts';
 /** Most rows in one export; larger lists must be narrowed with filters. */
 export const EXPORT_MAX_ROWS = 10_000;
 
-function stamp(now: Date): string {
+/** `20261115T090000Z`: the UTC time in download file names. */
+export function fileStamp(now: Date): string {
   return `${now.toISOString().slice(0, 19).replace(/[-:]/g, '')}Z`;
 }
 
@@ -22,7 +23,7 @@ export function sendExport<T>(
     csv: { header: string[]; row: (item: T) => CsvValue[] };
   },
 ): string {
-  const file = `${options.name}-${stamp(options.now)}.${options.format}`;
+  const file = `${options.name}-${fileStamp(options.now)}.${options.format}`;
   reply.header('content-disposition', `attachment; filename="${file}"`);
   if (options.format === 'json') {
     reply.header('content-type', 'application/json; charset=utf-8');

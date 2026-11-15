@@ -116,3 +116,35 @@ export const assetStatusSchema = z
   })
   .strict();
 export type AssetStatusChange = z.infer<typeof assetStatusSchema>;
+
+/** `GET /assets/resolve?code=`: what a scanned label `/a/<CODE>` opens (B-29). */
+export const assetResolveQuerySchema = z.object({
+  code: z.string().trim().toUpperCase().min(1, 'is required').max(64),
+});
+
+/**
+ * - `asset`: the user may view the asset → its page;
+ * - `request`: a Requester of its site → the request form with this asset (M4);
+ * - `no_access`: unknown code, another site, or an archived asset for a Requester.
+ */
+export type AssetResolution =
+  | { result: 'asset'; asset_id: string }
+  | { result: 'request'; asset: AssetBasic }
+  | { result: 'no_access' };
+
+/** Labels per A4 sheet: 3 columns × 8 rows of 70 × 37 mm (B-36). */
+export const LABELS_PER_SHEET = 24;
+/** Most labels in one PDF (25 sheets). */
+export const MAX_LABELS = 600;
+
+/**
+ * `GET /assets/labels.pdf`: the list filters (archived assets are never printed), or one `id`;
+ * `start` is the first free position (1–24) on the first sheet.
+ */
+export const assetLabelQuerySchema = assetListQuerySchema
+  .omit({ include_archived: true, limit: true, offset: true })
+  .extend({
+    id: z.uuid().optional(),
+    start: z.coerce.number().int().min(1).max(LABELS_PER_SHEET).default(1),
+  });
+export type AssetLabelQuery = z.infer<typeof assetLabelQuerySchema>;
