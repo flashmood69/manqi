@@ -394,3 +394,13 @@ Settles details of WO-01, WO-02 and B-05 that the PRD leaves open (migration `00
 - **Default priority:** `medium` when none is set, e.g. a converted portal request.
 - **Request reference and status link:** requests are numbered from their own sequence `work_request_number_seq`, shown as `RQ-000123`. The status link of a portal request carries an unguessable 128-bit token of which only the SHA-256 is stored (like sessions), so the link is shown once, right after submitting, and cannot be shown again. In-app requests have no status link; their submitters see them in the app (B-05).
 - **Link between request and WO:** `work_orders.request_id` (unique), so a request converts into at most one WO.
+
+### B-39 Work-order state machine details — Accepted (2026-11-15)
+
+Settles the points of B-02 that it leaves open; implemented in `src/shared/domain/workorder.ts`.
+
+- **Named transitions:** `start`, `hold`, `resume`, `complete`, `verify`, `reopen`, `cancel`, the same names as the offline commands (ARCHITECTURE §10). "Who" in B-02 is the permission matrix (PRD §13): `start`, `hold`, `resume` and `complete` are `work_orders.execute` (the assignee, or any technician of the site with `wo.technician_execute_any`), `verify` and `reopen` are `work_orders.verify`, `cancel` is `work_orders.plan`.
+- **`wo.self_assign`** defaults to **on**: a technician of the site who starts an unassigned WO becomes its assignee. Managers and Admins are never self-assigned, so they cannot start an unassigned WO; with the setting off, nobody can.
+- **`wo.require_verification` off** removes the verify step: `completed → verified` is refused and `completed` is final. Reopening (`completed → in_progress`) stays available to Managers and Admins.
+- **Reasons:** a hold needs its reason code (parts / access / other); the text is optional, also for `other`. Reopen and cancel need a non-blank reason text. Any transition may carry an optional text, recorded on its `wo_events` row.
+- **Order of checks:** permission, then current status, then required reasons, then the conditions (assignee, verifier ≠ completer, verification on). The completion rules of B-04 are checked by the caller before `complete` (M5).

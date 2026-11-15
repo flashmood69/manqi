@@ -105,10 +105,10 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 ## M4 — Work requests and work-order core
 
-**PRD:** WO-01–04, WO-06, WO-11, WO-12, PM-05 (lists/calendar). **Decisions:** B-02, B-03, B-05, B-27, B-28, B-29, B-30, B-38.
+**PRD:** WO-01–04, WO-06, WO-11, WO-12, PM-05 (lists/calendar). **Decisions:** B-02, B-03, B-05, B-27, B-28, B-29, B-30, B-38, B-39.
 
 - [x] Migration: `work_requests`, `work_orders` (both with `category_id`), `request_routes`, `wo_checklist_items`, `wo_events`. (`0006_work`; also `work_request_number_seq`; record details in DECISIONS B-38.)
-- [ ] `shared/domain/workorder.ts`: state machine exactly as B-02 (transitions, roles, required reasons); 100% tested.
+- [x] `shared/domain/workorder.ts`: state machine exactly as B-02 (transitions, roles, required reasons); 100% tested. (Named transitions, `checkTransition()`, `availableTransitions()`; open points settled in B-39.)
 - [ ] WO numbering via the `work_order_number_seq` sequence; create/edit (versioned), assign, prioritize, plan fields, cancel; `op_id` idempotency.
 - [ ] Transition endpoint (`POST /work-orders/:id/transition`) recording `wo_events`.
 - [ ] Checklist items (add/reorder/required) and notes.
