@@ -12,6 +12,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { type AppOptions, buildApp } from '../../src/server/app.ts';
 import type { Db } from '../../src/server/db/connection.ts';
+import { createSetupState } from '../../src/server/modules/setup/service.ts';
 import { createMigratedDatabase } from './testDatabase.ts';
 
 export type TestApp = {
@@ -29,7 +30,10 @@ export const TICKED_SCHEDULER = { lastTickAt: () => new Date('2026-11-14T10:00:0
 
 export type TestAppOptions = Partial<
   Pick<AppOptions, 'logLevel' | 'logStream' | 'scheduler' | 'webDir' | 'now' | 'publicUrl'>
->;
+> & {
+  /** Opens first-run setup with this token (default: setup closed). */
+  setupToken?: string;
+};
 
 export async function createTestApp(options: TestAppOptions = {}): Promise<TestApp> {
   const database = await createMigratedDatabase();
@@ -44,6 +48,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     // Tests that care about time pass a fixed or movable clock.
     now: options.now ?? (() => new Date()),
     publicUrl: options.publicUrl ?? 'http://localhost:3000',
+    setup: createSetupState(options.setupToken ?? null),
     ...(options.logStream ? { logStream: options.logStream } : {}),
   });
   await app.ready();

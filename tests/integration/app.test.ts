@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { buildApp } from '../../src/server/app.ts';
 import { createDb } from '../../src/server/db/connection.ts';
+import { createSetupState } from '../../src/server/modules/setup/service.ts';
 import { AppError } from '../../src/shared/errors.ts';
 import { createTestDb } from '../helpers/testDatabase.ts';
 
@@ -33,6 +34,7 @@ beforeAll(async () => {
     logLevel: 'info',
     https: null,
     now: () => new Date(),
+    setup: createSetupState(),
     publicUrl: 'http://localhost:3000',
     logStream: logs.stream,
   });
@@ -102,6 +104,7 @@ describe('/health', () => {
       logLevel: 'silent',
       https: null,
       now: () => new Date(),
+      setup: createSetupState(),
       publicUrl: 'http://localhost:3000',
     });
     try {
@@ -127,6 +130,7 @@ describe('/health', () => {
       logLevel: 'info',
       https: null,
       now: () => new Date(),
+      setup: createSetupState(),
       publicUrl: 'http://localhost:3000',
       logStream: own.stream,
     });
@@ -159,6 +163,7 @@ describe('/health', () => {
       logLevel: 'error',
       https: null,
       now: () => new Date(),
+      setup: createSetupState(),
       publicUrl: 'http://localhost:3000',
       logStream: own.stream,
     });

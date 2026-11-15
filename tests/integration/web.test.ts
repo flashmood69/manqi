@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { buildApp } from '../../src/server/app.ts';
+import { createSetupState } from '../../src/server/modules/setup/service.ts';
 import { createTestDb } from '../helpers/testDatabase.ts';
 
 const db = createTestDb();
@@ -28,6 +29,7 @@ beforeAll(async () => {
     logLevel: 'silent',
     https: null,
     now: () => new Date(),
+    setup: createSetupState(),
     publicUrl: 'http://localhost:3000',
   } as const;
   app = buildApp({ ...common, webDir });

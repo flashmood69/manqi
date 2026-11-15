@@ -74,6 +74,18 @@ Open <http://localhost:3000>. This builds the ManQI image and starts it together
 
 Without a `.env` file, Compose uses development defaults. For anything beyond a try-out, set at least `POSTGRES_PASSWORD` (letters and digits) and `MANQI_PUBLIC_URL` (the address users open ManQI with) in `.env`. All settings are described in [.env.example](.env.example).
 
+## First start: create the first administrator
+
+On an empty database, ManQI prints a one-time setup token in its log (a warning starting with `First-run setup:`; with Compose, `docker compose logs manqi`). Open `/setup` on ManQI (with `npm run dev`: <http://localhost:5173/setup>), enter the token, your name, email and a password of at least 12 characters. You are then signed in as administrator. The token changes at every restart and stops working once the first account exists.
+
+Alternatively, or to regain access when no administrator can sign in, create an administrator from the command line. It prints a temporary password that must be changed at first sign-in:
+
+```bash
+npm run manqi -- create-admin --email admin@example.com --name "Plant Admin"
+```
+
+With Compose: `docker compose exec manqi node src/server/cli.ts create-admin --email admin@example.com --name "Plant Admin"`.
+
 ## Other ways to run it
 
 - **Without Docker for the app:** `npm run build:web`, then `npm start` serves the built app on port 3000 (PostgreSQL from `MANQI_DATABASE_URL`).

@@ -3,12 +3,24 @@
 import { z } from 'zod';
 import { ROLES } from '../domain/permissions.ts';
 
+/** Minimum length of a new password (no composition rules, NIST SP 800-63B). */
+export const PASSWORD_MIN_LENGTH = 12;
+
+/** A password being set (setup, admin, change). Logins accept any non-empty password. */
+export const passwordSchema = z
+  .string()
+  .min(PASSWORD_MIN_LENGTH, `must be at least ${PASSWORD_MIN_LENGTH} characters`)
+  .max(1024);
+
+/** Lower-cased, trimmed email address. */
+export const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email({ error: 'must be an email address' }));
+
 export const loginRequestSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .pipe(z.email({ error: 'must be an email address' })),
+  email: emailSchema,
   // Not trimmed: spaces are allowed in passwords. The upper bound keeps scrypt input sane.
   password: z.string().min(1, 'is required').max(1024),
 });

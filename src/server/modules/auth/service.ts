@@ -107,20 +107,24 @@ export async function login(
     .executeTakeFirst();
   const ok = await verifyPassword(password, row?.password_hash ?? (await getDummyHash()));
   if (!row || !ok || row.disabled_at !== null) return null;
+  return createSession(ctx, row.id);
+}
 
+/** Opens a session for a user whose credentials were already checked (login, first-run setup). */
+export async function createSession(ctx: AuthContext, userId: string): Promise<LoginResult> {
   const token = randomBytes(32).toString('base64url');
   await ctx.db
     .insertInto('sessions')
     .values({
       id: newId(),
       token_hash: tokenHash(token),
-      user_id: row.id,
+      user_id: userId,
       created_at: ctx.now,
       last_seen_at: ctx.now,
       expires_at: new Date(ctx.now.getTime() + SESSION_TTL_MS),
     })
     .execute();
-  return { token, user: await loadSessionUser(ctx.db, row.id) };
+  return { token, user: await loadSessionUser(ctx.db, userId) };
 }
 
 export type AuthenticateResult = {

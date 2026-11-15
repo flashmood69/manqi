@@ -6,6 +6,8 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { pendingMigrations } from '../../src/server/db/migrate.ts';
+import { verifyPassword } from '../../src/server/modules/auth/service.ts';
+import { insertUser } from '../factories.ts';
 import { createFreshDatabase, type FreshDatabase } from '../helpers/testDatabase.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
@@ -54,6 +56,64 @@ describe('manqi migrate (cli.ts)', () => {
 
     const second = await run('src/server/cli.ts', ['migrate'], env);
     expect(second).toEqual({ code: 0, stdout: 'Database schema is up to date.\n', stderr: '' });
+  });
+
+  test('create-admin creates an admin with a printed temporary password', async () => {
+    const env = { MANQI_DATABASE_URL: fresh.url, MANQI_PUBLIC_URL: 'https://manqi.example.test' };
+    const result = await run(
+      'src/server/cli.ts',
+      ['create-admin', '--email', 'Root@Example.test', '--name', 'Root Admin'],
+      env,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    const match = /^Temporary password: (\S+)$/m.exec(result.stdout);
+    const password = match?.[1] ?? '';
+    expect(password.length).toBeGreaterThanOrEqual(12);
+    expect(result.stdout).toContain('Created admin root@example.test.');
+    expect(result.stdout).toContain('https://manqi.example.test');
+
+    const user = await fresh.db
+      .selectFrom('users')
+      .selectAll()
+      .where('email', '=', 'root@example.test')
+      .executeTakeFirstOrThrow();
+    expect(user).toMatchObject({ name: 'Root Admin', role: 'admin', is_password_temporary: true });
+    expect(await verifyPassword(password, user.password_hash)).toBe(true);
+    const audit = await fresh.db
+      .selectFrom('audit_events')
+      .selectAll()
+      .where('entity_id', '=', user.id)
+      .executeTakeFirstOrThrow();
+    expect(audit).toMatchObject({
+      actor_type: 'system',
+      action: 'user.create',
+      details: { role: 'admin', email: 'root@example.test', via: 'cli' },
+    });
+
+    // The same email again is refused; nothing else is created.
+    const again = await run(
+      'src/server/cli.ts',
+      ['create-admin', '--email', 'root@example.test', '--name', 'Other'],
+      env,
+    );
+    expect(again).toMatchObject({ code: 1, stdout: '' });
+    expect(again.stderr).toContain('A user with email root@example.test already exists.');
+    expect(await fresh.db.selectFrom('users').select('id').execute()).toHaveLength(1);
+  });
+
+  test('create-admin validates its arguments', async () => {
+    const env = { MANQI_DATABASE_URL: fresh.url };
+    for (const args of [
+      ['create-admin'],
+      ['create-admin', '--email', 'not-an-email', '--name', 'X'],
+      ['create-admin', '--email', 'x@example.test'],
+      ['create-admin', '--email', 'x@example.test', '--name', 'X', '--role', 'admin'],
+    ]) {
+      const result = await run('src/server/cli.ts', args, env);
+      expect(result.code, args.join(' ')).toBe(2);
+      expect(result.stderr).toContain('Usage: manqi create-admin --email <email> --name <name>');
+    }
   });
 
   test('unknown or missing command prints usage and exits with 2', async () => {
@@ -199,6 +259,12 @@ describe('start-up (main.ts)', () => {
     const server = startServer(env);
     const migrated = await server.waitForLog((l) => l.msg === 'Applied database migrations');
     expect(migrated.migrations).toEqual(['0001_platform', '0002_identity']);
+    // No users yet: the one-time setup token is printed, with the address to use it at.
+    const setup = await server.waitForLog((l) => l.msg.startsWith('First-run setup'));
+    expect(setup.level).toBe(40);
+    expect(setup.msg).toMatch(
+      /^First-run setup: open http:\/\/localhost:3000\/setup and enter the setup token [A-Za-z0-9_-]{24}$/,
+    );
     await server.waitForLog((l) => l.msg.startsWith('Server listening'));
 
     const res = await fetch(`http://127.0.0.1:${env.MANQI_PORT}/health/ready`);
@@ -230,6 +296,14 @@ describe('start-up (main.ts)', () => {
     const res = await fetch(`http://127.0.0.1:${env.MANQI_PORT}/health`);
     expect(res.status).toBe(200);
     expect(server.logs.some((l) => l.msg === 'Applied database migrations')).toBe(false);
+    await server.stop();
+  });
+
+  test('once a user exists, no setup token is printed', async () => {
+    await insertUser(fresh.db, { role: 'admin' });
+    const server = startServer(await baseEnv());
+    await server.waitForLog((l) => l.msg.startsWith('Server listening'));
+    expect(server.logs.some((l) => l.msg.startsWith('First-run setup'))).toBe(false);
     await server.stop();
   });
 

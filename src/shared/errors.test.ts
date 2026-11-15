@@ -24,6 +24,8 @@ test('every code has an HTTP error status', () => {
     FORBIDDEN: 403,
     NOT_FOUND: 404,
     VERSION_CONFLICT: 409,
+    EMAIL_TAKEN: 409,
+    SETUP_COMPLETE: 409,
     PAYLOAD_TOO_LARGE: 413,
     UNSUPPORTED_MEDIA_TYPE: 415,
     RATE_LIMITED: 429,

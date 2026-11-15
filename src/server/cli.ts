@@ -1,15 +1,27 @@
-// `npm run manqi -- <command>`: administrative commands (create-admin and backup come later).
+// `npm run manqi -- <command>`: administrative commands (backup comes later).
 // Output is plain text for a person at a terminal.
 
-import { ConfigError, loadConfig } from './config.ts';
-import { createDb } from './db/connection.ts';
-import { migrateToLatest } from './db/migrate.ts';
+import { randomBytes } from 'node:crypto';
+import { parseArgs } from 'node:util';
+import { z } from 'zod';
+import { AppError } from '../shared/errors.ts';
+import { emailSchema } from '../shared/schemas/auth.ts';
+import { personNameSchema } from '../shared/schemas/setup.ts';
+import { type Config, ConfigError, loadConfig } from './config.ts';
+import { createDb, type Db } from './db/connection.ts';
+import { migrateToLatest, pendingMigrations } from './db/migrate.ts';
+import { hashPassword } from './modules/auth/service.ts';
+import { createUser } from './modules/users/service.ts';
 
 const USAGE = `Usage: manqi <command>
 
 Commands:
-  migrate   Apply pending database migrations
+  migrate        Apply pending database migrations
+  create-admin   Create an administrator with a temporary password
+                 (first admin, or recovery when no admin can sign in)
 `;
+
+const CREATE_ADMIN_USAGE = 'Usage: manqi create-admin --email <email> --name <name>';
 
 function describeError(err: unknown): string {
   if (err instanceof AggregateError && err.message === '') return describeError(err.errors[0]);
@@ -22,19 +34,24 @@ function fail(message: string, exitCode = 1): never {
   process.exit(exitCode);
 }
 
-async function migrate(): Promise<void> {
-  let config: ReturnType<typeof loadConfig>['config'];
+function readConfig(): Config {
   try {
-    config = loadConfig().config;
+    return loadConfig().config;
   } catch (err) {
     if (err instanceof ConfigError) fail(err.message);
     throw err;
   }
+}
 
-  const db = createDb({
+function openDb(config: Config): Db {
+  return createDb({
     databaseUrl: config.databaseUrl,
     onPoolError: (err) => fail(`Database connection error: ${err.message}`),
   });
+}
+
+async function migrate(): Promise<void> {
+  const db = openDb(readConfig());
   try {
     const applied = await migrateToLatest(db);
     process.stdout.write(
@@ -47,10 +64,79 @@ async function migrate(): Promise<void> {
   }
 }
 
+const createAdminArgs = z.object({ email: emailSchema, name: personNameSchema });
+
+/**
+ * Creates an admin with a generated temporary password, printed once; the admin must change it
+ * at first sign-in. Works whether or not users exist (recovery, IAM-04). No password is ever
+ * typed on the command line, so none ends up in shell history.
+ */
+async function createAdmin(args: string[]): Promise<void> {
+  let parsed: z.infer<typeof createAdminArgs>;
+  try {
+    const { values } = parseArgs({
+      args,
+      options: { email: { type: 'string' }, name: { type: 'string' } },
+      strict: true,
+      allowPositionals: false,
+    });
+    parsed = createAdminArgs.parse(values);
+  } catch (err) {
+    const reason =
+      err instanceof z.ZodError
+        ? err.issues.map((i) => `--${i.path.join('.')} ${i.message}`).join('; ')
+        : describeError(err);
+    fail(`${reason}\n${CREATE_ADMIN_USAGE}`, 2);
+  }
+
+  const config = readConfig();
+  const db = openDb(config);
+  try {
+    const pending = await pendingMigrations(db);
+    if (pending.length > 0) {
+      fail('The database has pending migrations. Run `npm run manqi -- migrate` first.');
+    }
+    // 20 URL-safe characters (15 random bytes), above the 12-character minimum.
+    const password = randomBytes(15).toString('base64url');
+    const passwordHash = await hashPassword(password);
+    // The CLI's own clock: there is no request; services still receive it as a value.
+    const now = new Date();
+    await db.transaction().execute((trx) =>
+      createUser(
+        trx,
+        now,
+        {
+          email: parsed.email,
+          name: parsed.name,
+          role: 'admin',
+          password_hash: passwordHash,
+          is_password_temporary: true,
+        },
+        'cli',
+      ),
+    );
+    process.stdout.write(
+      [
+        `Created admin ${parsed.email}.`,
+        `Temporary password: ${password}`,
+        `Sign in at ${config.publicUrl}; the password must be changed at first sign-in.`,
+        '',
+      ].join('\n'),
+    );
+  } catch (err) {
+    if (err instanceof AppError && err.code === 'EMAIL_TAKEN') fail(err.message);
+    throw err;
+  } finally {
+    await db.destroy();
+  }
+}
+
 const command = process.argv[2];
 try {
   if (command === 'migrate') {
     await migrate();
+  } else if (command === 'create-admin') {
+    await createAdmin(process.argv.slice(3));
   } else {
     fail(USAGE.trimEnd(), 2);
   }

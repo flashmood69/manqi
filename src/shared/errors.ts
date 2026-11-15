@@ -12,6 +12,10 @@ export const ERROR_STATUS = {
   FORBIDDEN: 403,
   NOT_FOUND: 404,
   VERSION_CONFLICT: 409,
+  /** Another user already has this email address. */
+  EMAIL_TAKEN: 409,
+  /** First-run setup was already done (a user exists). */
+  SETUP_COMPLETE: 409,
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
   RATE_LIMITED: 429,

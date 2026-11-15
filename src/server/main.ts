@@ -11,6 +11,7 @@ import { createDb } from './db/connection.ts';
 import { migrateToLatest, pendingMigrations } from './db/migrate.ts';
 import { JOBS } from './jobs/index.ts';
 import { createScheduler } from './jobs/scheduler.ts';
+import { createSetupState, hasUsers, newSetupToken } from './modules/setup/service.ts';
 
 /** Built by `npm run build:web`; part of the install, not of the data directory. */
 const WEB_DIR = path.resolve(import.meta.dirname, '../../dist/web');
@@ -42,6 +43,8 @@ async function main(): Promise<void> {
   });
   // The one place that reads the real clock for the scheduler; jobs get it as ctx.now.
   const scheduler = createScheduler({ db, jobs: JOBS, now: () => new Date() });
+  // Opened after migrations if the database has no users yet.
+  const setup = createSetupState();
   const server = buildApp({
     db,
     dataDir: config.dataDir,
@@ -52,6 +55,7 @@ async function main(): Promise<void> {
     // The one place that reads the real clock for requests; services get it as ctx.now.
     now: () => new Date(),
     publicUrl: config.publicUrl,
+    setup,
   });
   app = server;
   for (const warning of warnings) server.log.warn(warning);
@@ -68,6 +72,14 @@ async function main(): Promise<void> {
       );
       process.exit(1);
     }
+  }
+
+  if (!(await hasUsers(db))) {
+    setup.token = newSetupToken();
+    // The one secret ManQI logs on purpose (ARCHITECTURE §9): useless once the first admin exists.
+    server.log.warn(
+      `First-run setup: open ${config.publicUrl}/setup and enter the setup token ${setup.token}`,
+    );
   }
 
   await mkdir(config.dataDir, { recursive: true });

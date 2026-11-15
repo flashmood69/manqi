@@ -15,6 +15,8 @@ import { registerHealthRoutes, type SchedulerStatus } from './http/health.ts';
 import { isAllowedOrigin, securityHeaders } from './http/security.ts';
 import { isPageRequest, registerWebApp } from './http/web.ts';
 import { authRoutes } from './modules/auth/routes.ts';
+import { setupRoutes } from './modules/setup/routes.ts';
+import type { SetupState } from './modules/setup/service.ts';
 
 /**
  * Log fields that may hold credentials (ARCHITECTURE §9: logs never contain passwords,
@@ -52,6 +54,8 @@ export type AppOptions = {
   now: () => Date;
   /** Base URL users open ManQI with (MANQI_PUBLIC_URL): trusted Origin, Secure cookie on https. */
   publicUrl: string;
+  /** First-run setup: holds the one-time token while no user exists (set by main.ts). */
+  setup: SetupState;
   /** Log destination; default stdout. Tests pass a collector. */
   logStream?: { write: (line: string) => void };
 };
@@ -110,6 +114,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   app.register(authRoutes, { prefix: '/api/v1', db: options.db, cookie });
+  app.register(setupRoutes, { prefix: '/api/v1', db: options.db, cookie, setup: options.setup });
 
   const web = registerWebApp(app, options.webDir);
   app.setNotFoundHandler((request, reply) => {
