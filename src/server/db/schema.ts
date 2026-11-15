@@ -8,6 +8,14 @@ import type { ColumnType, Generated } from 'kysely';
 import type { UserRole } from '../../shared/domain/permissions.ts';
 import type { AssetKind, AssetStatus } from '../../shared/schemas/assets.ts';
 import type { LookupCategory } from '../../shared/schemas/lookups.ts';
+import type { RequestSource, RequestStatus } from '../../shared/schemas/requests.ts';
+import type {
+  WoEventType,
+  WoHoldReason,
+  WoKind,
+  WoPriority,
+  WoStatus,
+} from '../../shared/schemas/work-orders.ts';
 
 /** A column with a database default: optional on insert. */
 type WithDefault<T> = ColumnType<T, T | undefined, T>;
@@ -26,6 +34,11 @@ export type Database = {
   lookups: LookupsTable;
   asset_types: AssetTypesTable;
   assets: AssetsTable;
+  work_requests: WorkRequestsTable;
+  request_routes: RequestRoutesTable;
+  work_orders: WorkOrdersTable;
+  wo_checklist_items: WoChecklistItemsTable;
+  wo_events: WoEventsTable;
 };
 
 export type SettingsTable = {
@@ -209,4 +222,117 @@ export type AssetsTable = {
   created_at: WithDefault<Date>;
   updated_at: WithDefault<Date>;
   archived_at: Date | null;
+};
+
+export type {
+  RequestSource,
+  RequestStatus,
+  WoEventType,
+  WoHoldReason,
+  WoKind,
+  WoPriority,
+  WoStatus,
+};
+
+/** Problem reports from the portal or in-app (0006, B-02, B-05, B-30). */
+export type WorkRequestsTable = {
+  id: string;
+  op_id: WithDefault<string | null>;
+  /** From `work_request_number_seq`; shown as the reference number `RQ-000123`. */
+  number: Generated<number>;
+  site_id: string;
+  /** Same site as the request (composite foreign key). */
+  asset_id: string | null;
+  /** A `work_category` lookup. */
+  category_id: string | null;
+  description: string;
+  source: RequestSource;
+  /** The signed-in submitter; null exactly for portal requests. */
+  requested_by: string | null;
+  /** Required for portal requests. */
+  reporter_name: string | null;
+  reporter_contact: string | null;
+  /** SHA-256 (hex) of the status-link token; set exactly for portal requests. */
+  status_token_hash: string | null;
+  status: WithDefault<RequestStatus>;
+  /** Set exactly when the request is converted or rejected. */
+  decided_by: string | null;
+  decided_at: Date | null;
+  /** Set exactly when the request is rejected. */
+  reject_reason: string | null;
+  version: WithDefault<number>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+};
+
+/** Reviewers of requests per site and work category (0006, B-30). */
+export type RequestRoutesTable = {
+  site_id: string;
+  /** A `work_category` lookup. */
+  category_id: string;
+  user_id: string;
+  created_at: WithDefault<Date>;
+};
+
+/** Work orders (0006, B-02, B-03). */
+export type WorkOrdersTable = {
+  id: string;
+  op_id: WithDefault<string | null>;
+  /** From `work_order_number_seq`; shown as `WO-000123`. */
+  number: Generated<number>;
+  site_id: string;
+  /** Same site as the work order (composite foreign key). */
+  asset_id: string | null;
+  /** A `work_category` lookup. */
+  category_id: string | null;
+  /** The request this WO was converted from; unique. */
+  request_id: string | null;
+  kind: WithDefault<WoKind>;
+  title: string;
+  description: WithDefault<string>;
+  priority: WithDefault<WoPriority>;
+  status: WithDefault<WoStatus>;
+  /** Set exactly when `status` is `on_hold`. */
+  hold_reason: WoHoldReason | null;
+  assignee_id: string | null;
+  /** `YYYY-MM-DD`. */
+  planned_start_on: string | null;
+  /** `YYYY-MM-DD`. */
+  due_on: string | null;
+  estimated_minutes: number | null;
+  /** Null for system-generated work. */
+  created_by: string | null;
+  version: WithDefault<number>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+};
+
+/** Checklist steps of a work order (0006). */
+export type WoChecklistItemsTable = {
+  id: string;
+  op_id: WithDefault<string | null>;
+  wo_id: string;
+  sort_order: number;
+  label: string;
+  is_required: WithDefault<boolean>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+};
+
+/** Append-only timeline of a work order: status changes and notes (0006, B-02). */
+export type WoEventsTable = {
+  id: string;
+  op_id: WithDefault<string | null>;
+  wo_id: string;
+  user_id: string;
+  event_type: WoEventType;
+  /** Set exactly for status changes. */
+  from_status: WoStatus | null;
+  to_status: WoStatus | null;
+  /** Set exactly for a change to `on_hold`. */
+  hold_reason: WoHoldReason | null;
+  /** The reason of a transition, or the note text (required for notes). */
+  body: string | null;
+  occurred_at: Date;
+  created_at: WithDefault<Date>;
 };

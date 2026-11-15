@@ -14,11 +14,16 @@ import type {
   FilesTable,
   JobStateTable,
   LookupsTable,
+  RequestRoutesTable,
   SessionsTable,
   SettingsTable,
   SitesTable,
   UserSitesTable,
   UsersTable,
+  WoChecklistItemsTable,
+  WoEventsTable,
+  WorkOrdersTable,
+  WorkRequestsTable,
 } from '../src/server/db/schema.ts';
 import { newId } from '../src/shared/ids.ts';
 
@@ -262,6 +267,95 @@ export async function insertAsset(
       name: `Asset ${suffix}`,
       created_at: FACTORY_NOW,
       updated_at: FACTORY_NOW,
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+/** A portal request by default (no user needed); pass `source: 'app'` with `requested_by`. */
+export async function insertWorkRequest(
+  db: Db,
+  values: Pick<Insertable<WorkRequestsTable>, 'site_id'> & Partial<Insertable<WorkRequestsTable>>,
+): Promise<Selectable<WorkRequestsTable>> {
+  const app = values.source === 'app';
+  return db
+    .insertInto('work_requests')
+    .values({
+      id: newId(),
+      description: `Problem ${unique()}`,
+      source: 'portal',
+      reporter_name: app ? null : 'Pat Reporter',
+      status_token_hash: app ? null : createHash('sha256').update(newId()).digest('hex'),
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertRequestRoute(
+  db: Db,
+  values: Insertable<RequestRoutesTable>,
+): Promise<Selectable<RequestRoutesTable>> {
+  return db
+    .insertInto('request_routes')
+    .values({ created_at: FACTORY_NOW, ...values })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertWorkOrder(
+  db: Db,
+  values: Pick<Insertable<WorkOrdersTable>, 'site_id'> & Partial<Insertable<WorkOrdersTable>>,
+): Promise<Selectable<WorkOrdersTable>> {
+  return db
+    .insertInto('work_orders')
+    .values({
+      id: newId(),
+      title: `Work ${unique()}`,
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertChecklistItem(
+  db: Db,
+  values: Pick<Insertable<WoChecklistItemsTable>, 'wo_id'> &
+    Partial<Insertable<WoChecklistItemsTable>>,
+): Promise<Selectable<WoChecklistItemsTable>> {
+  return db
+    .insertInto('wo_checklist_items')
+    .values({
+      id: newId(),
+      sort_order: 1,
+      label: `Step ${unique()}`,
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+/** A note by default; pass `event_type: 'status_change'` with `from_status` and `to_status`. */
+export async function insertWoEvent(
+  db: Db,
+  values: Pick<Insertable<WoEventsTable>, 'wo_id' | 'user_id'> & Partial<Insertable<WoEventsTable>>,
+): Promise<Selectable<WoEventsTable>> {
+  const note = (values.event_type ?? 'note') === 'note';
+  return db
+    .insertInto('wo_events')
+    .values({
+      id: newId(),
+      event_type: 'note',
+      body: note ? `Note ${unique()}` : null,
+      occurred_at: FACTORY_NOW,
+      created_at: FACTORY_NOW,
       ...values,
     })
     .returningAll()

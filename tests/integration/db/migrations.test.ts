@@ -1,4 +1,4 @@
-import { sql } from 'kysely';
+import { type Insertable, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import {
   isCheckViolation,
@@ -6,6 +6,7 @@ import {
   isUniqueViolation,
 } from '../../../src/server/db/errors.ts';
 import { migrateToLatest, pendingMigrations } from '../../../src/server/db/migrate.ts';
+import type { WorkOrdersTable, WorkRequestsTable } from '../../../src/server/db/schema.ts';
 import { newId } from '../../../src/shared/ids.ts';
 import {
   FACTORY_NOW,
@@ -14,12 +15,17 @@ import {
   insertAsset,
   insertAssetType,
   insertAuditEvent,
+  insertChecklistItem,
   insertFile,
   insertLookup,
+  insertRequestRoute,
   insertSession,
   insertSite,
   insertUser,
   insertUserSite,
+  insertWoEvent,
+  insertWorkOrder,
+  insertWorkRequest,
 } from '../../factories.ts';
 import { createFreshDatabase, type FreshDatabase } from '../../helpers/testDatabase.ts';
 
@@ -35,6 +41,7 @@ const ALL_MIGRATIONS = [
   '0003_op_ids',
   '0004_api_key_op_id',
   '0005_assets',
+  '0006_work',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -73,11 +80,16 @@ describe('0001_platform', () => {
       'files',
       'job_state',
       'lookups',
+      'request_routes',
       'sessions',
       'settings',
       'sites',
       'user_sites',
       'users',
+      'wo_checklist_items',
+      'wo_events',
+      'work_orders',
+      'work_requests',
     ]);
   });
 
@@ -106,6 +118,7 @@ describe('0001_platform', () => {
       'lookups_category_code_key',
       'lookups_list_idx',
       'lookups_op_id_key',
+      'request_routes_user_idx',
       'sessions_expires_idx',
       'sessions_token_hash_key',
       'sessions_user_idx',
@@ -114,6 +127,20 @@ describe('0001_platform', () => {
       'user_sites_site_idx',
       'users_email_key',
       'users_op_id_key',
+      'wo_checklist_items_op_id_key',
+      'wo_checklist_items_wo_idx',
+      'wo_events_op_id_key',
+      'wo_events_wo_idx',
+      'work_orders_assignee_idx',
+      'work_orders_number_key',
+      'work_orders_op_id_key',
+      'work_orders_request_id_key',
+      'work_orders_site_planned_idx',
+      'work_orders_site_status_idx',
+      'work_requests_number_key',
+      'work_requests_op_id_key',
+      'work_requests_site_status_idx',
+      'work_requests_status_token_hash_key',
     ]);
   });
 
@@ -762,5 +789,385 @@ describe('0005_assets', () => {
         'assets_parent_fkey',
       ),
     ).toBe(true);
+  });
+});
+
+describe('0006_work', () => {
+  const UNKNOWN_ID = '019a8c7e-0000-7000-8000-0000000000fd';
+
+  /** Awaits `insert` and returns the error it throws, or null. */
+  async function failure(insert: Promise<unknown>): Promise<unknown> {
+    return insert.then(
+      () => null,
+      (e: unknown) => e,
+    );
+  }
+
+  test('creates both number sequences', async () => {
+    const { rows } = await sql<{ sequence_name: string }>`
+      select sequence_name from information_schema.sequences
+      where sequence_schema = 'public' order by sequence_name
+    `.execute(fresh.db);
+    expect(rows.map((r) => r.sequence_name)).toEqual([
+      'work_order_number_seq',
+      'work_request_number_seq',
+    ]);
+  });
+
+  test('work_requests: portal and in-app rows with defaults; numbers increase', async () => {
+    const site = await insertSite(fresh.db);
+    const user = await insertUser(fresh.db);
+    const asset = await insertAsset(fresh.db, { site_id: site.id });
+    const category = await insertLookup(fresh.db, { category: 'work_category' });
+    const portal = await insertWorkRequest(fresh.db, {
+      site_id: site.id,
+      asset_id: asset.id,
+      category_id: category.id,
+      reporter_contact: 'ext. 42',
+    });
+    expect(portal).toMatchObject({
+      source: 'portal',
+      status: 'new',
+      requested_by: null,
+      reporter_name: 'Pat Reporter',
+      reporter_contact: 'ext. 42',
+      decided_by: null,
+      decided_at: null,
+      reject_reason: null,
+      op_id: null,
+      version: 1,
+    });
+    const app = await insertWorkRequest(fresh.db, {
+      site_id: site.id,
+      source: 'app',
+      requested_by: user.id,
+    });
+    expect(app).toMatchObject({ source: 'app', status_token_hash: null, reporter_name: null });
+    expect(app.number).toBeGreaterThan(portal.number);
+
+    // Decisions: converted, and rejected with a reason.
+    const decided = { decided_by: user.id, decided_at: FACTORY_NOW };
+    await insertWorkRequest(fresh.db, { site_id: site.id, status: 'converted', ...decided });
+    const rejected = await insertWorkRequest(fresh.db, {
+      site_id: site.id,
+      status: 'rejected',
+      reject_reason: 'Duplicate',
+      ...decided,
+    });
+    expect(rejected.reject_reason).toBe('Duplicate');
+  });
+
+  test('work_requests: constraints', async () => {
+    const site = await insertSite(fresh.db);
+    const user = await insertUser(fresh.db);
+    const decided = { decided_by: user.id, decided_at: FACTORY_NOW };
+    const checks: [Partial<Insertable<WorkRequestsTable>>, string][] = [
+      [{ description: '' }, 'work_requests_description_check'],
+      // PostgreSQL checks constraints in name order: satisfy the decision check so that the
+      // status check is the one reported.
+      [{ status: 'accepted' as never, ...decided }, 'work_requests_status_check'],
+      [{ source: 'email' as never }, 'work_requests_source_check'],
+      [{ reporter_name: null }, 'work_requests_source_check'],
+      [{ reporter_name: '' }, 'work_requests_source_check'],
+      [{ status_token_hash: null }, 'work_requests_source_check'],
+      [{ requested_by: user.id }, 'work_requests_source_check'],
+      [{ source: 'app' }, 'work_requests_source_check'],
+      [
+        { source: 'app', requested_by: user.id, status_token_hash: 'x' },
+        'work_requests_source_check',
+      ],
+      [{ status: 'converted' }, 'work_requests_decision_check'],
+      [{ decided_at: FACTORY_NOW }, 'work_requests_decision_check'],
+      [{ status: 'converted', decided_at: FACTORY_NOW }, 'work_requests_decision_check'],
+      [{ status: 'rejected', ...decided }, 'work_requests_reject_reason_check'],
+      [{ status: 'rejected', reject_reason: '', ...decided }, 'work_requests_reject_reason_check'],
+      [{ reject_reason: 'No' }, 'work_requests_reject_reason_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(insertWorkRequest(fresh.db, { site_id: site.id, ...overrides }));
+      expect(isCheckViolation(err, constraint), `${constraint} ${JSON.stringify(overrides)}`).toBe(
+        true,
+      );
+    }
+
+    const opId = newId();
+    const first = await insertWorkRequest(fresh.db, { site_id: site.id, op_id: opId });
+    const uniques: [Partial<Insertable<WorkRequestsTable>>, string][] = [
+      [{ op_id: opId }, 'work_requests_op_id_key'],
+      [{ status_token_hash: first.status_token_hash }, 'work_requests_status_token_hash_key'],
+      [{ number: first.number }, 'work_requests_number_key'],
+    ];
+    for (const [overrides, constraint] of uniques) {
+      const err = await failure(insertWorkRequest(fresh.db, { site_id: site.id, ...overrides }));
+      expect(isUniqueViolation(err, constraint), constraint).toBe(true);
+    }
+
+    const fks: [Partial<Insertable<WorkRequestsTable>>, string][] = [
+      [{ site_id: UNKNOWN_ID }, 'work_requests_site_id_fkey'],
+      [{ category_id: UNKNOWN_ID }, 'work_requests_category_id_fkey'],
+      [{ asset_id: UNKNOWN_ID }, 'work_requests_asset_fkey'],
+      [{ source: 'app', requested_by: UNKNOWN_ID }, 'work_requests_requested_by_fkey'],
+      [
+        { status: 'converted', decided_by: UNKNOWN_ID, decided_at: FACTORY_NOW },
+        'work_requests_decided_by_fkey',
+      ],
+    ];
+    for (const [overrides, constraint] of fks) {
+      const err = await failure(insertWorkRequest(fresh.db, { site_id: site.id, ...overrides }));
+      expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
+    }
+  });
+
+  test('work_requests and work_orders: the asset must be in the same site', async () => {
+    const plant1 = await insertSite(fresh.db);
+    const plant2 = await insertSite(fresh.db);
+    const pump = await insertAsset(fresh.db, { site_id: plant1.id });
+    expect(
+      isForeignKeyViolation(
+        await failure(insertWorkRequest(fresh.db, { site_id: plant2.id, asset_id: pump.id })),
+        'work_requests_asset_fkey',
+      ),
+    ).toBe(true);
+    expect(
+      isForeignKeyViolation(
+        await failure(insertWorkOrder(fresh.db, { site_id: plant2.id, asset_id: pump.id })),
+        'work_orders_asset_fkey',
+      ),
+    ).toBe(true);
+    const wo = await insertWorkOrder(fresh.db, { site_id: plant1.id, asset_id: pump.id });
+    expect(wo.asset_id).toBe(pump.id);
+  });
+
+  test('request_routes: one row per site, category and user', async () => {
+    const site = await insertSite(fresh.db);
+    const user = await insertUser(fresh.db, { role: 'manager' });
+    const category = await insertLookup(fresh.db, { category: 'work_category' });
+    const route = { site_id: site.id, category_id: category.id, user_id: user.id };
+    expect(await insertRequestRoute(fresh.db, route)).toEqual({
+      ...route,
+      created_at: FACTORY_NOW,
+    });
+    expect(
+      isUniqueViolation(await failure(insertRequestRoute(fresh.db, route)), 'request_routes_pkey'),
+    ).toBe(true);
+    const fks = [
+      [{ site_id: UNKNOWN_ID }, 'request_routes_site_id_fkey'],
+      [{ category_id: UNKNOWN_ID }, 'request_routes_category_id_fkey'],
+      [{ user_id: UNKNOWN_ID }, 'request_routes_user_id_fkey'],
+    ] as const;
+    for (const [overrides, constraint] of fks) {
+      const err = await failure(insertRequestRoute(fresh.db, { ...route, ...overrides }));
+      expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
+    }
+  });
+
+  test('work_orders: defaults; planning fields; numbers increase; one WO per request', async () => {
+    const site = await insertSite(fresh.db);
+    const tech = await insertUser(fresh.db, { role: 'technician' });
+    const category = await insertLookup(fresh.db, { category: 'work_category' });
+    const request = await insertWorkRequest(fresh.db, { site_id: site.id });
+    const wo = await insertWorkOrder(fresh.db, {
+      site_id: site.id,
+      category_id: category.id,
+      request_id: request.id,
+      assignee_id: tech.id,
+      created_by: tech.id,
+      planned_start_on: '2026-11-16',
+      due_on: '2026-11-20',
+      estimated_minutes: 90,
+    });
+    expect(wo).toMatchObject({
+      kind: 'corrective',
+      description: '',
+      priority: 'medium',
+      status: 'open',
+      hold_reason: null,
+      planned_start_on: '2026-11-16',
+      due_on: '2026-11-20',
+      estimated_minutes: 90,
+      op_id: null,
+      version: 1,
+    });
+    const next = await insertWorkOrder(fresh.db, { site_id: site.id, kind: 'preventive' });
+    expect(next.number).toBeGreaterThan(wo.number);
+    expect(next.created_by).toBeNull();
+
+    for (const priority of ['critical', 'high', 'low'] as const) {
+      expect((await insertWorkOrder(fresh.db, { site_id: site.id, priority })).priority).toBe(
+        priority,
+      );
+    }
+    for (const status of ['in_progress', 'completed', 'verified', 'cancelled'] as const) {
+      expect((await insertWorkOrder(fresh.db, { site_id: site.id, status })).status).toBe(status);
+    }
+    for (const hold_reason of ['parts', 'access', 'other'] as const) {
+      const held = await insertWorkOrder(fresh.db, {
+        site_id: site.id,
+        status: 'on_hold',
+        hold_reason,
+      });
+      expect(held.hold_reason).toBe(hold_reason);
+    }
+    expect(
+      isUniqueViolation(
+        await failure(insertWorkOrder(fresh.db, { site_id: site.id, request_id: request.id })),
+        'work_orders_request_id_key',
+      ),
+    ).toBe(true);
+  });
+
+  test('work_orders: constraints', async () => {
+    const site = await insertSite(fresh.db);
+    const checks: [Partial<Insertable<WorkOrdersTable>>, string][] = [
+      [{ kind: 'rule' as never }, 'work_orders_kind_check'],
+      [{ title: '' }, 'work_orders_title_check'],
+      [{ priority: 'urgent' as never }, 'work_orders_priority_check'],
+      [{ status: 'closed' as never }, 'work_orders_status_check'],
+      [{ status: 'on_hold' }, 'work_orders_hold_reason_check'],
+      [{ status: 'on_hold', hold_reason: 'weather' as never }, 'work_orders_hold_reason_check'],
+      [{ hold_reason: 'parts' }, 'work_orders_hold_reason_check'],
+      [{ estimated_minutes: -1 }, 'work_orders_estimated_minutes_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(insertWorkOrder(fresh.db, { site_id: site.id, ...overrides }));
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+
+    const opId = newId();
+    const first = await insertWorkOrder(fresh.db, { site_id: site.id, op_id: opId });
+    const uniques: [Partial<Insertable<WorkOrdersTable>>, string][] = [
+      [{ op_id: opId }, 'work_orders_op_id_key'],
+      [{ number: first.number }, 'work_orders_number_key'],
+    ];
+    for (const [overrides, constraint] of uniques) {
+      const err = await failure(insertWorkOrder(fresh.db, { site_id: site.id, ...overrides }));
+      expect(isUniqueViolation(err, constraint), constraint).toBe(true);
+    }
+
+    const fks: [Partial<Insertable<WorkOrdersTable>>, string][] = [
+      [{ site_id: UNKNOWN_ID }, 'work_orders_site_id_fkey'],
+      [{ asset_id: UNKNOWN_ID }, 'work_orders_asset_fkey'],
+      [{ category_id: UNKNOWN_ID }, 'work_orders_category_id_fkey'],
+      [{ request_id: UNKNOWN_ID }, 'work_orders_request_id_fkey'],
+      [{ assignee_id: UNKNOWN_ID }, 'work_orders_assignee_id_fkey'],
+      [{ created_by: UNKNOWN_ID }, 'work_orders_created_by_fkey'],
+    ];
+    for (const [overrides, constraint] of fks) {
+      const err = await failure(insertWorkOrder(fresh.db, { site_id: site.id, ...overrides }));
+      expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
+    }
+  });
+
+  test('wo_checklist_items: defaults and constraints', async () => {
+    const site = await insertSite(fresh.db);
+    const wo = await insertWorkOrder(fresh.db, { site_id: site.id });
+    const opId = newId();
+    const item = await insertChecklistItem(fresh.db, { wo_id: wo.id, op_id: opId });
+    expect(item).toMatchObject({ sort_order: 1, is_required: false, op_id: opId });
+    const required = await insertChecklistItem(fresh.db, {
+      wo_id: wo.id,
+      sort_order: 2,
+      is_required: true,
+    });
+    expect(required.is_required).toBe(true);
+    expect(
+      isCheckViolation(
+        await failure(insertChecklistItem(fresh.db, { wo_id: wo.id, label: '' })),
+        'wo_checklist_items_label_check',
+      ),
+    ).toBe(true);
+    expect(
+      isUniqueViolation(
+        await failure(insertChecklistItem(fresh.db, { wo_id: wo.id, op_id: opId })),
+        'wo_checklist_items_op_id_key',
+      ),
+    ).toBe(true);
+    expect(
+      isForeignKeyViolation(
+        await failure(insertChecklistItem(fresh.db, { wo_id: UNKNOWN_ID })),
+        'wo_checklist_items_wo_id_fkey',
+      ),
+    ).toBe(true);
+  });
+
+  test('wo_events: status changes and notes', async () => {
+    const site = await insertSite(fresh.db);
+    const user = await insertUser(fresh.db);
+    const wo = await insertWorkOrder(fresh.db, { site_id: site.id });
+    const base = { wo_id: wo.id, user_id: user.id };
+    const note = await insertWoEvent(fresh.db, { ...base, body: 'Checked the seal' });
+    expect(note).toMatchObject({
+      event_type: 'note',
+      from_status: null,
+      to_status: null,
+      hold_reason: null,
+      body: 'Checked the seal',
+      occurred_at: FACTORY_NOW,
+    });
+    const change = { ...base, event_type: 'status_change' as const };
+    expect(
+      await insertWoEvent(fresh.db, { ...change, from_status: 'open', to_status: 'in_progress' }),
+    ).toMatchObject({ body: null, hold_reason: null });
+    const hold = await insertWoEvent(fresh.db, {
+      ...change,
+      from_status: 'in_progress',
+      to_status: 'on_hold',
+      hold_reason: 'parts',
+      body: 'Seal kit ordered',
+    });
+    expect(hold.hold_reason).toBe('parts');
+  });
+
+  test('wo_events: constraints', async () => {
+    const site = await insertSite(fresh.db);
+    const user = await insertUser(fresh.db);
+    const wo = await insertWorkOrder(fresh.db, { site_id: site.id });
+    const base = { wo_id: wo.id, user_id: user.id };
+    const change = {
+      ...base,
+      event_type: 'status_change' as const,
+      from_status: 'open' as const,
+      to_status: 'in_progress' as const,
+    };
+    const checks: [Parameters<typeof insertWoEvent>[1], string][] = [
+      [{ ...base, event_type: 'labor' as never }, 'wo_events_type_check'],
+      [{ ...base, body: null }, 'wo_events_type_check'],
+      [{ ...base, body: '' }, 'wo_events_type_check'],
+      [{ ...base, to_status: 'open' }, 'wo_events_type_check'],
+      [{ ...change, from_status: null }, 'wo_events_type_check'],
+      [{ ...change, to_status: null }, 'wo_events_type_check'],
+      [{ ...change, to_status: 'closed' as never }, 'wo_events_status_check'],
+      [{ ...change, from_status: 'closed' as never }, 'wo_events_status_check'],
+      [{ ...change, to_status: 'on_hold' }, 'wo_events_hold_reason_check'],
+      [
+        { ...change, to_status: 'on_hold', hold_reason: 'weather' as never },
+        'wo_events_hold_reason_check',
+      ],
+      [{ ...change, hold_reason: 'parts' }, 'wo_events_hold_reason_check'],
+      [{ ...base, hold_reason: 'parts' }, 'wo_events_hold_reason_check'],
+    ];
+    for (const [values, constraint] of checks) {
+      const err = await failure(insertWoEvent(fresh.db, values));
+      expect(isCheckViolation(err, constraint), `${constraint} ${JSON.stringify(values)}`).toBe(
+        true,
+      );
+    }
+
+    const opId = newId();
+    await insertWoEvent(fresh.db, { ...base, op_id: opId });
+    expect(
+      isUniqueViolation(
+        await failure(insertWoEvent(fresh.db, { ...base, op_id: opId })),
+        'wo_events_op_id_key',
+      ),
+    ).toBe(true);
+    const fks = [
+      [{ wo_id: UNKNOWN_ID }, 'wo_events_wo_id_fkey'],
+      [{ user_id: UNKNOWN_ID }, 'wo_events_user_id_fkey'],
+    ] as const;
+    for (const [overrides, constraint] of fks) {
+      const err = await failure(insertWoEvent(fresh.db, { ...base, ...overrides }));
+      expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
+    }
   });
 });

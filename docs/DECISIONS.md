@@ -384,3 +384,13 @@ Implements B-10 and B-26 for assets.
 - **Rules:** the same as the API, judged as if the whole file were applied: parents may come later in the file or already exist; same site, active parent, kind ordering and no cycles (B-33); custom fields per the type (B-32); new type or criticality choices must be active; the site of an existing asset cannot change (B-33). Admins import into any site; Managers only rows of their own sites. New assets are inserted parents first, all in one transaction.
 - **Status:** importable. A changed status is recorded as its own `asset.status` event with the note "CSV import", next to the `asset.update` event for the other changes, so the status history stays complete (B-34). Imports never archive or restore; archived assets can be updated and stay archived (B-26).
 - **Demo plant** (`npm run seed` = `manqi seed`): two invented sites (Riverside Plant, Hillside Warehouse), the demo vocabulary for every lookup list (including the `OTHER` work category, B-30), eight asset types with custom fields and default work categories, and 68 assets covering every kind and the operational, degraded and down statuses. No users. It loads only into an installation without assets, demo site codes or demo asset type codes, and otherwise loads nothing and says why; existing lookups with the same code are kept. Everything is written in one transaction and audited as a system action with `via: 'seed'`. All names, codes and makers are invented.
+
+### B-38 Work-order and request records — Accepted (2026-11-15)
+
+Settles details of WO-01, WO-02 and B-05 that the PRD leaves open (migration `0006_work`).
+
+- **Title and description:** a work order has a required short `title` (shown in lists and the calendar) and an optional `description`. Converting a request prefills the title from the start of the request's description; the manager can edit it.
+- **Kind:** `corrective` or `preventive` (B-04 distinguishes only these). Whether rule-generated WOs (M11) are corrective or a third kind is decided then; adding a kind is a one-line `CHECK` migration.
+- **Default priority:** `medium` when none is set, e.g. a converted portal request.
+- **Request reference and status link:** requests are numbered from their own sequence `work_request_number_seq`, shown as `RQ-000123`. The status link of a portal request carries an unguessable 128-bit token of which only the SHA-256 is stored (like sessions), so the link is shown once, right after submitting, and cannot be shown again. In-app requests have no status link; their submitters see them in the app (B-05).
+- **Link between request and WO:** `work_orders.request_id` (unique), so a request converts into at most one WO.
