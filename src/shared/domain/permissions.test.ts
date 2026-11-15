@@ -30,6 +30,8 @@ const EXPECTED: Record<Action, { global: boolean; cells: [Cell, Cell, Cell] }> =
   'api_keys.manage': { global: true, cells: ['-', '-', '-'] },
   'integrations.manage': { global: true, cells: ['-', '-', '-'] },
   'backups.manage': { global: true, cells: ['-', '-', '-'] },
+  'sites.view': { global: false, cells: ['y', 'y', 'y'] },
+  'lookups.view': { global: true, cells: ['y', 'y', 'y'] },
   'asset_types.manage': { global: true, cells: ['y', '-', '-'] },
   'lookups.manage': { global: true, cells: ['y', '-', '-'] },
   'assets.manage': { global: false, cells: ['y', '-', '-'] },

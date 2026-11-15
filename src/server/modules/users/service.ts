@@ -5,6 +5,7 @@ import type { Kysely, Transaction } from 'kysely';
 import type { UserRole } from '../../../shared/domain/permissions.ts';
 import { AppError } from '../../../shared/errors.ts';
 import { newId } from '../../../shared/ids.ts';
+import { audit } from '../../audit.ts';
 import { isUniqueViolation } from '../../db/errors.ts';
 import type { Database } from '../../db/schema.ts';
 
@@ -43,20 +44,15 @@ export async function createUser(
     }
     throw err;
   }
-  // The audit() helper (M2) replaces this direct insert.
-  await db
-    .insertInto('audit_events')
-    .values({
-      id: newId(),
-      occurred_at: now,
-      actor_type: 'system',
-      actor_id: null,
+  await audit(
+    db,
+    { now, actor: { type: 'system' } },
+    {
       action: 'user.create',
       entity_type: 'user',
       entity_id: id,
-      site_id: null,
-      details: JSON.stringify({ role: input.role, email: input.email, via }),
-    })
-    .execute();
+      details: { role: input.role, email: input.email, via },
+    },
+  );
   return id;
 }

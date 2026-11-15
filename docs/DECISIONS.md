@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-11-14 |
+| Last updated | 2026-11-15 |
 | Version | 1.0 |
 | Purpose | Single record of architecture and product decisions, including the answers to PRD §15 open decisions. |
 
@@ -230,3 +230,17 @@ Clarified 2026-11-14: technicians can view all work requests of their sites (rea
 ### B-20 Asset QR codes — Accepted
 
 QR content is the URL `${MANQI_PUBLIC_URL}/a/<ASSET-CODE>`. Any phone camera can open it, not just the in-app scanner. Signed-in users with access see the asset; others get the login page or, if the site's public portal is enabled, a "report a problem with this asset" form. Labels are printable from the asset list as an A4 sheet (PDF).
+
+### B-21 Temporary passwords set by an admin — Accepted (2026-11-15)
+
+When an admin creates a user or resets a password, the admin types the temporary password (at least 12 characters, like every password); the form offers a "Generate" button that fills in a random 16-character password in the browser. The admin hands it to the user, who must change it at the next sign-in (`is_password_temporary`). Setting a temporary password ends all sessions of that user. `manqi create-admin` keeps generating and printing its own temporary password.
+
+### B-22 Admins cannot lock themselves out — Accepted (2026-11-15)
+
+An admin cannot disable their own account or change their own role. At least one enabled admin must always remain: disabling or demoting the last one is refused (`409 LAST_ADMIN`). The rule is a pure function in `src/shared/domain/users.ts`. `manqi create-admin` remains the recovery path (IAM-04).
+
+### B-23 Codes of sites and lookups — Accepted (2026-11-15)
+
+- Site and lookup codes use `A–Z`, `0–9`, `_` and `-`, start with a letter or digit, have at most 32 characters, and are upper-cased on input. They are safe in CSV files, URLs and labels.
+- A lookup's code cannot change after creation (imports and reports match by code); its label and sort order can. To replace a code, archive it and create a new one. A site's code can be edited.
+- A new installation starts with every lookup list empty; each organization enters its own vocabulary. Demo values come with the seed script (M3).

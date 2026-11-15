@@ -1,0 +1,47 @@
+// Admin hub: the administration areas the signed-in user may manage (PRD §13).
+// Users, API keys and the audit log join as their M2 tasks land.
+
+import { Link } from 'react-router';
+import type { Action } from '../../shared/domain/permissions.ts';
+import { can } from '../../shared/domain/permissions.ts';
+import { type MessageKey, t } from '../../shared/i18n/index.ts';
+import { useSession } from '../session.tsx';
+
+type Area = { path: string; title: MessageKey; body: MessageKey; action: Action };
+
+export const ADMIN_AREAS: Area[] = [
+  { path: '/admin/sites', title: 'sites.title', body: 'admin.sites_body', action: 'sites.manage' },
+  {
+    path: '/admin/lookups',
+    title: 'lookups.title',
+    body: 'admin.lookups_body',
+    action: 'lookups.manage',
+  },
+];
+
+export function AdminPage() {
+  const { user } = useSession();
+  const areas = ADMIN_AREAS.filter((area) => can(user, area.action));
+  return (
+    <section className="mx-auto max-w-3xl p-6">
+      <h1 className="text-2xl font-semibold">{t('admin.title')}</h1>
+      {areas.length === 0 ? (
+        <p className="mt-4">{t('admin.not_allowed')}</p>
+      ) : (
+        <ul className="mt-6 grid gap-3 sm:grid-cols-2">
+          {areas.map((area) => (
+            <li key={area.path}>
+              <Link
+                to={area.path}
+                className="block min-h-11 rounded-lg border p-4 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
+                <span className="font-medium">{t(area.title)}</span>
+                <span className="mt-1 block text-sm text-muted-foreground">{t(area.body)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

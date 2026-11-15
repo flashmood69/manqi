@@ -1,5 +1,6 @@
-// Sections of the app shell. Each is a placeholder page until its milestone builds it;
-// M2 hides items by role (PRD §13). Labels are i18n keys.
+// Sections of the app shell. Each is a placeholder page until its milestone builds it.
+// A section with `anyOf` is shown only to users allowed at least one of those actions
+// (PRD §13); the server still checks every request. Labels are i18n keys.
 
 import {
   BellRing,
@@ -15,6 +16,7 @@ import {
   ScanLine,
   Settings,
 } from 'lucide-react';
+import { type Action, can, type PermissionUser } from '../shared/domain/permissions.ts';
 import type { MessageKey } from '../shared/i18n/index.ts';
 
 export type Section = {
@@ -23,6 +25,8 @@ export type Section = {
   icon: LucideIcon;
   /** Milestone that builds the real page (IMPLEMENTATION_PLAN.md). */
   milestone: string;
+  /** Shown only if the user may do one of these actions. */
+  anyOf?: Action[];
 };
 
 const dashboard: Section = {
@@ -53,7 +57,13 @@ const reports: Section = {
   icon: ChartColumn,
   milestone: 'M9',
 };
-const admin: Section = { path: '/admin', label: 'nav.admin', icon: Settings, milestone: 'M2' };
+const admin: Section = {
+  path: '/admin',
+  label: 'nav.admin',
+  icon: Settings,
+  milestone: 'M2',
+  anyOf: ['users.manage', 'sites.manage', 'lookups.manage', 'api_keys.manage', 'audit.view'],
+};
 const myWork: Section = {
   path: '/my-work',
   label: 'nav.my_work',
@@ -80,3 +90,10 @@ export const PHONE_BAR_SECTIONS: Section[] = [myWork, scan, requests, assets];
 
 /** Every routable section, once. */
 export const ALL_SECTIONS: Section[] = [...SIDEBAR_SECTIONS, myWork, scan];
+
+/** The sections `user` may see. */
+export function visibleSections(sections: Section[], user: PermissionUser): Section[] {
+  return sections.filter(
+    (section) => !section.anyOf || section.anyOf.some((action) => can(user, action)),
+  );
+}

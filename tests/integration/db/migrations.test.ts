@@ -6,6 +6,7 @@ import {
   isUniqueViolation,
 } from '../../../src/server/db/errors.ts';
 import { migrateToLatest, pendingMigrations } from '../../../src/server/db/migrate.ts';
+import { newId } from '../../../src/shared/ids.ts';
 import {
   FACTORY_NOW,
   insertApiKey,
@@ -26,7 +27,7 @@ beforeAll(async () => {
 });
 afterAll(() => fresh.drop());
 
-const ALL_MIGRATIONS = ['0001_platform', '0002_identity'];
+const ALL_MIGRATIONS = ['0001_platform', '0002_identity', '0003_op_ids'];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
 const USER_ID = '019a8c7e-0000-7000-8000-0000000000aa';
@@ -87,12 +88,15 @@ describe('0001_platform', () => {
       'files_storage_path_key',
       'lookups_category_code_key',
       'lookups_list_idx',
+      'lookups_op_id_key',
       'sessions_expires_idx',
       'sessions_token_hash_key',
       'sessions_user_idx',
       'sites_code_key',
+      'sites_op_id_key',
       'user_sites_site_idx',
       'users_email_key',
+      'users_op_id_key',
     ]);
   });
 
@@ -536,5 +540,26 @@ describe('0002_identity', () => {
     // actor_id has no foreign key: it holds a user id or an API key id.
     const event = await insertAuditEvent(fresh.db, { actor_type: 'user', actor_id: UNKNOWN_ID });
     expect(event.actor_id).toBe(UNKNOWN_ID);
+  });
+});
+
+describe('0003_op_ids', () => {
+  test('sites, lookups and users take an optional, unique op_id', async () => {
+    const opId = newId();
+    const site = await insertSite(fresh.db, { op_id: opId });
+    expect(site.op_id).toBe(opId);
+    expect((await insertSite(fresh.db)).op_id).toBeNull();
+    const dup = await insertSite(fresh.db, { op_id: opId }).catch((e: unknown) => e);
+    expect(isUniqueViolation(dup, 'sites_op_id_key')).toBe(true);
+
+    const lookup = await insertLookup(fresh.db, { op_id: opId });
+    expect(lookup.op_id).toBe(opId);
+    const dupLookup = await insertLookup(fresh.db, { op_id: opId }).catch((e: unknown) => e);
+    expect(isUniqueViolation(dupLookup, 'lookups_op_id_key')).toBe(true);
+
+    const user = await insertUser(fresh.db, { op_id: opId });
+    expect(user.op_id).toBe(opId);
+    const dupUser = await insertUser(fresh.db, { op_id: opId }).catch((e: unknown) => e);
+    expect(isUniqueViolation(dupUser, 'users_op_id_key')).toBe(true);
   });
 });

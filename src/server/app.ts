@@ -15,8 +15,10 @@ import { registerHealthRoutes, type SchedulerStatus } from './http/health.ts';
 import { isAllowedOrigin, securityHeaders } from './http/security.ts';
 import { isPageRequest, registerWebApp } from './http/web.ts';
 import { authRoutes } from './modules/auth/routes.ts';
+import { lookupsRoutes } from './modules/lookups/routes.ts';
 import { setupRoutes } from './modules/setup/routes.ts';
 import type { SetupState } from './modules/setup/service.ts';
+import { sitesRoutes } from './modules/sites/routes.ts';
 
 /**
  * Log fields that may hold credentials (ARCHITECTURE §9: logs never contain passwords,
@@ -115,6 +117,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
 
   app.register(authRoutes, { prefix: '/api/v1', db: options.db, cookie });
   app.register(setupRoutes, { prefix: '/api/v1', db: options.db, cookie, setup: options.setup });
+  app.register(sitesRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(lookupsRoutes, { prefix: '/api/v1', db: options.db });
 
   const web = registerWebApp(app, options.webDir);
   app.setNotFoundHandler((request, reply) => {

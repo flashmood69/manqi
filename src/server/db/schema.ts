@@ -6,6 +6,7 @@
 
 import type { ColumnType, Generated } from 'kysely';
 import type { UserRole } from '../../shared/domain/permissions.ts';
+import type { LookupCategory } from '../../shared/schemas/lookups.ts';
 
 /** A column with a database default: optional on insert. */
 type WithDefault<T> = ColumnType<T, T | undefined, T>;
@@ -75,6 +76,8 @@ export type FilesTable = {
 
 export type SitesTable = {
   id: string;
+  /** Idempotency key of the create request (0003). */
+  op_id: WithDefault<string | null>;
   /** Upper-case. */
   code: string;
   name: string;
@@ -90,6 +93,8 @@ export type { UserRole };
 
 export type UsersTable = {
   id: string;
+  /** Idempotency key of the create request (0003). */
+  op_id: WithDefault<string | null>;
   /** Lower-case. */
   email: string;
   name: string;
@@ -140,17 +145,13 @@ export type ApiKeySitesTable = {
   site_id: string;
 };
 
-export type LookupCategory =
-  | 'criticality'
-  | 'failure_problem'
-  | 'failure_cause'
-  | 'failure_remedy'
-  | 'labor_category'
-  | 'unit';
+export type { LookupCategory };
 
 /** Global (not per-site) configurable codes (DECISIONS A-24). */
 export type LookupsTable = {
   id: string;
+  /** Idempotency key of the create request (0003). */
+  op_id: WithDefault<string | null>;
   category: LookupCategory;
   /** Upper-case; unique per category, archived rows included. */
   code: string;

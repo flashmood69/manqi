@@ -25,6 +25,7 @@ test('every code has an HTTP error status', () => {
     NOT_FOUND: 404,
     VERSION_CONFLICT: 409,
     EMAIL_TAKEN: 409,
+    CODE_TAKEN: 409,
     SETUP_COMPLETE: 409,
     PAYLOAD_TOO_LARGE: 413,
     UNSUPPORTED_MEDIA_TYPE: 415,

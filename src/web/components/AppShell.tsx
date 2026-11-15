@@ -8,7 +8,12 @@ import { NavLink, Outlet } from 'react-router';
 import { t } from '../../shared/i18n/index.ts';
 import logoUrl from '../assets/brand/manqi.svg';
 import { cn } from '../lib/utils.ts';
-import { PHONE_BAR_SECTIONS, type Section, SIDEBAR_SECTIONS } from '../navigation.ts';
+import {
+  PHONE_BAR_SECTIONS,
+  type Section,
+  SIDEBAR_SECTIONS,
+  visibleSections,
+} from '../navigation.ts';
 import { useSession } from '../session.tsx';
 
 function Logo({ className }: { className?: string }) {
@@ -70,6 +75,7 @@ const barItemClass =
 
 function MoreDialog() {
   const [open, setOpen] = useState(false);
+  const { user } = useSession();
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger className={barItemClass}>
@@ -92,7 +98,7 @@ function MoreDialog() {
             </Dialog.Close>
           </div>
           <ul className="grid gap-1">
-            {SIDEBAR_SECTIONS.map((section) => (
+            {visibleSections(SIDEBAR_SECTIONS, user).map((section) => (
               <li key={section.path}>
                 <SidebarLink section={section} onNavigate={() => setOpen(false)} />
               </li>
@@ -108,6 +114,7 @@ function MoreDialog() {
 }
 
 export function AppShell() {
+  const { user } = useSession();
   return (
     <div className="min-h-dvh md:flex">
       <a
@@ -121,7 +128,7 @@ export function AppShell() {
         <Logo className="h-16 px-6" />
         <nav aria-label={t('nav.main')} className="px-3">
           <ul className="grid gap-1">
-            {SIDEBAR_SECTIONS.map((section) => (
+            {visibleSections(SIDEBAR_SECTIONS, user).map((section) => (
               <li key={section.path}>
                 <SidebarLink section={section} />
               </li>

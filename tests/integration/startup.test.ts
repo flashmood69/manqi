@@ -49,7 +49,7 @@ describe('manqi migrate (cli.ts)', () => {
     const first = await run('src/server/cli.ts', ['migrate'], env);
     expect(first).toEqual({
       code: 0,
-      stdout: 'Applied migrations: 0001_platform, 0002_identity\n',
+      stdout: 'Applied migrations: 0001_platform, 0002_identity, 0003_op_ids\n',
       stderr: '',
     });
     expect(await pendingMigrations(fresh.db)).toEqual([]);
@@ -249,16 +249,20 @@ describe('start-up (main.ts)', () => {
     expect(await server.exited).toBe(1);
     const fatal = server.logs.find((l) => l.level === 60);
     expect(fatal?.msg).toBe(
-      'The database has pending migrations (0001_platform, 0002_identity) and MANQI_AUTO_MIGRATE is false. Run `npm run manqi -- migrate` first.',
+      'The database has pending migrations (0001_platform, 0002_identity, 0003_op_ids) and MANQI_AUTO_MIGRATE is false. Run `npm run manqi -- migrate` first.',
     );
-    expect(await pendingMigrations(fresh.db)).toEqual(['0001_platform', '0002_identity']);
+    expect(await pendingMigrations(fresh.db)).toEqual([
+      '0001_platform',
+      '0002_identity',
+      '0003_op_ids',
+    ]);
   });
 
   test('migrates by default, creates the data directory and serves /health/ready', async () => {
     const env = await baseEnv();
     const server = startServer(env);
     const migrated = await server.waitForLog((l) => l.msg === 'Applied database migrations');
-    expect(migrated.migrations).toEqual(['0001_platform', '0002_identity']);
+    expect(migrated.migrations).toEqual(['0001_platform', '0002_identity', '0003_op_ids']);
     // No users yet: the one-time setup token is printed, with the address to use it at.
     const setup = await server.waitForLog((l) => l.msg.startsWith('First-run setup'));
     expect(setup.level).toBe(40);

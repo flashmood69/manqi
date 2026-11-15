@@ -14,16 +14,19 @@ const USER = {
 };
 
 let requests: Array<{ url: string; method: string }>;
+/** Role of the signed-in user for the next render (default: technician). */
+let role = 'technician';
 
 beforeEach(() => {
   requests = [];
+  role = 'technician';
   let signedIn = true;
   // The shell needs a session: /auth/me answers with USER until logout.
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     requests.push({ url, method: init?.method ?? 'GET' });
     if (url === '/api/v1/auth/me') {
       return signedIn
-        ? new Response(JSON.stringify({ user: USER }))
+        ? new Response(JSON.stringify({ user: { ...USER, role } }))
         : new Response('{}', { status: 401 });
     }
     if (url === '/api/v1/auth/logout') {
@@ -56,7 +59,8 @@ function linkNames(nav: HTMLElement): string[] {
 }
 
 describe('AppShell', () => {
-  test('desktop sidebar lists every section in order', async () => {
+  test('desktop sidebar lists every section in order; Admin only for admins', async () => {
+    role = 'admin';
     await renderAt('/');
     const sidebar = screen.getByRole('navigation', { name: 'Main navigation' });
     expect(linkNames(sidebar)).toEqual([
@@ -70,6 +74,20 @@ describe('AppShell', () => {
       'Reports',
       'Admin',
     ]);
+  });
+
+  test('a technician has no Admin entry', async () => {
+    await renderAt('/');
+    const sidebar = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(linkNames(sidebar)).not.toContain('Admin');
+    expect(linkNames(sidebar)).toHaveLength(8);
+  });
+
+  test('a manager sees Admin (lookups)', async () => {
+    role = 'manager';
+    await renderAt('/');
+    const sidebar = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(linkNames(sidebar)).toContain('Admin');
   });
 
   test('phone bar is technician-first, followed by More', async () => {
@@ -113,7 +131,7 @@ describe('AppShell', () => {
     const router = await renderAt('/my-work');
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     const dialog = screen.getByRole('dialog', { name: 'All sections' });
-    expect(linkNames(dialog)).toHaveLength(9);
+    expect(linkNames(dialog)).toHaveLength(8);
 
     fireEvent.click(within(dialog).getByRole('link', { name: 'Parts' }));
     expect(router.state.location.pathname).toBe('/parts');
