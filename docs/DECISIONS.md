@@ -331,3 +331,16 @@ Refines PRD AST-02. An asset type carries an ordered list of field definitions; 
 - **Editing a type:** label, required flag, options and order can change, and fields can be added. A saved field's key and type cannot change (`400 VALIDATION_FAILED` on `field_defs.<i>.type`). A field or a select option cannot be removed while any asset of the type, archived ones included, still has that value (`409 FIELD_IN_USE`, `details.fields` and `details.options`); the values must be cleared on the assets first. No stored value is ever dropped or hidden by an edit of the type.
 - **Making a field required** does not rewrite existing assets: the rule applies the next time each asset is saved.
 - Asset types are read by every role (`asset_types.view`, for asset forms and the request category preselection of B-30) and managed by Admins and Managers.
+
+### B-33 Asset hierarchy and lifecycle — Accepted (2026-11-15)
+
+Refines PRD AST-01. The rules are pure functions in `src/shared/domain/assets.ts`.
+
+- **Kind ordering:** a **location** sits at the top of its site or under a location (building → floor → area); **equipment** sits at the top, under a location or under equipment (skids, package units); a **component** sits under equipment or another component, never at the top or directly under a location. Changing an asset's kind is refused when its active children would no longer fit (`kind`: "its children cannot sit under this kind").
+- **Parents** must be in the same site (also enforced by the composite foreign key of `0005_assets`), not archived, and never the asset itself or one of its descendants (no cycles). Violations are `400 VALIDATION_FAILED` on `parent_id`.
+- **Site:** fixed at creation. Moving an asset to another site means archiving it and creating it again, so work and audit history stay in their site.
+- **Code:** can be changed (B-31 format and uniqueness). The QR token signs the asset id (B-28), so a reprinted label works at once; labels printed with the old code stop resolving, and the edit screen warns about it.
+- **Archiving:** refused while the asset has children that are not archived (`409 HAS_ACTIVE_CHILDREN`, `details.children`). Restoring is refused while the parent is archived (`409 PARENT_ARCHIVED`). Nothing is archived or restored in cascade.
+- **Custom fields** are checked against the asset type (B-32) on create, and on edit whenever the type or the values change. A newly chosen type must be active; an archived type may stay on its assets.
+- **Visibility:** every role lists and reads assets of its own sites only. Requesters get `id`, `site_id`, `code`, `name` and `kind` (PRD §13 "name/code only"); Admins, Managers and Technicians get the full record. An asset of a site the user does not have answers `404 NOT_FOUND`, for reading and for changes. Creating in a site the user does not manage is `403 FORBIDDEN`.
+- Status and criticality are changed by their own commands (next M3 task), not by the asset edit.

@@ -22,6 +22,10 @@ export const ERROR_STATUS = {
   CODE_TAKEN: 409,
   /** A field or select option to be removed from an asset type still has values (B-32). */
   FIELD_IN_USE: 409,
+  /** An asset with children that are not archived cannot be archived (B-33). */
+  HAS_ACTIVE_CHILDREN: 409,
+  /** An asset under an archived parent cannot be restored (B-33). */
+  PARENT_ARCHIVED: 409,
   /** First-run setup was already done (a user exists). */
   SETUP_COMPLETE: 409,
   /** An admin may not disable their own account or change their own role (B-22). */

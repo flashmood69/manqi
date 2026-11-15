@@ -1,5 +1,8 @@
-// Assets and asset types (ARCHITECTURE §7, PRD AST-01–06). Request/response schemas are
-// added with the asset type and asset CRUD tasks of M3.
+// Assets (ARCHITECTURE §7, PRD AST-01–06, DECISIONS B-31, B-33): enumerations, API types and
+// request schemas.
+
+import { z } from 'zod';
+import { codeSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
 
 /** Locations (building, floor, area) hold equipment; equipment holds components. */
 export const ASSET_KINDS = ['location', 'equipment', 'component'] as const;
@@ -8,3 +11,64 @@ export type AssetKind = (typeof ASSET_KINDS)[number];
 /** PRD AST-03. */
 export const ASSET_STATUSES = ['operational', 'degraded', 'down', 'decommissioned'] as const;
 export type AssetStatus = (typeof ASSET_STATUSES)[number];
+
+/** An asset as Admins, Managers and Technicians of its site see it. */
+export type Asset = {
+  id: string;
+  site_id: string;
+  parent_id: string | null;
+  kind: AssetKind;
+  type_id: string | null;
+  code: string;
+  name: string;
+  status: AssetStatus;
+  criticality_id: string | null;
+  custom_fields: Record<string, unknown>;
+  version: number;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** What a Requester sees: enough to name the asset on a request (PRD §13, B-33). */
+export type AssetBasic = Pick<Asset, 'id' | 'site_id' | 'code' | 'name' | 'kind'>;
+
+export const assetListQuerySchema = listQuerySchema(50, 500).extend({
+  site_id: z.uuid().optional(),
+  /** A parent's id, or `none` for the top level of the site. */
+  parent_id: z.union([z.uuid(), z.literal('none')]).optional(),
+  kind: z.enum(ASSET_KINDS).optional(),
+  type_id: z.uuid().optional(),
+  q: z.string().trim().max(100).optional(),
+});
+export type AssetListQuery = z.infer<typeof assetListQuerySchema>;
+
+/** Validated against the asset type's field definitions by the server (B-32). */
+const customFieldsInput = z.record(z.string(), z.unknown());
+
+export const createAssetSchema = z.object({
+  op_id: z.uuid(),
+  site_id: z.uuid(),
+  parent_id: z.uuid().nullable().default(null),
+  kind: z.enum(ASSET_KINDS),
+  code: codeSchema,
+  name: textSchema(),
+  type_id: z.uuid().nullable().default(null),
+  custom_fields: customFieldsInput.default({}),
+});
+export type CreateAsset = z.infer<typeof createAssetSchema>;
+
+/** The site cannot change (B-33). Status and criticality have their own commands. */
+export const updateAssetSchema = z
+  .object({
+    version: versionSchema,
+    code: codeSchema.optional(),
+    name: textSchema().optional(),
+    kind: z.enum(ASSET_KINDS).optional(),
+    parent_id: z.uuid().nullable().optional(),
+    type_id: z.uuid().nullable().optional(),
+    custom_fields: customFieldsInput.optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).some((key) => key !== 'version'), 'change at least one field');
+export type UpdateAsset = z.infer<typeof updateAssetSchema>;

@@ -8,7 +8,13 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { hashPassword } from '../../src/server/modules/auth/service.ts';
 import type { UserRole } from '../../src/shared/domain/permissions.ts';
 import { newId } from '../../src/shared/ids.ts';
-import { insertAuditEvent, insertSession, insertSite, insertUser } from '../factories.ts';
+import {
+  insertAsset,
+  insertAuditEvent,
+  insertSession,
+  insertSite,
+  insertUser,
+} from '../factories.ts';
 import { SAME_ORIGIN, type SignedIn, signedIn } from '../helpers/session.ts';
 import { createTestApp, type TestApp } from '../helpers/testApp.ts';
 
@@ -49,6 +55,14 @@ const ACCESS: Record<string, Access> = {
   'PATCH /api/v1/asset-types/:id': ADMIN_MANAGER,
   'POST /api/v1/asset-types/:id/archive': ADMIN_MANAGER,
   'POST /api/v1/asset-types/:id/restore': ADMIN_MANAGER,
+  // Assets: everyone reads within their sites (requesters code and name only); admins and
+  // managers of the site change them (§13 rows 3–4, B-33).
+  'GET /api/v1/assets': ALL,
+  'GET /api/v1/assets/:id': ALL,
+  'POST /api/v1/assets': ADMIN_MANAGER,
+  'PATCH /api/v1/assets/:id': ADMIN_MANAGER,
+  'POST /api/v1/assets/:id/archive': ADMIN_MANAGER,
+  'POST /api/v1/assets/:id/restore': ADMIN_MANAGER,
   // Users and API keys: admins only (§13 row 1).
   'GET /api/v1/users': ADMIN,
   'GET /api/v1/users/:id': ADMIN,
@@ -195,6 +209,36 @@ describe('foreign sites (IAM-02)', () => {
       expect(text).toContain('BRAVO');
       expect(await body(url, noSites)).not.toMatch(/ALPHA|BRAVO/);
     }
+  });
+
+  test('asset lists and records never show another site', async () => {
+    const hallA = await insertAsset(t.db, {
+      site_id: siteA.id,
+      code: 'ALPHA-HALL',
+      kind: 'location',
+    });
+    await insertAsset(t.db, { site_id: siteB.id, code: 'BRAVO-HALL', kind: 'location' });
+    const urls = [
+      '/api/v1/assets',
+      `/api/v1/assets?site_id=${siteA.id}`,
+      '/api/v1/assets?include_archived=true',
+    ];
+    for (const who of Object.values(ofB)) {
+      for (const url of urls) {
+        expect(await body(url, who), `${who.user.role} ${url}`).not.toContain('ALPHA-HALL');
+      }
+      expect(await body('/api/v1/assets', who)).toContain('BRAVO-HALL');
+      const one = await t.app.inject({
+        method: 'GET',
+        url: `/api/v1/assets/${hallA.id}`,
+        headers: who.headers,
+      });
+      expect(one.statusCode, who.user.role).toBe(404);
+    }
+    expect(await body('/api/v1/assets', noSites)).not.toMatch(/ALPHA-HALL|BRAVO-HALL/);
+    const all = await body('/api/v1/assets', as.admin as SignedIn);
+    expect(all).toContain('ALPHA-HALL');
+    expect(all).toContain('BRAVO-HALL');
   });
 
   test('the audit log and its exports never show another site', async () => {
@@ -381,6 +425,27 @@ describe('every admin change is audited (M2 "done when")', () => {
       'POST',
       `/api/v1/asset-types/${type.id}/restore`,
     );
+
+    // Assets (by a manager of site A).
+    const asset = await expectAudited<{ id: string }>(
+      'asset.create',
+      manager,
+      'POST',
+      '/api/v1/assets',
+      {
+        op_id: newId(),
+        site_id: siteA.id,
+        kind: 'location',
+        code: 'AUDITED-HALL',
+        name: 'Audited hall',
+      },
+    );
+    await expectAudited('asset.update', manager, 'PATCH', `/api/v1/assets/${asset.id}`, {
+      version: 1,
+      name: 'Audited hall 2',
+    });
+    await expectAudited('asset.archive', manager, 'POST', `/api/v1/assets/${asset.id}/archive`);
+    await expectAudited('asset.restore', manager, 'POST', `/api/v1/assets/${asset.id}/restore`);
 
     // Users.
     const user = await expectAudited<{ id: string; email: string }>(

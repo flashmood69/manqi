@@ -16,6 +16,7 @@ import { isAllowedOrigin, securityHeaders } from './http/security.ts';
 import { isPageRequest, registerWebApp } from './http/web.ts';
 import { apiKeysRoutes } from './modules/api-keys/routes.ts';
 import { assetTypesRoutes } from './modules/asset-types/routes.ts';
+import { assetsRoutes } from './modules/assets/routes.ts';
 import { auditRoutes } from './modules/audit/routes.ts';
 import { authRoutes } from './modules/auth/routes.ts';
 import { lookupsRoutes } from './modules/lookups/routes.ts';
@@ -124,6 +125,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(sitesRoutes, { prefix: '/api/v1', db: options.db });
   app.register(lookupsRoutes, { prefix: '/api/v1', db: options.db });
   app.register(assetTypesRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(assetsRoutes, { prefix: '/api/v1', db: options.db });
   app.register(usersRoutes, { prefix: '/api/v1', db: options.db });
   app.register(auditRoutes, { prefix: '/api/v1', db: options.db });
   app.register(apiKeysRoutes, { prefix: '/api/v1', db: options.db });

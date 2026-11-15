@@ -92,7 +92,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 - [x] Migration: `asset_types`, `assets`; `work_category` added to the `lookups` category `CHECK` (new migration, B-30) and to the lookups admin screen.
 - [x] Asset types with field definitions (text, number, date, select; required flag) and an optional default work category (B-30); zod validation of `custom_fields` from definitions (shared, 100% tested).
-- [ ] Asset CRUD + archive; hierarchy rules (parent in same site, no cycles, `kind` ordering) in `shared/domain/assets.ts` (100%).
+- [x] Asset CRUD + archive; hierarchy rules (parent in same site, no cycles, `kind` ordering) in `shared/domain/assets.ts` (100%).
 - [ ] Status changes (Operational/Degraded/Down/Decommissioned) with audit; criticality from lookups.
 - [ ] Asset tree view + searchable list + detail page (history panel placeholder until M5).
 - [ ] QR: signed label URL (`?k=` HMAC token, `qr.secret` generated at first start, B-28; pure token helper 100% tested); `/a/:code` resolver route (auth-aware: asset page / requester form / no access, B-20, B-29; the unauthenticated form itself comes in M4); QR SVG per asset; printable A4 label sheet PDF.
