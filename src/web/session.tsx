@@ -1,0 +1,81 @@
+// The signed-in user in the browser. RequireSession guards the app shell: it asks the server
+// who is signed in (GET /api/v1/auth/me) and sends everyone else to /login, remembering where
+// they wanted to go. The server enforces every permission itself; this only routes the UI.
+
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router';
+import { t } from '../shared/i18n/index.ts';
+import type { SessionUser } from '../shared/schemas/auth.ts';
+import { loginPath } from './lib/redirect.ts';
+
+type Session = { user: SessionUser; signOut: () => Promise<void> };
+
+const SessionContext = createContext<Session | null>(null);
+
+/** The signed-in user; only inside RequireSession. */
+export function useSession(): Session {
+  const session = useContext(SessionContext);
+  if (!session) throw new Error('useSession() is used outside <RequireSession>');
+  return session;
+}
+
+/** The signed-in user, null when signed out; throws on network or server errors. */
+export async function fetchSessionUser(): Promise<SessionUser | null> {
+  const res = await fetch('/api/v1/auth/me');
+  if (res.status === 401) return null;
+  if (!res.ok) throw new Error(`GET /api/v1/auth/me: ${res.status}`);
+  return ((await res.json()) as { user: SessionUser }).user;
+}
+
+type State =
+  | { kind: 'loading' }
+  | { kind: 'signed_out' }
+  | { kind: 'error' }
+  | { kind: 'signed_in'; user: SessionUser };
+
+export function RequireSession({ children }: { children: ReactNode }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [state, setState] = useState<State>({ kind: 'loading' });
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchSessionUser().then(
+      (user) => {
+        if (!cancelled) setState(user ? { kind: 'signed_in', user } : { kind: 'signed_out' });
+      },
+      () => {
+        if (!cancelled) setState({ kind: 'error' });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const signOut = useCallback(async () => {
+    // Even if the request fails, the user asked to leave: show the sign-in page.
+    await fetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => undefined);
+    navigate('/login', { replace: true });
+  }, [navigate]);
+
+  if (state.kind === 'loading') {
+    return <p className="p-6 text-muted-foreground">{t('session.loading')}</p>;
+  }
+  if (state.kind === 'error') {
+    return (
+      <p role="alert" className="p-6 text-destructive">
+        {t('login.error.generic')}
+      </p>
+    );
+  }
+  if (state.kind === 'signed_out') {
+    const here = `${location.pathname}${location.search}${location.hash}`;
+    return <Navigate to={loginPath(here)} replace />;
+  }
+  return (
+    <SessionContext.Provider value={{ user: state.user, signOut }}>
+      {children}
+    </SessionContext.Provider>
+  );
+}

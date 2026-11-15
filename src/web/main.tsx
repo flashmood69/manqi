@@ -1,3 +1,5 @@
+// First: configures zod before any shared schema module is evaluated (CSP: no eval).
+import './zod-config.ts';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router';

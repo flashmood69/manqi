@@ -35,6 +35,8 @@ test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+# Signed-in browser state saved by the e2e setup project
+tests/e2e/.auth/
 
 # ── Logs ────────────────────────────────────────────────────────
 logs/

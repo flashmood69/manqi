@@ -73,7 +73,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] `shared/domain/permissions.ts`: the PRD §13 matrix as data + `can(user, action, resource)`; 100% tested, including site scoping.
 - [x] Password hashing (scrypt) and session service; login/logout/me endpoints; session cookie; CSRF/Origin check; login rate limit.
 - [x] First-run setup: one-time setup token printed at start on empty DB; `/setup` page; `manqi create-admin` CLI.
-- [ ] Sign-in page; redirect to it when signed out; sign-out in the app shell. (Added 2026-11-15: no earlier task covered the browser login.)
+- [x] Sign-in page; redirect to it when signed out; sign-out in the app shell. (Added 2026-11-15: no earlier task covered the browser login.)
 - [ ] Users admin: create, edit, disable/enable, assign role and sites, set temporary password (force change at next login).
 - [ ] Sites admin (code, name, time zone). Lookups admin (criticality, failure problem/cause/remedy, labor categories).
 - [ ] `audit()` helper writing `audit_events` inside the caller's transaction; audit log viewer (filter by entity, actor, date) for Admin/Manager per matrix.

@@ -5,7 +5,7 @@ import type { SessionResponse } from '../../../shared/schemas/auth.ts';
 import { type SetupStatus, setupRequestSchema } from '../../../shared/schemas/setup.ts';
 import type { Db } from '../../db/connection.ts';
 import { type CookiePolicy, setSessionCookie } from '../../http/auth.ts';
-import { completeSetup, type SetupState } from './service.ts';
+import { completeSetup, isSetupNeeded, type SetupState } from './service.ts';
 
 export async function setupRoutes(
   app: FastifyInstance,
@@ -13,7 +13,7 @@ export async function setupRoutes(
 ): Promise<void> {
   const { db, cookie, setup } = options;
 
-  app.get('/setup', async (): Promise<SetupStatus> => ({ needed: setup.token !== null }));
+  app.get('/setup', async (): Promise<SetupStatus> => ({ needed: await isSetupNeeded(db, setup) }));
 
   app.post('/setup', async (request, reply): Promise<SessionResponse> => {
     const body = setupRequestSchema.parse(request.body);

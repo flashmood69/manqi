@@ -32,6 +32,19 @@ export async function hasUsers(db: Db): Promise<boolean> {
   return row !== undefined;
 }
 
+/**
+ * Whether setup is still open. A user created another way since start-up (`manqi create-admin`
+ * while the server runs) closes it, so the sign-in page never sends anyone to /setup in vain.
+ */
+export async function isSetupNeeded(db: Db, state: SetupState): Promise<boolean> {
+  if (state.token === null) return false;
+  if (await hasUsers(db)) {
+    state.token = null;
+    return false;
+  }
+  return true;
+}
+
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }

@@ -6,11 +6,28 @@ import { routes } from './router.tsx';
 
 type Call = { url: string; init: RequestInit | undefined };
 
-/** Replaces fetch: GET /api/v1/setup answers `needed`; POST answers `post` (status, body). */
+/**
+ * Replaces fetch: GET /api/v1/setup answers `needed`; POST answers `post` (status, body).
+ * After setup the admin is signed in, so /auth/me answers with a user.
+ */
 function mockFetch(needed: boolean | 'fail', post?: { status: number; body: unknown }) {
   const calls: Call[] = [];
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
+    if (url === '/api/v1/auth/me') {
+      return new Response(
+        JSON.stringify({
+          user: {
+            id: '019a8c7e-0000-7000-8000-0000000000e1',
+            email: 'ada@example.test',
+            name: 'Ada Admin',
+            role: 'admin',
+            site_ids: [],
+            is_password_temporary: false,
+          },
+        }),
+      );
+    }
     if (init?.method === 'POST' && post) {
       return new Response(JSON.stringify(post.body), { status: post.status });
     }

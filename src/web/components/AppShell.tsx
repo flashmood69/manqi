@@ -1,7 +1,7 @@
 // App shell: sidebar on desktop (≥ 768 px), bottom bar on phones (PRD MOB-05: large targets,
 // one-handed use). "More" opens the full section list in a dialog.
 
-import { Menu, X } from 'lucide-react';
+import { LogOut, Menu, X } from 'lucide-react';
 import { Dialog } from 'radix-ui';
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
@@ -9,6 +9,7 @@ import { t } from '../../shared/i18n/index.ts';
 import logoUrl from '../assets/brand/manqi.svg';
 import { cn } from '../lib/utils.ts';
 import { PHONE_BAR_SECTIONS, type Section, SIDEBAR_SECTIONS } from '../navigation.ts';
+import { useSession } from '../session.tsx';
 
 function Logo({ className }: { className?: string }) {
   return (
@@ -37,6 +38,30 @@ function SidebarLink({ section, onNavigate }: { section: Section; onNavigate?: (
       <Icon className="size-5" aria-hidden />
       {t(section.label)}
     </NavLink>
+  );
+}
+
+/** Who is signed in, and the way out. In the sidebar (desktop) and the "More" sheet (phone). */
+function Account() {
+  const { user, signOut } = useSession();
+  return (
+    <div className="grid gap-2 border-t border-sidebar-border pt-3">
+      <p className="px-3 text-sm">
+        <span className="sr-only">{t('session.signed_in_as', { name: user.name })}</span>
+        <span aria-hidden className="block truncate font-medium">
+          {user.name}
+        </span>
+        <span className="block truncate text-muted-foreground">{user.email}</span>
+      </p>
+      <button
+        type="button"
+        onClick={() => void signOut()}
+        className="flex min-h-11 items-center gap-3 rounded-md px-3 text-sm hover:bg-sidebar-accent"
+      >
+        <LogOut className="size-5" aria-hidden />
+        {t('session.sign_out')}
+      </button>
+    </div>
   );
 }
 
@@ -73,6 +98,9 @@ function MoreDialog() {
               </li>
             ))}
           </ul>
+          <div className="mt-3">
+            <Account />
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -100,6 +128,9 @@ export function AppShell() {
             ))}
           </ul>
         </nav>
+        <div className="mt-auto p-3">
+          <Account />
+        </div>
       </aside>
 
       <header className="flex h-14 items-center border-b px-4 md:hidden">

@@ -39,5 +39,17 @@
   "setup.error.password_mismatch": "The passwords do not match.",
   "setup.error.token": "The setup token is wrong. Copy it again from the server log.",
   "setup.error.invalid": "Check the fields: a valid email and a name are required.",
-  "setup.error.generic": "Setup failed. Check that the server is running and try again."
+  "setup.error.generic": "Setup failed. Check that the server is running and try again.",
+  "session.loading": "Loading…",
+  "session.signed_in_as": "Signed in as {name}",
+  "session.sign_out": "Sign out",
+  "login.title": "Sign in to ManQI",
+  "login.email": "Email",
+  "login.password": "Password",
+  "login.submit": "Sign in",
+  "login.submitting": "Signing in…",
+  "login.forgot": "Forgot your password? Ask an administrator to set a temporary one.",
+  "login.error.credentials": "Email or password is wrong.",
+  "login.error.rate_limited": "Too many sign-in attempts. Wait 15 minutes and try again.",
+  "login.error.generic": "Sign-in failed. Check your connection and try again."
 }

@@ -135,6 +135,8 @@ describe('setup races and late users', () => {
     const t = await createTestApp({ now: () => NOW, setupToken: TOKEN });
     try {
       await insertUser(t.db, { role: 'admin' });
+      // The status already reflects the database, before any setup attempt.
+      expect(await status(t)).toEqual({ needed: false });
       const res = await post(t, body());
       expect(res.statusCode).toBe(409);
       expect(res.json().error.code).toBe('SETUP_COMPLETE');
