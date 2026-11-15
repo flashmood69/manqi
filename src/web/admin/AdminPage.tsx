@@ -1,5 +1,5 @@
 // Admin hub: the administration areas the signed-in user may manage (PRD §13).
-// API keys and the audit log join as their M2 tasks land.
+// API keys join with their M2 task.
 
 import { Link } from 'react-router';
 import type { Action } from '../../shared/domain/permissions.ts';
@@ -18,6 +18,7 @@ export const ADMIN_AREAS: Area[] = [
     body: 'admin.lookups_body',
     action: 'lookups.manage',
   },
+  { path: '/admin/audit', title: 'audit.title', body: 'admin.audit_body', action: 'audit.view' },
 ];
 
 export function AdminPage() {

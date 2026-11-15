@@ -14,6 +14,7 @@ import { registerErrorHandling, sendError, sendNotFound } from './http/errors.ts
 import { registerHealthRoutes, type SchedulerStatus } from './http/health.ts';
 import { isAllowedOrigin, securityHeaders } from './http/security.ts';
 import { isPageRequest, registerWebApp } from './http/web.ts';
+import { auditRoutes } from './modules/audit/routes.ts';
 import { authRoutes } from './modules/auth/routes.ts';
 import { lookupsRoutes } from './modules/lookups/routes.ts';
 import { setupRoutes } from './modules/setup/routes.ts';
@@ -121,6 +122,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(sitesRoutes, { prefix: '/api/v1', db: options.db });
   app.register(lookupsRoutes, { prefix: '/api/v1', db: options.db });
   app.register(usersRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(auditRoutes, { prefix: '/api/v1', db: options.db });
 
   const web = registerWebApp(app, options.webDir);
   app.setNotFoundHandler((request, reply) => {

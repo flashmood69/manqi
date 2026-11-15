@@ -244,3 +244,11 @@ An admin cannot disable their own account or change their own role. At least one
 - Site and lookup codes use `A–Z`, `0–9`, `_` and `-`, start with a letter or digit, have at most 32 characters, and are upper-cased on input. They are safe in CSV files, URLs and labels.
 - A lookup's code cannot change after creation (imports and reports match by code); its label and sort order can. To replace a code, archive it and create a new one. A site's code can be edited.
 - A new installation starts with every lookup list empty; each organization enters its own vocabulary. Demo values come with the seed script (M3).
+
+### B-24 Audit log visibility and display — Accepted (2026-11-15)
+
+- Admins see every audit event. Managers see only events whose site is one of their sites; events of no site (users, lookups, sign-ins, settings) are Admin only, even when a manager made the change (PRD §13 "read (own sites)").
+- The audit log shows times in the viewer's own time zone, labelled with the zone, because one list mixes sites and site-less events. Storage and filters are UTC; date filters are picked as local days.
+- Successful sign-ins and sign-outs are audited (`auth.login`, `auth.logout`, actor and record = the user, no IP or user agent). Failed sign-ins are only logged by the server (warn, with the email), because they have no account and could flood the table.
+- Nothing in ManQI updates or deletes audit events. Retention is unlimited until a retention setting is decided (WO-10: "administrator-configurable or documented").
+- CSV export of the filtered, scoped list is capped at 10,000 rows; a final line says when more matched.

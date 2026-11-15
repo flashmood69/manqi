@@ -147,5 +147,31 @@
   "password.done": "Password changed.",
   "password.error.wrong": "The current password is wrong.",
   "password.error.same": "The new password must differ from the current one.",
-  "session.change_password": "Change password"
+  "session.change_password": "Change password",
+  "admin.audit_body": "Who changed what, and when. Managers see their own sites.",
+  "audit.title": "Audit log",
+  "audit.when": "When",
+  "audit.who": "Who",
+  "audit.action": "Action",
+  "audit.record": "Record",
+  "audit.site": "Site",
+  "audit.details": "Details",
+  "audit.system": "System",
+  "audit.all_sites": "All sites",
+  "audit.from": "From",
+  "audit.to": "To (inclusive)",
+  "audit.filter_action": "Action",
+  "audit.filter_record": "Record: {type} {id}",
+  "audit.filter_actor": "Person: {name}",
+  "audit.clear": "Clear filter",
+  "audit.show_record": "History of this record",
+  "audit.show_actor": "Changes by this person",
+  "audit.export": "Export CSV",
+  "audit.load_more": "Load more",
+  "audit.count": {
+    "one": "{count} event",
+    "other": "{count} events"
+  },
+  "audit.empty": "No events match.",
+  "audit.times_note": "Times are shown in your time zone."
 }

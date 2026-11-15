@@ -14,8 +14,8 @@ test('admin creates a technician, who must change the temporary password; disabl
   await page.goto('/admin/users');
   await page.getByRole('button', { name: 'Add user' }).click();
   const dialog = page.getByRole('dialog', { name: 'New user' });
-  await dialog.getByLabel('Name').fill(name);
-  await dialog.getByLabel('Email').fill(email);
+  await dialog.getByLabel('Name', { exact: true }).fill(name);
+  await dialog.getByLabel('Email', { exact: true }).fill(email);
   await dialog.getByLabel('Role').selectOption('technician');
   await dialog.getByLabel('Temporary password').fill(temporary);
   await dialog.getByRole('button', { name: 'Save' }).click();

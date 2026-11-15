@@ -109,7 +109,18 @@ export async function login(
     .executeTakeFirst();
   const ok = await verifyPassword(password, row?.password_hash ?? (await getDummyHash()));
   if (!row || !ok || row.disabled_at !== null) return null;
-  return createSession(ctx, row.id);
+  const userId = row.id;
+  return ctx.db.transaction().execute(async (trx) => {
+    const result = await createSession({ db: trx, now: ctx.now }, userId);
+    // Successful sign-ins are audited (IAM-06); failed ones only go to the server log, because
+    // they have no account to attribute them to and could flood the audit table.
+    await audit(
+      trx,
+      { now: ctx.now, actor: { type: 'user', id: userId } },
+      { action: 'auth.login', entity_type: 'user', entity_id: userId },
+    );
+    return result;
+  });
 }
 
 /** Opens a session for a user whose credentials were already checked (login, first-run setup). */
@@ -161,9 +172,21 @@ export async function authenticate(
   return { user: await loadSessionUser(ctx.db, session.user_id), refreshed };
 }
 
-/** Ends the session of this token, if any. */
+/** Ends the session of this token, if any, and audits the sign-out of its user. */
 export async function logout(ctx: AuthContext, token: string): Promise<void> {
-  await ctx.db.deleteFrom('sessions').where('token_hash', '=', tokenHash(token)).execute();
+  await ctx.db.transaction().execute(async (trx) => {
+    const ended = await trx
+      .deleteFrom('sessions')
+      .where('token_hash', '=', tokenHash(token))
+      .returning('user_id')
+      .executeTakeFirst();
+    if (!ended) return;
+    await audit(
+      trx,
+      { now: ctx.now, actor: { type: 'user', id: ended.user_id } },
+      { action: 'auth.logout', entity_type: 'user', entity_id: ended.user_id },
+    );
+  });
 }
 
 /**
