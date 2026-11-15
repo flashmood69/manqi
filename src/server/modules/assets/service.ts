@@ -18,6 +18,7 @@ import type {
   AssetBasic,
   AssetKind,
   AssetListQuery,
+  AssetStatusChange,
   CreateAsset,
   UpdateAsset,
 } from '../../../shared/schemas/assets.ts';
@@ -99,23 +100,35 @@ export async function listAssets(
   const scope = siteScope(ctx.user);
   if (scope !== null && scope.length === 0) return { items: [], total: 0 };
 
-  let base = ctx.db.selectFrom('assets');
-  if (scope !== null) base = base.where('site_id', 'in', scope);
-  if (query.site_id !== undefined) base = base.where('site_id', '=', query.site_id);
-  if (query.parent_id === 'none') base = base.where('parent_id', 'is', null);
-  else if (query.parent_id !== undefined) base = base.where('parent_id', '=', query.parent_id);
-  if (query.kind !== undefined) base = base.where('kind', '=', query.kind);
-  if (query.type_id !== undefined) base = base.where('type_id', '=', query.type_id);
-  if (query.q) base = base.where('search_text', 'ilike', likeContains(query.q));
-  if (!query.include_archived) base = base.where('archived_at', 'is', null);
+  let base = ctx.db.selectFrom('assets as a').leftJoin('lookups as c', 'c.id', 'a.criticality_id');
+  if (scope !== null) base = base.where('a.site_id', 'in', scope);
+  if (query.site_id !== undefined) base = base.where('a.site_id', '=', query.site_id);
+  if (query.parent_id === 'none') base = base.where('a.parent_id', 'is', null);
+  else if (query.parent_id !== undefined) base = base.where('a.parent_id', '=', query.parent_id);
+  if (query.kind !== undefined) base = base.where('a.kind', '=', query.kind);
+  if (query.type_id !== undefined) base = base.where('a.type_id', '=', query.type_id);
+  if (query.status !== undefined) base = base.where('a.status', '=', query.status);
+  if (query.criticality_id !== undefined) {
+    base = base.where('a.criticality_id', '=', query.criticality_id);
+  }
+  if (query.q) base = base.where('a.search_text', 'ilike', likeContains(query.q));
+  if (!query.include_archived) base = base.where('a.archived_at', 'is', null);
 
   const { total } = await base
     .select((eb) => eb.fn.countAll<number>().as('total'))
     .executeTakeFirstOrThrow();
-  const rows = await base
-    .selectAll()
-    .orderBy('code')
-    .orderBy('id')
+
+  const desc = query.sort.startsWith('-');
+  let ordered = base.selectAll('a');
+  if (query.sort.endsWith('criticality')) {
+    // By the lookup's sort order; assets without a criticality come last either way.
+    ordered = ordered.orderBy('c.sort_order', (ob) => (desc ? ob.desc() : ob.asc()).nullsLast());
+  } else if (query.sort.endsWith('name')) {
+    ordered = ordered.orderBy('a.name', desc ? 'desc' : 'asc');
+  }
+  const rows = await ordered
+    .orderBy('a.code', query.sort === '-code' ? 'desc' : 'asc')
+    .orderBy('a.id')
     .limit(query.limit)
     .offset(query.offset)
     .execute();
@@ -137,6 +150,19 @@ async function typeFields(trx: Db, typeId: string | null, allowArchived: boolean
   const row = await q.executeTakeFirst();
   if (!row) throw invalid('type_id', 'must be an active asset type');
   return row.field_defs as FieldDef[];
+}
+
+/** A newly chosen criticality must be an active `criticality` lookup (AST-06, B-34). */
+async function checkCriticality(trx: Db, id: string | null): Promise<void> {
+  if (id === null) return;
+  const row = await trx
+    .selectFrom('lookups')
+    .select('id')
+    .where('id', '=', id)
+    .where('category', '=', 'criticality')
+    .where('archived_at', 'is', null)
+    .executeTakeFirst();
+  if (!row) throw invalid('criticality_id', 'must be an active criticality');
 }
 
 /** Validates custom field values against the type (B-32); returns the values to store. */
@@ -249,6 +275,7 @@ export async function createAsset(ctx: AssetsContext, input: CreateAsset): Promi
         input.parent_id,
         [],
       );
+      await checkCriticality(trx, input.criticality_id);
       const defs = await typeFields(trx, input.type_id, false);
       const customFields = checkCustomFields(defs, input.custom_fields);
 
@@ -261,6 +288,7 @@ export async function createAsset(ctx: AssetsContext, input: CreateAsset): Promi
           parent_id: input.parent_id,
           kind: input.kind,
           type_id: input.type_id,
+          criticality_id: input.criticality_id,
           code: input.code,
           name: input.name,
           custom_fields: JSON.stringify(customFields),
@@ -294,6 +322,7 @@ export async function createAsset(ctx: AssetsContext, input: CreateAsset): Promi
             kind: row.kind,
             parent_id: row.parent_id,
             type_id: row.type_id,
+            criticality_id: row.criticality_id,
             custom_fields: customFields,
           },
         },
@@ -318,7 +347,7 @@ async function lockManaged(ctx: AssetsContext, trx: Db, id: string): Promise<Ass
   return row;
 }
 
-/** Edits code, name, kind, parent, type or custom fields; `version` must match. */
+/** Edits code, name, kind, parent, type, criticality or custom fields; `version` must match. */
 export async function updateAsset(
   ctx: AssetsContext,
   id: string,
@@ -338,7 +367,12 @@ export async function updateAsset(
         kind: input.kind ?? current.kind,
         parent_id: input.parent_id !== undefined ? input.parent_id : current.parent_id,
         type_id: input.type_id !== undefined ? input.type_id : current.type_id,
+        criticality_id:
+          input.criticality_id !== undefined ? input.criticality_id : current.criticality_id,
       };
+      if (next.criticality_id !== current.criticality_id) {
+        await checkCriticality(trx, next.criticality_id);
+      }
       if (next.kind !== current.kind || next.parent_id !== current.parent_id) {
         await checkHierarchy(
           trx,
@@ -355,7 +389,14 @@ export async function updateAsset(
       }
 
       const changes: Record<string, { from: unknown; to: unknown }> = {};
-      for (const key of ['code', 'name', 'kind', 'parent_id', 'type_id'] as const) {
+      for (const key of [
+        'code',
+        'name',
+        'kind',
+        'parent_id',
+        'type_id',
+        'criticality_id',
+      ] as const) {
         if (next[key] !== current[key]) changes[key] = { from: current[key], to: next[key] };
       }
       if (!sameJson(customFields, current.custom_fields)) {
@@ -452,6 +493,44 @@ export async function setAssetArchived(
         entity_id: id,
         site_id: row.site_id,
         details: { code: row.code },
+      },
+    );
+    return toAsset(row);
+  });
+}
+
+/**
+ * Sets the status (AST-03, B-34). Setting the status the asset already has changes nothing and
+ * ignores `version`, so a retried command never conflicts or writes a second audit event.
+ */
+export async function setAssetStatus(
+  ctx: AssetsContext,
+  id: string,
+  input: AssetStatusChange,
+): Promise<Asset> {
+  return ctx.db.transaction().execute(async (trx) => {
+    const current = await lockManaged(ctx, trx, id);
+    if (current.status === input.status) return toAsset(current);
+    if (current.version !== input.version) {
+      throw new AppError('VERSION_CONFLICT', 'The asset was changed by someone else.', {
+        current: toAsset(current),
+      });
+    }
+    const row = await trx
+      .updateTable('assets')
+      .set({ status: input.status, version: current.version + 1, updated_at: ctx.now })
+      .where('id', '=', id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await audit(
+      trx,
+      { now: ctx.now, actor: userActor(ctx.user) },
+      {
+        action: 'asset.status',
+        entity_type: 'asset',
+        entity_id: id,
+        site_id: row.site_id,
+        details: { code: row.code, from: current.status, to: row.status, note: input.note },
       },
     );
     return toAsset(row);

@@ -343,4 +343,15 @@ Refines PRD AST-01. The rules are pure functions in `src/shared/domain/assets.ts
 - **Archiving:** refused while the asset has children that are not archived (`409 HAS_ACTIVE_CHILDREN`, `details.children`). Restoring is refused while the parent is archived (`409 PARENT_ARCHIVED`). Nothing is archived or restored in cascade.
 - **Custom fields** are checked against the asset type (B-32) on create, and on edit whenever the type or the values change. A newly chosen type must be active; an archived type may stay on its assets.
 - **Visibility:** every role lists and reads assets of its own sites only. Requesters get `id`, `site_id`, `code`, `name` and `kind` (PRD §13 "name/code only"); Admins, Managers and Technicians get the full record. An asset of a site the user does not have answers `404 NOT_FOUND`, for reading and for changes. Creating in a site the user does not manage is `403 FORBIDDEN`.
-- Status and criticality are changed by their own commands (next M3 task), not by the asset edit.
+- Status is changed by its own command, not by the asset edit; criticality is an ordinary edit field (B-34).
+
+### B-34 Asset status and criticality — Accepted (2026-11-15)
+
+Refines PRD AST-03 and AST-06.
+
+- **Status** (Operational, Degraded, Down, Decommissioned) is set with `POST /assets/:id/status` `{ version, status, note? }` by Admins and Managers of the asset's site, the same people who edit assets. Technicians report a broken asset through a request or work order (M4/M5); letting them set the status directly can be added later.
+- Each change writes one `asset.status` audit event with `from`, `to` and the optional note (at most 500 characters). The asset history panel (M5) reads status changes from these events; there is no separate status-history table.
+- **Idempotency without `op_id`:** the command sets a value. Setting the status the asset already has returns it unchanged, writes nothing and ignores `version`, so a retried command never duplicates an event. A different status with a stale `version` is `409 VERSION_CONFLICT`. This meets ARCHITECTURE §8 ("retries must not duplicate anything") without storing operation ids.
+- **Decommissioned** is only a status in release 1: it does not block editing, children or archiving. Whether PM skips decommissioned assets is decided with M6.
+- **Criticality** is an ordinary field of asset create and edit (`criticality_id`). A newly chosen value must be an active `criticality` lookup; an archived one may stay on its assets. Changes appear in the `asset.update` audit event.
+- **Lists** filter by `status` and `criticality_id` and sort by `code` (default), `name` or `criticality`, each reversible with `-`. Criticality sorts by the lookup's sort order; assets without a criticality come last in both directions.

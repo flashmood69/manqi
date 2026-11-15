@@ -63,6 +63,7 @@ const ACCESS: Record<string, Access> = {
   'PATCH /api/v1/assets/:id': ADMIN_MANAGER,
   'POST /api/v1/assets/:id/archive': ADMIN_MANAGER,
   'POST /api/v1/assets/:id/restore': ADMIN_MANAGER,
+  'POST /api/v1/assets/:id/status': ADMIN_MANAGER,
   // Users and API keys: admins only (§13 row 1).
   'GET /api/v1/users': ADMIN,
   'GET /api/v1/users/:id': ADMIN,
@@ -446,6 +447,10 @@ describe('every admin change is audited (M2 "done when")', () => {
     });
     await expectAudited('asset.archive', manager, 'POST', `/api/v1/assets/${asset.id}/archive`);
     await expectAudited('asset.restore', manager, 'POST', `/api/v1/assets/${asset.id}/restore`);
+    await expectAudited('asset.status', manager, 'POST', `/api/v1/assets/${asset.id}/status`, {
+      version: 4,
+      status: 'down',
+    });
 
     // Users.
     const user = await expectAudited<{ id: string; email: string }>(

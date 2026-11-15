@@ -5,13 +5,21 @@
 import type { FastifyInstance } from 'fastify';
 import {
   assetListQuerySchema,
+  assetStatusSchema,
   createAssetSchema,
   updateAssetSchema,
 } from '../../../shared/schemas/assets.ts';
 import { idParamsSchema } from '../../../shared/schemas/common.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
-import { createAsset, getAsset, listAssets, setAssetArchived, updateAsset } from './service.ts';
+import {
+  createAsset,
+  getAsset,
+  listAssets,
+  setAssetArchived,
+  setAssetStatus,
+  updateAsset,
+} from './service.ts';
 
 export async function assetsRoutes(app: FastifyInstance, options: { db: Db }): Promise<void> {
   const { db } = options;
@@ -54,5 +62,12 @@ export async function assetsRoutes(app: FastifyInstance, options: { db: Db }): P
     const user = authorize(request, 'assets.manage');
     const { id } = idParamsSchema.parse(request.params);
     return setAssetArchived({ db, now: request.now, user }, id, false);
+  });
+
+  app.post('/assets/:id/status', async (request) => {
+    const user = authorize(request, 'assets.manage');
+    const { id } = idParamsSchema.parse(request.params);
+    const body = assetStatusSchema.parse(request.body);
+    return setAssetStatus({ db, now: request.now, user }, id, body);
   });
 }

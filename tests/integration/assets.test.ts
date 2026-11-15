@@ -115,6 +115,7 @@ describe('POST /api/v1/assets', () => {
           kind: 'equipment',
           parent_id: hall.id,
           type_id: pumpType.id,
+          criticality_id: null,
           custom_fields: { serial_no: 'SN-1' },
         },
       }),
