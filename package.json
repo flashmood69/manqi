@@ -12,6 +12,7 @@
     "dev": "node scripts/dev.ts",
     "start": "node --env-file-if-exists=.env src/server/main.ts",
     "manqi": "node --env-file-if-exists=.env src/server/cli.ts",
+    "seed": "node --env-file-if-exists=.env src/server/cli.ts seed",
     "build:web": "vite build",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",

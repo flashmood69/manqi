@@ -1,7 +1,7 @@
 // /assets: a searchable, filterable list of the user's assets, or the tree of one site
 // (PRD AST-01, AST-06). View, filters and page live in the URL so links and Back work.
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -15,6 +15,7 @@ import {
   type AssetSort,
 } from '../../../shared/schemas/assets.ts';
 import type { ListResponse } from '../../../shared/schemas/common.ts';
+import { ExportButtons, ImportDialog } from '../../admin/ImportExport.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Input, Label } from '../../components/ui/input.tsx';
 import {
@@ -81,7 +82,7 @@ function FilterSelect({
   );
 }
 
-/** The list query without paging: what the label sheet prints. */
+/** The list query without paging: what the label sheet prints and the export contains. */
 function labelFilters(query: URLSearchParams): URLSearchParams {
   const filters = new URLSearchParams(query);
   filters.delete('limit');
@@ -93,6 +94,8 @@ function AssetList() {
   const { user } = useSession();
   const [params, setParams] = useSearchParams();
   const [printing, setPrinting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const queryClient = useQueryClient();
   const sites = useSites();
   const types = useAssetTypes();
   const criticalities = useCriticalities();
@@ -240,12 +243,28 @@ function AssetList() {
         </FilterSelect>
       </div>
 
-      {can(user, 'assets.manage') && assets.data && assets.data.total > 0 && (
-        <div className="mt-4">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        {can(user, 'assets.manage') && assets.data && assets.data.total > 0 && (
           <Button variant="outline" onClick={() => setPrinting(true)}>
             {t('assets.print_labels')}
           </Button>
-        </div>
+        )}
+        {can(user, 'assets.manage') && (
+          <Button variant="outline" onClick={() => setImporting(true)}>
+            {t('import.button')}
+          </Button>
+        )}
+        <ExportButtons path={`/assets?${labelFilters(query)}`} />
+      </div>
+      {importing && (
+        <ImportDialog
+          what={t('import.what_assets')}
+          columns={t('import.assets_columns')}
+          endpoint="/assets/import"
+          templatePath={`/assets?${labelFilters(query)}`}
+          onImported={() => void queryClient.invalidateQueries({ queryKey: ASSETS_KEY })}
+          onClose={() => setImporting(false)}
+        />
       )}
       {printing && (
         <PrintLabelsDialog

@@ -63,6 +63,8 @@ const ACCESS: Record<string, Access> = {
   'GET /api/v1/assets/resolve': ALL,
   'GET /api/v1/assets/:id/qr.svg': ADMIN_MANAGER,
   'GET /api/v1/assets/labels.pdf': ADMIN_MANAGER,
+  // CSV import: admins any site, managers rows of their own sites (B-37).
+  'POST /api/v1/assets/import': ADMIN_MANAGER,
   'POST /api/v1/assets': ADMIN_MANAGER,
   'PATCH /api/v1/assets/:id': ADMIN_MANAGER,
   'POST /api/v1/assets/:id/archive': ADMIN_MANAGER,

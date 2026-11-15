@@ -57,8 +57,8 @@ Read only the sections relevant to the current task, but always read ARCHITECTUR
 | `npm run lint` / `npm run format` | Biome check / Biome check with fixes applied |
 | `npm run build:web` | Build the SPA into `dist/web` (served by `npm start`) |
 | `npm start` | Run the server (`node src/server/main.ts`, reads `.env` if present) |
-| `npm run manqi -- <cmd>` | CLI: `migrate`, `create-admin`, `backup` |
-| `npm run seed` | Load demo plant data (added in M3) |
+| `npm run manqi -- <cmd>` | CLI: `migrate`, `create-admin`, `seed`, `backup` (M14) |
+| `npm run seed` | Load the invented demo plant (2 sites, lookups, asset types, assets); only into an installation without assets (`manqi seed`) |
 
 Start the database once per session with `docker compose up -d postgres`. Docker setup guides: `docs/dev/docker-on-windows.md`, `docs/dev/docker-on-linux.md`.
 

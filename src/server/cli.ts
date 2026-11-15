@@ -1,4 +1,5 @@
-// `npm run manqi -- <command>`: administrative commands (backup comes later).
+// `npm run manqi -- <command>`: administrative commands (backup comes later). `npm run seed`
+// is `manqi seed`.
 // Output is plain text for a person at a terminal.
 
 import { randomBytes } from 'node:crypto';
@@ -12,6 +13,7 @@ import { createDb, type Db } from './db/connection.ts';
 import { migrateToLatest, pendingMigrations } from './db/migrate.ts';
 import { hashPassword } from './modules/auth/service.ts';
 import { createUser } from './modules/users/service.ts';
+import { loadDemoPlant } from './seed/demo-plant.ts';
 
 const USAGE = `Usage: manqi <command>
 
@@ -19,6 +21,7 @@ Commands:
   migrate        Apply pending database migrations
   create-admin   Create an administrator with a temporary password
                  (first admin, or recovery when no admin can sign in)
+  seed           Load the invented demo plant (only into an installation without assets)
 `;
 
 const CREATE_ADMIN_USAGE = 'Usage: manqi create-admin --email <email> --name <name>';
@@ -131,12 +134,33 @@ async function createAdmin(args: string[]): Promise<void> {
   }
 }
 
+/** Loads the demo plant (DECISIONS B-37); does nothing when the installation has assets. */
+async function seed(): Promise<void> {
+  const db = openDb(readConfig());
+  try {
+    if ((await pendingMigrations(db)).length > 0) {
+      fail('The database has pending migrations. Run `npm run manqi -- migrate` first.');
+    }
+    // The CLI's own clock, passed on as a value.
+    const result = await loadDemoPlant(db, new Date());
+    process.stdout.write(
+      result.loaded
+        ? `Loaded the demo plant: ${result.sites} sites, ${result.lookups} lookups, ${result.asset_types} asset types, ${result.assets} assets.\n`
+        : `Nothing loaded: ${result.reason}. The demo plant only loads into an installation without assets.\n`,
+    );
+  } finally {
+    await db.destroy();
+  }
+}
+
 const command = process.argv[2];
 try {
   if (command === 'migrate') {
     await migrate();
   } else if (command === 'create-admin') {
     await createAdmin(process.argv.slice(3));
+  } else if (command === 'seed') {
+    await seed();
   } else {
     fail(USAGE.trimEnd(), 2);
   }

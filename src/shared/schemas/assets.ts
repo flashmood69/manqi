@@ -2,7 +2,13 @@
 // request schemas.
 
 import { z } from 'zod';
-import { codeSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
+import {
+  codeSchema,
+  exportFormatSchema,
+  listQuerySchema,
+  textSchema,
+  versionSchema,
+} from './common.ts';
 
 /** Locations (building, floor, area) hold equipment; equipment holds components. */
 export const ASSET_KINDS = ['location', 'equipment', 'component'] as const;
@@ -63,6 +69,8 @@ export const assetListQuerySchema = listQuerySchema(50, 500).extend({
   criticality_id: z.uuid().optional(),
   /** Criticality sorts by the lookup's sort order, assets without one last (AST-06). */
   sort: z.enum(ASSET_SORTS).default('code'),
+  /** `csv` or `json`: the whole filtered list as a file (B-10, B-37). */
+  format: exportFormatSchema,
 });
 export type AssetListQuery = z.infer<typeof assetListQuerySchema>;
 
@@ -142,7 +150,7 @@ export const MAX_LABELS = 600;
  * `start` is the first free position (1–24) on the first sheet.
  */
 export const assetLabelQuerySchema = assetListQuerySchema
-  .omit({ include_archived: true, limit: true, offset: true })
+  .omit({ include_archived: true, limit: true, offset: true, format: true })
   .extend({
     id: z.uuid().optional(),
     start: z.coerce.number().int().min(1).max(LABELS_PER_SHEET).default(1),

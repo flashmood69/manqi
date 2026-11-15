@@ -366,6 +366,8 @@
   "import.close": "Done",
   "import.sites_columns": "Columns: code, name, time_zone. An existing code updates that site.",
   "import.users_columns": "Columns: email, name, role, sites (site codes separated by |, empty for administrators). An existing email updates that user.",
+  "import.assets_columns": "Columns: site, code, name, kind (location, equipment, component), parent (an asset code), type and criticality (codes), status, and cf.<key> for the fields of the asset type. An existing code updates that asset; a column left out keeps the stored values, an empty cell clears them.",
   "import.what_sites": "sites",
-  "import.what_users": "users"
+  "import.what_users": "users",
+  "import.what_assets": "assets"
 }

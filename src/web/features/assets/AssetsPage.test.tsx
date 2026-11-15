@@ -67,6 +67,36 @@ describe('Assets › list', () => {
   });
 });
 
+describe('Assets › import and export', () => {
+  test('exports follow the current filters; managers can import', async () => {
+    assetServer('manager', [HALL, PRESS]);
+    renderApp('/assets?q=pump&status=down');
+    await screen.findByRole('link', { name: 'P-101' });
+    expect(screen.getByRole('link', { name: 'Export CSV' }).getAttribute('href')).toBe(
+      '/api/v1/assets?sort=code&q=pump&status=down&format=csv',
+    );
+    expect(screen.getByRole('link', { name: 'Export JSON' }).getAttribute('href')).toBe(
+      '/api/v1/assets?sort=code&q=pump&status=down&format=json',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }));
+    const dialog = screen.getByRole('dialog', { name: 'Import assets from CSV' });
+    expect(within(dialog).getByText(/cf\.<key> for the fields of the asset type/)).toBeTruthy();
+    expect(
+      within(dialog)
+        .getByRole('link', { name: 'Download the current list as a template' })
+        .getAttribute('href'),
+    ).toBe('/api/v1/assets?sort=code&q=pump&status=down&format=csv');
+  });
+
+  test('technicians export but do not import', async () => {
+    assetServer('technician', [HALL, PRESS]);
+    renderApp('/assets');
+    await screen.findByRole('link', { name: 'P-101' });
+    expect(screen.getByRole('link', { name: 'Export CSV' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Import CSV' })).toBeNull();
+  });
+});
+
 describe('Assets › tree', () => {
   test('one level at a time; only assets with children can be expanded', async () => {
     const requests = assetServer('technician', [HALL, PRESS]);

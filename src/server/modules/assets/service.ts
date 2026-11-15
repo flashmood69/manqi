@@ -95,7 +95,7 @@ function codeTaken(code: string): AppError {
 }
 
 /** JSON equality that ignores key order (jsonb stores keys in its own order). */
-function sameJson(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+export function sameJson(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   const sorted = (o: Record<string, unknown>) =>
     JSON.stringify(
       Object.keys(o)
@@ -250,19 +250,31 @@ const KIND_ORDER_MESSAGE: Record<AssetKind, string> = {
   component: 'a component must be under equipment or a component',
 };
 
-function placementError(problem: PlacementProblem, kind: AssetKind): AppError {
+/** The field and message for a refused placement (also used by the CSV import). */
+export function placementIssue(
+  problem: PlacementProblem,
+  kind: AssetKind,
+): { field: 'parent_id' | 'kind'; message: string } {
   switch (problem) {
     case 'PARENT_OTHER_SITE':
-      return invalid('parent_id', 'must be in the same site');
+      return { field: 'parent_id', message: 'must be in the same site' };
     case 'PARENT_ARCHIVED':
-      return invalid('parent_id', 'must not be archived');
+      return { field: 'parent_id', message: 'must not be archived' };
     case 'CYCLE':
-      return invalid('parent_id', 'cannot be the asset itself or one of its descendants');
+      return {
+        field: 'parent_id',
+        message: 'cannot be the asset itself or one of its descendants',
+      };
     case 'KIND_ORDER':
-      return invalid('parent_id', KIND_ORDER_MESSAGE[kind]);
+      return { field: 'parent_id', message: KIND_ORDER_MESSAGE[kind] };
     case 'CHILD_KIND_ORDER':
-      return invalid('kind', 'its children cannot sit under this kind');
+      return { field: 'kind', message: 'its children cannot sit under this kind' };
   }
+}
+
+function placementError(problem: PlacementProblem, kind: AssetKind): AppError {
+  const { field, message } = placementIssue(problem, kind);
+  return invalid(field, message);
 }
 
 async function loadParent(trx: Db, parentId: string | null): Promise<PlacementParent> {
