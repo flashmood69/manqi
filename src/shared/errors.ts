@@ -18,8 +18,10 @@ export const ERROR_STATUS = {
   VERSION_CONFLICT: 409,
   /** Another user already has this email address. */
   EMAIL_TAKEN: 409,
-  /** Another site, or another lookup of the same category, already has this code. */
+  /** Another site, asset type, or lookup of the same category, already has this code. */
   CODE_TAKEN: 409,
+  /** A field or select option to be removed from an asset type still has values (B-32). */
+  FIELD_IN_USE: 409,
   /** First-run setup was already done (a user exists). */
   SETUP_COMPLETE: 409,
   /** An admin may not disable their own account or change their own role (B-22). */

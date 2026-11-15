@@ -95,6 +95,7 @@ export const PERMISSIONS = {
   // pickers): every role. Not rows of PRD §13; needed so every route calls authorize().
   'sites.view': EVERYONE_SITE,
   'lookups.view': { ...EVERYONE_SITE, scope: 'global' },
+  'asset_types.view': { ...EVERYONE_SITE, scope: 'global' },
   // Asset types and lookups (global, DECISIONS A-24).
   'asset_types.manage': { ...ADMIN_ONLY, manager: 'allow' },
   'lookups.manage': { ...ADMIN_ONLY, manager: 'allow' },

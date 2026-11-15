@@ -28,6 +28,7 @@ test('every code has an HTTP error status', () => {
     VERSION_CONFLICT: 409,
     EMAIL_TAKEN: 409,
     CODE_TAKEN: 409,
+    FIELD_IN_USE: 409,
     SETUP_COMPLETE: 409,
     CANNOT_CHANGE_SELF: 409,
     LAST_ADMIN: 409,

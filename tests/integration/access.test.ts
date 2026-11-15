@@ -41,6 +41,14 @@ const ACCESS: Record<string, Access> = {
   'PATCH /api/v1/lookups/:id': ADMIN_MANAGER,
   'POST /api/v1/lookups/:id/archive': ADMIN_MANAGER,
   'POST /api/v1/lookups/:id/restore': ADMIN_MANAGER,
+  // Asset types: everyone reads (asset forms, request category preselection); admins and
+  // managers change them (§13 row 2, B-32).
+  'GET /api/v1/asset-types': ALL,
+  'GET /api/v1/asset-types/:id': ALL,
+  'POST /api/v1/asset-types': ADMIN_MANAGER,
+  'PATCH /api/v1/asset-types/:id': ADMIN_MANAGER,
+  'POST /api/v1/asset-types/:id/archive': ADMIN_MANAGER,
+  'POST /api/v1/asset-types/:id/restore': ADMIN_MANAGER,
   // Users and API keys: admins only (§13 row 1).
   'GET /api/v1/users': ADMIN,
   'GET /api/v1/users/:id': ADMIN,
@@ -348,6 +356,31 @@ describe('every admin change is audited (M2 "done when")', () => {
     });
     await expectAudited('lookup.archive', manager, 'POST', `/api/v1/lookups/${lookup.id}/archive`);
     await expectAudited('lookup.restore', manager, 'POST', `/api/v1/lookups/${lookup.id}/restore`);
+
+    // Asset types (by a manager).
+    const type = await expectAudited<{ id: string }>(
+      'asset_type.create',
+      manager,
+      'POST',
+      '/api/v1/asset-types',
+      { op_id: newId(), code: 'AUDITED', name: 'Audited' },
+    );
+    await expectAudited('asset_type.update', manager, 'PATCH', `/api/v1/asset-types/${type.id}`, {
+      version: 1,
+      name: 'Audited 2',
+    });
+    await expectAudited(
+      'asset_type.archive',
+      manager,
+      'POST',
+      `/api/v1/asset-types/${type.id}/archive`,
+    );
+    await expectAudited(
+      'asset_type.restore',
+      manager,
+      'POST',
+      `/api/v1/asset-types/${type.id}/restore`,
+    );
 
     // Users.
     const user = await expectAudited<{ id: string; email: string }>(

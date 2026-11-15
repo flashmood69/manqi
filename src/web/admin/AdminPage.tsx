@@ -18,6 +18,12 @@ export const ADMIN_AREAS: Area[] = [
     action: 'lookups.manage',
   },
   {
+    path: '/admin/asset-types',
+    title: 'asset_types.title',
+    body: 'admin.asset_types_body',
+    action: 'asset_types.manage',
+  },
+  {
     path: '/admin/api-keys',
     title: 'api_keys.title',
     body: 'admin.api_keys_body',

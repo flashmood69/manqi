@@ -1,6 +1,7 @@
 import type { RouteObject } from 'react-router';
 import { AdminPage } from './admin/AdminPage.tsx';
 import { ApiKeysPage } from './admin/ApiKeysPage.tsx';
+import { AssetTypesPage } from './admin/AssetTypesPage.tsx';
 import { AuditPage } from './admin/AuditPage.tsx';
 import { LookupsPage } from './admin/LookupsPage.tsx';
 import { SitesPage } from './admin/SitesPage.tsx';
@@ -41,6 +42,7 @@ export const routes: RouteObject[] = [
           { path: '/admin/users', element: <UsersPage /> },
           { path: '/admin/sites', element: <SitesPage /> },
           { path: '/admin/lookups', element: <LookupsPage /> },
+          { path: '/admin/asset-types', element: <AssetTypesPage /> },
           { path: '/admin/api-keys', element: <ApiKeysPage /> },
           { path: '/admin/audit', element: <AuditPage /> },
           { path: '*', element: <NotFoundPage /> },

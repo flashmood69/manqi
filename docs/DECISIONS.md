@@ -321,3 +321,13 @@ Requests are not all for the same people: a water leak goes to the facility mana
 
 - An **asset code** follows the format of B-23 (`A–Z`, `0–9`, `_`, `-`, starts with a letter or digit, at most 32 characters, upper-cased on input) and is **unique in the whole installation**, archived assets included. The QR URL `/a/<CODE>` (B-20, B-28) names no site, so the code alone must identify one asset. The database enforces both (`assets_code_check`, `assets_code_key`). Plant tags with other characters (dots, slashes, spaces) are entered with `-` or `_` instead; to be confirmed against a real plant extract at the M3 checkpoint.
 - **Asset types** are global, like lookups (A-24), and have a **code** (B-23 rules, unique, archived included, unchangeable) as well as a name. Asset CSV imports match the type by its code.
+
+### B-32 Custom fields of asset types — Accepted (2026-11-15)
+
+Refines PRD AST-02. An asset type carries an ordered list of field definitions; assets of the type store their values in `custom_fields`. The rules are pure functions in `src/shared/domain/custom-fields.ts`.
+
+- **A field** has a `key` (`a–z`, `0–9`, `_`, starting with a letter, at most 32; unique in the type; the CSV column is `cf.<key>`), a label (at most 100 characters), a type and a required flag. Types: **text** (at most 1,000 characters), **number** (a JSON number), **date** (`YYYY-MM-DD`), **select** (one of 1–100 unique options, each at most 100 characters). At most 50 fields per type.
+- **Values:** text is trimmed; an empty value (`null`, `''`, blank text) means "no value" and is not stored. A required field must have a value. Keys the type does not define are rejected.
+- **Editing a type:** label, required flag, options and order can change, and fields can be added. A saved field's key and type cannot change (`400 VALIDATION_FAILED` on `field_defs.<i>.type`). A field or a select option cannot be removed while any asset of the type, archived ones included, still has that value (`409 FIELD_IN_USE`, `details.fields` and `details.options`); the values must be cleared on the assets first. No stored value is ever dropped or hidden by an edit of the type.
+- **Making a field required** does not rewrite existing assets: the rule applies the next time each asset is saved.
+- Asset types are read by every role (`asset_types.view`, for asset forms and the request category preselection of B-30) and managed by Admins and Managers.

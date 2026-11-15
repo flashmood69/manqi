@@ -62,7 +62,14 @@ const admin: Section = {
   label: 'nav.admin',
   icon: Settings,
   milestone: 'M2',
-  anyOf: ['users.manage', 'sites.manage', 'lookups.manage', 'api_keys.manage', 'audit.view'],
+  anyOf: [
+    'users.manage',
+    'sites.manage',
+    'lookups.manage',
+    'asset_types.manage',
+    'api_keys.manage',
+    'audit.view',
+  ],
 };
 const myWork: Section = {
   path: '/my-work',
