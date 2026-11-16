@@ -19,6 +19,7 @@ import {
   insertPmTemplate,
   insertSession,
   insertSite,
+  insertStockMovement,
   insertUser,
 } from '../factories.ts';
 import { SAME_ORIGIN, type SignedIn, signedIn } from '../helpers/session.ts';
@@ -110,6 +111,12 @@ const ACCESS: Record<string, Access> = {
   'PUT /api/v1/parts/:id/stock/:site_id': ADMIN_MANAGER,
   'GET /api/v1/assets/:id/parts': STAFF,
   'PUT /api/v1/assets/:id/parts/:part_id': ADMIN_MANAGER,
+  // Stock movements (B-63): staff of the site read the ledger; its admins and managers receive
+  // and adjust; consuming and returning on a work order is execution, like labor.
+  'GET /api/v1/parts/:id/movements': STAFF,
+  'POST /api/v1/parts/:id/movements': ADMIN_MANAGER,
+  'GET /api/v1/work-orders/:id/parts': STAFF,
+  'POST /api/v1/work-orders/:id/parts': STAFF,
   // Users and API keys: admins only (§13 row 1).
   'GET /api/v1/users': ADMIN,
   'GET /api/v1/users/:id': ADMIN,
@@ -388,6 +395,16 @@ describe('foreign sites (IAM-02)', () => {
     const none = await body(`/api/v1/parts/${part.id}`, noSites);
     expect(none).not.toMatch(/PARTS-ASSET/);
     expect(JSON.parse(none).stock).toEqual([]);
+
+    // The ledger and a WO's parts follow the same sites (B-63).
+    const user = await insertUser(t.db, { role: 'admin' });
+    await insertStockMovement(t.db, { part_id: part.id, site_id: siteA.id, user_id: user.id });
+    for (const who of [ofB.manager, ofB.technician]) {
+      const ledger = await body(`/api/v1/parts/${part.id}/movements`, who);
+      expect(ledger, who.user.role).not.toContain(siteA.id);
+      const filtered = await body(`/api/v1/parts/${part.id}/movements?site_id=${siteA.id}`, who);
+      expect(JSON.parse(filtered).total, who.user.role).toBe(0);
+    }
   });
 
   test('PM schedules, their export and the forecast never show another site', async () => {
@@ -566,6 +583,7 @@ async function recordSite(entityType: string, entityId: string | null): Promise<
     case 'asset':
     case 'part_stock':
     case 'pm_schedule':
+    case 'stock_movement':
     case 'work_order':
     case 'work_request': {
       const table = (
@@ -573,6 +591,7 @@ async function recordSite(entityType: string, entityId: string | null): Promise<
           asset: 'assets',
           part_stock: 'part_stock',
           pm_schedule: 'pm_schedules',
+          stock_movement: 'stock_movements',
           work_order: 'work_orders',
           work_request: 'work_requests',
         } as const
@@ -881,6 +900,23 @@ describe('every change is audited (M2 "done when", M5 audit coverage review)', (
     );
     await expectAudited('part.archive', manager, 'POST', `/api/v1/parts/${part.id}/archive`);
     await expectAudited('part.restore', manager, 'POST', `/api/v1/parts/${part.id}/restore`);
+    type Moved = { movement: { id: string } };
+    await expectAudited<Moved>(
+      'stock.receive',
+      manager,
+      'POST',
+      `/api/v1/parts/${part.id}/movements`,
+      { op_id: newId(), site_id: siteA.id, movement_type: 'receive', quantity: 5 },
+      { entity: (body) => body.movement.id },
+    );
+    await expectAudited<Moved>(
+      'stock.adjust',
+      manager,
+      'POST',
+      `/api/v1/parts/${part.id}/movements`,
+      { op_id: newId(), site_id: siteA.id, movement_type: 'adjust', quantity: -1, reason: 'Count' },
+      { entity: (body) => body.movement.id },
+    );
 
     // Work orders (by a manager of site A).
     const wo = await expectAudited<{ id: string }>(
@@ -890,6 +926,16 @@ describe('every change is audited (M2 "done when", M5 audit coverage review)', (
       '/api/v1/work-orders',
       { op_id: newId(), site_id: siteA.id, title: 'Audited work' },
     );
+    for (const movement_type of ['consume', 'return'] as const) {
+      await expectAudited<Moved>(
+        `stock.${movement_type}`,
+        manager,
+        'POST',
+        `/api/v1/work-orders/${wo.id}/parts`,
+        { op_id: newId(), part_id: part.id, movement_type, quantity: 1 },
+        { entity: (body) => body.movement.id },
+      );
+    }
     await expectAudited('work_order.update', manager, 'PATCH', `/api/v1/work-orders/${wo.id}`, {
       version: 1,
       priority: 'high',

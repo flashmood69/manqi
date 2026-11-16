@@ -2,7 +2,13 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { UserRole } from '../../../shared/domain/permissions.ts';
-import type { AssetPart, Part, PartDetail, PartStock } from '../../../shared/schemas/inventory.ts';
+import type {
+  AssetPart,
+  Part,
+  PartDetail,
+  PartStock,
+  StockMovement,
+} from '../../../shared/schemas/inventory.ts';
 import { apiError, type FakeRequest, fakeServer, json, renderApp } from '../../testing.tsx';
 import { assetServer, SITE_A as FAKE_SITE_A, HALL, PRESS } from '../assets/fake.ts';
 
@@ -62,7 +68,11 @@ function part(overrides: Partial<PartDetail> = {}): PartDetail {
 function partsServer(
   role: UserRole,
   parts: PartDetail[],
-  options: { onWrite?: (req: FakeRequest) => Response | undefined; assetParts?: AssetPart[] } = {},
+  options: {
+    onWrite?: (req: FakeRequest) => Response | undefined;
+    assetParts?: AssetPart[];
+    movements?: StockMovement[];
+  } = {},
 ) {
   let assetParts = options.assetParts ?? [];
   return fakeServer(
@@ -87,6 +97,10 @@ function partsServer(
       }
       if (req.method === 'GET' && /^\/api\/v1\/assets\/[^/]+\/parts$/.test(url.pathname)) {
         return json({ items: assetParts, total: assetParts.length });
+      }
+      if (req.method === 'GET' && /^\/api\/v1\/parts\/[^/]+\/movements$/.test(url.pathname)) {
+        const movements = options.movements ?? [];
+        return json({ items: movements, total: movements.length });
       }
       const custom = options.onWrite?.(req);
       if (custom) return custom;
@@ -345,5 +359,156 @@ describe('Asset spare parts panel', () => {
     renderApp(`/assets/${PRESS.id}`);
     expect(await screen.findByText('No spare parts are linked to this asset.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Link part' })).toBeNull();
+  });
+});
+
+function movement(overrides: Partial<StockMovement> = {}): StockMovement {
+  return {
+    id: crypto.randomUUID(),
+    part_id: 'p',
+    part_code: 'BRG-6204',
+    part_name: 'Bearing 6204',
+    unit_code: 'PCS',
+    site_id: SITE_A,
+    site_code: 'ALPHA',
+    movement_type: 'receive',
+    quantity: 10,
+    reason: null,
+    wo_id: null,
+    wo_number: null,
+    user_id: 'u',
+    user_name: 'Mia Manager',
+    occurred_at: STAMP,
+    created_at: STAMP,
+    ...overrides,
+  };
+}
+
+describe('stock movements on the part page', () => {
+  test('the ledger shows each movement with its work order or reason', async () => {
+    const p = part();
+    partsServer('technician', [p], {
+      movements: [
+        movement({ movement_type: 'consume', quantity: -2, wo_id: 'w1', wo_number: 12 }),
+        movement({ movement_type: 'adjust', quantity: -1.5, reason: 'Stock count' }),
+        movement(),
+      ],
+    });
+    renderApp(`/parts/${p.id}`);
+    const ledger = (await screen.findByRole('heading', { name: 'Stock movements' })).closest(
+      'section',
+    ) as HTMLElement;
+    const rows = await within(ledger).findAllByRole('row');
+    expect(rows).toHaveLength(4);
+    const [, used, adjusted, received] = rows as HTMLElement[];
+    expect(within(used as HTMLElement).getByText('Used')).toBeTruthy();
+    expect(within(used as HTMLElement).getByText('−2 PCS')).toBeTruthy();
+    expect(
+      within(used as HTMLElement)
+        .getByRole('link', { name: 'WO-000012' })
+        .getAttribute('href'),
+    ).toBe('/work-orders/w1');
+    expect(within(adjusted as HTMLElement).getByText('Stock count')).toBeTruthy();
+    expect(within(received as HTMLElement).getByText('+10 PCS')).toBeTruthy();
+    // Technicians receive and adjust nothing.
+    expect(screen.queryByRole('button', { name: /^Receive/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Adjust/ })).toBeNull();
+  });
+
+  test('a part without movements says so', async () => {
+    const p = part();
+    partsServer('technician', [p]);
+    renderApp(`/parts/${p.id}`);
+    expect(await screen.findByText('No stock movements in your sites yet.')).toBeTruthy();
+  });
+
+  test('a manager receives stock; Save again after a failure reuses the op_id', async () => {
+    const p = part();
+    let fail = true;
+    const requests = partsServer('manager', [p], {
+      onWrite: (req) => {
+        if (req.method !== 'POST' || !req.url.endsWith('/movements')) return undefined;
+        if (fail) {
+          fail = false;
+          return apiError(500, 'INTERNAL_ERROR');
+        }
+        return json({}, 201);
+      },
+    });
+    renderApp(`/parts/${p.id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Receive ALPHA' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Receive stock at ALPHA' });
+    const save = within(dialog).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    const quantity = within(dialog).getByLabelText('Quantity (PCS)');
+    fireEvent.change(quantity, { target: { value: '1.0001' } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(quantity, { target: { value: '12.5' } });
+    fireEvent.click(save);
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const posts = requests.filter((r) => r.method === 'POST');
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.url).toBe(`/api/v1/parts/${p.id}/movements`);
+    expect(posts[0]?.body).toEqual({
+      op_id: expect.any(String),
+      site_id: SITE_A,
+      movement_type: 'receive',
+      quantity: 12.5,
+    });
+    const [first, second] = posts.map((r) => (r.body as { op_id: string }).op_id);
+    expect(second).toBe(first);
+  });
+
+  test('an adjustment needs a reason and removes stock; too much is explained', async () => {
+    const p = part();
+    let refuse = true;
+    const requests = partsServer('manager', [p], {
+      onWrite: (req) => {
+        if (req.method !== 'POST') return undefined;
+        if (refuse) {
+          refuse = false;
+          return apiError(409, 'INSUFFICIENT_STOCK', { on_hand: 3 });
+        }
+        return json({}, 201);
+      },
+    });
+    renderApp(`/parts/${p.id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Adjust ALPHA' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adjust stock at ALPHA' });
+    const save = within(dialog).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    fireEvent.change(within(dialog).getByLabelText('Quantity (PCS)'), { target: { value: '4' } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Count' } });
+    fireEvent.click(save);
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      'Not enough stock: 3 on hand.',
+    );
+    expect(requests.find((r) => r.method === 'POST')?.body).toMatchObject({
+      movement_type: 'adjust',
+      quantity: -4,
+      reason: 'Count',
+    });
+    fireEvent.change(within(dialog).getByLabelText('Change'), { target: { value: 'add' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(requests.filter((r) => r.method === 'POST').at(-1)?.body).toMatchObject({
+      quantity: 4,
+    });
+  });
+
+  test('an archived part can be adjusted but not received; not stocked: no adjust', async () => {
+    const p = part({ archived_at: STAMP });
+    partsServer('manager', [p]);
+    renderApp(`/parts/${p.id}`);
+    expect(await screen.findByRole('button', { name: 'Adjust ALPHA' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Receive ALPHA' })).toBeNull();
+    cleanup();
+    const fresh = part({ stock: [] });
+    partsServer('manager', [fresh]);
+    renderApp(`/parts/${fresh.id}`);
+    expect(await screen.findByRole('button', { name: 'Receive ALPHA' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Adjust ALPHA' })).toBeNull();
   });
 });

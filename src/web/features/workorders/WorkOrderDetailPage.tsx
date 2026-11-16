@@ -39,6 +39,7 @@ import { ApiError, api } from '../../lib/api.ts';
 import { formatDay, formatInstant, formatNumber } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
 import { useSites } from '../assets/common.tsx';
+import { WorkOrderPartsPanel } from '../parts/WorkOrderPartsPanel.tsx';
 import { categoryLabel, useWorkCategories } from '../requests/common.tsx';
 import { CompleteDialog, FAILURE_LABEL, useFailureCodes } from './CompleteDialog.tsx';
 import {
@@ -276,6 +277,7 @@ export function WorkOrderDetailPage() {
       <Checklist woId={wo.id} mayPlan={mayPlan} mayExecute={mayExecute} timeZone={timeZone} />
       <PhotoGallery woId={wo.id} events={events.data} timeZone={timeZone} mayAdd={mayExecute} />
       <LaborSection woId={wo.id} events={events.data} timeZone={timeZone} mayLog={mayExecute} />
+      <WorkOrderPartsPanel wo={wo} timeZone={timeZone} mayUse={mayExecute} />
       <FollowUps woId={wo.id} />
       <Timeline woId={wo.id} events={events.data} timeZone={timeZone} mayAddNote={mayExecute} />
 

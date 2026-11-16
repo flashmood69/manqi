@@ -1,13 +1,17 @@
 import { describe, expect, test } from 'vitest';
 import {
   createPartSchema,
+  createStockMovementSchema,
+  movementListQuerySchema,
   partListQuerySchema,
+  positiveQuantitySchema,
   QUANTITY_MAX,
   quantitySchema,
   STOCK_MOVEMENT_TYPES,
   setAssetPartSchema,
   setPartStockSchema,
   updatePartSchema,
+  woPartMovementSchema,
 } from './inventory.ts';
 
 const OP_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -77,5 +81,59 @@ describe('parts', () => {
   test('asset link: linked true or false', () => {
     expect(setAssetPartSchema.parse({ linked: false })).toEqual({ linked: false });
     expect(setAssetPartSchema.safeParse({ linked: 'true' }).success).toBe(false);
+  });
+});
+
+describe('stock movements', () => {
+  const SITE_ID = '019a8c7e-0000-7000-8000-000000000003';
+
+  test('positive quantities: more than 0, at most 3 decimals', () => {
+    expect(positiveQuantitySchema.parse(0.001)).toBe(0.001);
+    for (const value of [0, -1, 1.0001]) {
+      expect(positiveQuantitySchema.safeParse(value).success, String(value)).toBe(false);
+    }
+  });
+
+  test('receive takes a positive quantity and no reason', () => {
+    const receive = { op_id: OP_ID, site_id: SITE_ID, movement_type: 'receive', quantity: 4 };
+    expect(createStockMovementSchema.parse(receive)).toEqual(receive);
+    expect(createStockMovementSchema.safeParse({ ...receive, quantity: -4 }).success).toBe(false);
+    expect(createStockMovementSchema.safeParse({ ...receive, reason: 'x' }).success).toBe(false);
+  });
+
+  test('adjust takes a signed, non-zero quantity and a reason', () => {
+    const adjust = {
+      op_id: OP_ID,
+      site_id: SITE_ID,
+      movement_type: 'adjust',
+      quantity: -2.5,
+      reason: ' Stock count ',
+    };
+    expect(createStockMovementSchema.parse(adjust)).toEqual({ ...adjust, reason: 'Stock count' });
+    for (const quantity of [0, 1.0001, QUANTITY_MAX + 1, -QUANTITY_MAX - 1]) {
+      expect(
+        createStockMovementSchema.safeParse({ ...adjust, quantity }).success,
+        String(quantity),
+      ).toBe(false);
+    }
+    expect(createStockMovementSchema.safeParse({ ...adjust, reason: ' ' }).success).toBe(false);
+    expect(
+      createStockMovementSchema.safeParse({ ...adjust, movement_type: 'consume' }).success,
+    ).toBe(false);
+  });
+
+  test('work-order movements: consume or return a positive quantity', () => {
+    const body = { op_id: OP_ID, part_id: UNIT_ID, movement_type: 'return', quantity: 1 };
+    expect(woPartMovementSchema.parse(body)).toEqual(body);
+    expect(woPartMovementSchema.safeParse({ ...body, movement_type: 'receive' }).success).toBe(
+      false,
+    );
+    expect(woPartMovementSchema.safeParse({ ...body, quantity: 0 }).success).toBe(false);
+    expect(woPartMovementSchema.safeParse({ ...body, wo_id: OP_ID }).success).toBe(false);
+  });
+
+  test('ledger paging defaults to 50', () => {
+    expect(movementListQuerySchema.parse({})).toEqual({ limit: 50, offset: 0 });
+    expect(movementListQuerySchema.safeParse({ limit: '501' }).success).toBe(false);
   });
 });

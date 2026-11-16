@@ -1,16 +1,15 @@
-// Parts and inventory (ARCHITECTURE §7, PRD INV-01–04, DECISIONS B-15, B-61, B-62):
+// Parts and inventory (ARCHITECTURE §7, PRD INV-01–04, DECISIONS B-15, B-61, B-62, B-63):
 // enumerations, API types and request schemas.
 
 import { z } from 'zod';
-import { hasQuantityPrecision } from '../domain/inventory.ts';
+import { hasQuantityPrecision, QUANTITY_MAX } from '../domain/inventory.ts';
 import { codeSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
 
 /** Ledger movements: `quantity` is the signed change of `on_hand` (B-15). */
 export const STOCK_MOVEMENT_TYPES = ['receive', 'adjust', 'consume', 'return'] as const;
 export type StockMovementType = (typeof STOCK_MOVEMENT_TYPES)[number];
 
-/** The largest value of `numeric(14,3)`. */
-export const QUANTITY_MAX = 99_999_999_999.999;
+export { QUANTITY_MAX };
 
 /** A quantity of 0 or more with at most 3 decimals (B-15). */
 export const quantitySchema = z
@@ -18,6 +17,9 @@ export const quantitySchema = z
   .min(0)
   .max(QUANTITY_MAX)
   .refine(hasQuantityPrecision, 'must have at most 3 decimals');
+
+/** A quantity greater than 0 with at most 3 decimals: what is received, used or returned. */
+export const positiveQuantitySchema = quantitySchema.refine((v) => v > 0, 'must be greater than 0');
 
 // /api/v1/parts: the global catalog with the stock of the user's sites (B-61, B-62).
 
@@ -119,3 +121,81 @@ export const assetPartParamsSchema = z.object({ id: z.uuid(), part_id: z.uuid() 
 /** Links (`true`) or unlinks the part; repeating it changes nothing. */
 export const setAssetPartSchema = z.object({ linked: z.boolean() }).strict();
 export type SetAssetPart = z.infer<typeof setAssetPartSchema>;
+
+// Stock movements (INV-02, INV-03, B-15, B-61, B-63): the append-only ledger.
+
+/** A ledger row with the names the screens show. `quantity` is the signed change. */
+export type StockMovement = {
+  id: string;
+  part_id: string;
+  part_code: string;
+  part_name: string;
+  unit_code: string;
+  site_id: string;
+  site_code: string;
+  movement_type: StockMovementType;
+  quantity: number;
+  reason: string | null;
+  wo_id: string | null;
+  wo_number: number | null;
+  user_id: string;
+  user_name: string;
+  occurred_at: string;
+  created_at: string;
+};
+
+/** What a movement command answers: the ledger row and the stock row it changed. */
+export type StockMovementResult = { movement: StockMovement; stock: PartStock };
+
+/**
+ * `POST /parts/:id/movements` (Admins and Managers of the site): `receive` adds a positive
+ * quantity; `adjust` applies a signed, non-zero correction with a reason (B-15).
+ */
+export const createStockMovementSchema = z.discriminatedUnion('movement_type', [
+  z
+    .object({
+      op_id: z.uuid(),
+      site_id: z.uuid(),
+      movement_type: z.literal('receive'),
+      quantity: positiveQuantitySchema,
+    })
+    .strict(),
+  z
+    .object({
+      op_id: z.uuid(),
+      site_id: z.uuid(),
+      movement_type: z.literal('adjust'),
+      quantity: z
+        .number()
+        .min(-QUANTITY_MAX)
+        .max(QUANTITY_MAX)
+        .refine((v) => v !== 0, 'must not be 0')
+        .refine(hasQuantityPrecision, 'must have at most 3 decimals'),
+      reason: textSchema(500),
+    })
+    .strict(),
+]);
+export type CreateStockMovement = z.infer<typeof createStockMovementSchema>;
+
+/** `GET /parts/:id/movements`: newest first; `site_id` narrows to one site. */
+export const movementListQuerySchema = z.object({
+  site_id: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type MovementListQuery = z.infer<typeof movementListQuerySchema>;
+
+/**
+ * `POST /work-orders/:id/parts` (those who execute the WO): parts used on the WO (`consume`)
+ * or brought back to stock (`return`), in the WO's site. `quantity` is positive; the ledger
+ * stores consumption as negative.
+ */
+export const woPartMovementSchema = z
+  .object({
+    op_id: z.uuid(),
+    part_id: z.uuid(),
+    movement_type: z.enum(['consume', 'return']),
+    quantity: positiveQuantitySchema,
+  })
+  .strict();
+export type WoPartMovement = z.infer<typeof woPartMovementSchema>;

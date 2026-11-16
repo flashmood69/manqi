@@ -1,5 +1,5 @@
-// /api/v1/parts and /api/v1/assets/:id/parts (PRD INV-01, INV-02; DECISIONS B-15, B-61,
-// B-62). The catalog is global: staff read it, Admins and Managers change it. Stock and asset
+// /api/v1/parts, /api/v1/assets/:id/parts and /api/v1/work-orders/:id/parts (PRD INV-01–03;
+// DECISIONS B-15, B-61, B-62, B-63). The catalog is global: staff read it, Admins and Managers change it. Stock and asset
 // links belong to a site: its staff read them, its Admins and Managers change them (PRD §13
 // "Parts catalog, receive, adjust stock"). Each route first checks the action, then the
 // service checks the site of the record.
@@ -9,15 +9,24 @@ import { idParamsSchema } from '../../../shared/schemas/common.ts';
 import {
   assetPartParamsSchema,
   createPartSchema,
+  createStockMovementSchema,
+  movementListQuerySchema,
   partListQuerySchema,
   partStockParamsSchema,
   setAssetPartSchema,
   setPartStockSchema,
   updatePartSchema,
+  woPartMovementSchema,
 } from '../../../shared/schemas/inventory.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
 import { listAssetParts, setAssetPart } from './asset-parts.ts';
+import {
+  createStockMovement,
+  listPartMovements,
+  listWoPartMovements,
+  recordWoPartMovement,
+} from './movements.ts';
 import {
   createPart,
   getPart,
@@ -87,5 +96,37 @@ export async function inventoryRoutes(app: FastifyInstance, options: { db: Db })
     const { id, part_id } = assetPartParamsSchema.parse(request.params);
     const body = setAssetPartSchema.parse(request.body);
     return setAssetPart({ db, now: request.now, user }, id, part_id, body);
+  });
+
+  // Stock movements (B-63): receive and adjust in a site; consume and return on a WO.
+  app.get('/parts/:id/movements', async (request) => {
+    const user = authorize(request, 'parts.view');
+    const { id } = idParamsSchema.parse(request.params);
+    const query = movementListQuerySchema.parse(request.query);
+    return listPartMovements({ db, now: request.now, user }, id, query);
+  });
+
+  app.post('/parts/:id/movements', async (request, reply) => {
+    const user = authorize(request, 'parts.manage');
+    const { id } = idParamsSchema.parse(request.params);
+    const body = createStockMovementSchema.parse(request.body);
+    const result = await createStockMovement({ db, now: request.now, user }, id, body);
+    reply.status(201);
+    return result;
+  });
+
+  app.get('/work-orders/:id/parts', async (request) => {
+    const user = authorize(request, 'work_orders.view');
+    const { id } = idParamsSchema.parse(request.params);
+    return listWoPartMovements({ db, now: request.now, user }, id);
+  });
+
+  app.post('/work-orders/:id/parts', async (request, reply) => {
+    const user = authorize(request, 'work_orders.execute');
+    const { id } = idParamsSchema.parse(request.params);
+    const body = woPartMovementSchema.parse(request.body);
+    const result = await recordWoPartMovement({ db, now: request.now, user }, id, body);
+    reply.status(201);
+    return result;
   });
 }

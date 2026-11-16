@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { UserRole } from '../../../shared/domain/permissions.ts';
+import type { StockMovement } from '../../../shared/schemas/inventory.ts';
 import type {
   ChecklistItem,
   WoEvent,
@@ -146,6 +147,8 @@ function woServer(
         return json(found);
       }
       if (rest === '/notes') return json({}, 201);
+      // The Parts panel (M7): nothing used unless a test answers it through `extra`.
+      if (rest === '/parts' && method === 'GET') return json({ items: [], total: 0 });
       return undefined;
     },
     { siteIds: [SITE_A.id] },
@@ -760,6 +763,175 @@ describe('close-out: verify and follow-ups', () => {
     const link = await screen.findByRole('link', { name: 'WO-000003' });
     expect(link.getAttribute('href')).toBe('/work-orders/w-parent');
     expect(screen.queryByRole('button', { name: 'Create follow-up' })).toBeNull();
+  });
+});
+
+describe('parts on a work order (M7)', () => {
+  const WO_ID = wo().id;
+  const PART = '019a8c7e-0000-7000-8000-0000000000p1';
+
+  function moved(overrides: Partial<StockMovement> = {}): StockMovement {
+    return {
+      id: crypto.randomUUID(),
+      part_id: PART,
+      part_code: 'BRG-6204',
+      part_name: 'Bearing 6204',
+      unit_code: 'PCS',
+      site_id: SITE_A.id,
+      site_code: SITE_A.code,
+      movement_type: 'consume',
+      quantity: -2,
+      reason: null,
+      wo_id: WO_ID,
+      wo_number: 7,
+      user_id: TOM.id,
+      user_name: TOM.name,
+      occurred_at: STAMP,
+      created_at: STAMP,
+      ...overrides,
+    };
+  }
+
+  /** Answers the panel's reads; `post` answers its writes. */
+  function partsExtra(
+    movements: StockMovement[],
+    post: (req: FakeRequest) => Response = () => json({}, 201),
+  ) {
+    return (req: FakeRequest) => {
+      const { url, method } = req;
+      if (url === `/api/v1/work-orders/${WO_ID}/parts`) {
+        return method === 'GET' ? json({ items: movements, total: movements.length }) : post(req);
+      }
+      if (url === '/api/v1/assets/a1/parts') {
+        return json({
+          items: [
+            {
+              part_id: PART,
+              code: 'BRG-6204',
+              name: 'Bearing 6204',
+              unit_code: 'PCS',
+              unit_label: 'Pieces',
+              archived_at: null,
+              stock: { site_id: SITE_A.id, on_hand: 5 },
+            },
+          ],
+          total: 1,
+        });
+      }
+      if (url.startsWith('/api/v1/parts?')) {
+        return json({
+          items: [
+            {
+              id: 'seal',
+              code: 'SEAL-1',
+              name: 'Shaft seal',
+              unit_code: 'PCS',
+              stock: [{ site_id: 'elsewhere', on_hand: 9 }],
+            },
+          ],
+          total: 1,
+        });
+      }
+      return undefined;
+    };
+  }
+
+  test('net use per part and each entry; only those who execute change it', async () => {
+    woServer('manager', {
+      extra: partsExtra([
+        moved(),
+        moved({ movement_type: 'return', quantity: 0.5 }),
+        moved({ part_id: 'p2', part_code: 'SEAL-1', part_name: 'Shaft seal', quantity: -1 }),
+      ]),
+    });
+    renderApp(`/work-orders/${WO_ID}`);
+    const panel = (await screen.findByRole('heading', { name: 'Parts' })).closest(
+      'section',
+    ) as HTMLElement;
+    expect(await within(panel).findByText('1.5 PCS used')).toBeTruthy();
+    expect(within(panel).getByText('1 PCS used')).toBeTruthy();
+    expect(within(panel).getByText(/Returned 0.5 PCS of BRG-6204/)).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'Use part' })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'Return BRG-6204' })).toBeTruthy();
+    cleanup();
+
+    // A technician who is not the assignee only reads.
+    woServer('technician', { extra: partsExtra([moved()]) });
+    renderApp(`/work-orders/${WO_ID}`);
+    expect(await screen.findByText('2 PCS used')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Use part' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Return BRG-6204' })).toBeNull();
+  });
+
+  test('nothing used yet says so', async () => {
+    woServer('manager');
+    renderApp(`/work-orders/${WO_ID}`);
+    expect(await screen.findByText('No parts used yet.')).toBeTruthy();
+  });
+
+  test('use a part: the asset’s parts first, or search; too little stock is explained', async () => {
+    let refuse = true;
+    const requests = woServer('manager', {
+      workOrders: [wo({ asset_id: 'a1', asset_code: 'P-101', asset_name: 'Feed pump' })],
+      extra: partsExtra([], () => {
+        if (refuse) {
+          refuse = false;
+          return json(
+            { error: { code: 'INSUFFICIENT_STOCK', message: 'x', details: { on_hand: 1 } } },
+            409,
+          );
+        }
+        return json({}, 201);
+      }),
+    });
+    renderApp(`/work-orders/${WO_ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Use part' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Use a part' });
+    expect(within(dialog).getByText('Parts for this asset')).toBeTruthy();
+    expect(await within(dialog).findByText('5 PCS on hand')).toBeTruthy();
+
+    // A search shows the stock of the WO's site only.
+    fireEvent.change(within(dialog).getByLabelText('Search'), { target: { value: 'seal' } });
+    expect(await within(dialog).findByText('SEAL-1 — Shaft seal')).toBeTruthy();
+    expect(within(dialog).getByText('Not stocked')).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText('Search'), { target: { value: '' } });
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Choose BRG-6204' }));
+    fireEvent.change(within(dialog).getByLabelText('Quantity (PCS)'), { target: { value: '2' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Use' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      'Not enough stock: 1 on hand.',
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Use' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const posts = requests.filter((r) => r.method === 'POST');
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.url).toBe(`/api/v1/work-orders/${WO_ID}/parts`);
+    expect(posts[0]?.body).toEqual({
+      op_id: expect.any(String),
+      part_id: PART,
+      movement_type: 'consume',
+      quantity: 2,
+    });
+    const [first, second] = posts.map((r) => (r.body as { op_id: string }).op_id);
+    expect(second).toBe(first);
+  });
+
+  test('return some of what was used', async () => {
+    const requests = woServer('manager', { extra: partsExtra([moved()]) });
+    renderApp(`/work-orders/${WO_ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Return BRG-6204' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Return BRG-6204 to stock' });
+    expect(within(dialog).getByText('This work order used 2 PCS.')).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText('Quantity (PCS)'), { target: { value: '1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Return' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(requests.find((r) => r.method === 'POST')?.body).toEqual({
+      op_id: expect.any(String),
+      part_id: PART,
+      movement_type: 'return',
+      quantity: 1,
+    });
   });
 });
 

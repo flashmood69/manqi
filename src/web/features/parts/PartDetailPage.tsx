@@ -1,7 +1,7 @@
-// One part (PRD INV-01, INV-02; DECISIONS B-61, B-62): its stock in each of the user's sites
-// with the reorder point, and the assets it fits. Admins and Managers edit, archive and
-// restore the part; in their sites they stock it and set the reorder point. `on_hand` changes
-// only through stock movements.
+// One part (PRD INV-01, INV-02; DECISIONS B-61, B-62, B-63): its stock in each of the user's
+// sites with the reorder point, the assets it fits and its stock movements. Admins and
+// Managers edit, archive and restore the part; in their sites they stock it, set the reorder
+// point, receive and adjust. `on_hand` changes only through stock movements.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
@@ -31,7 +31,9 @@ import { formatNumber } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
 import { useSites } from '../assets/common.tsx';
 import { formatQuantity, PARTS_KEY, partsError, StockState } from './common.tsx';
+import { MovementLedger } from './MovementLedger.tsx';
 import { PartFormDialog } from './PartFormDialog.tsx';
+import { StockMovementDialog } from './StockMovementDialog.tsx';
 
 function ReorderPointDialog({
   part,
@@ -118,7 +120,10 @@ function ReorderPointDialog({
   );
 }
 
-type DialogState = { kind: 'edit' } | { kind: 'reorder'; site: Site; stock: PartStock | null };
+type DialogState =
+  | { kind: 'edit' }
+  | { kind: 'reorder'; site: Site; stock: PartStock | null }
+  | { kind: 'receive' | 'adjust'; site: Site };
 
 export function PartDetailPage() {
   const { id = '' } = useParams();
@@ -221,8 +226,8 @@ export function PartDetailPage() {
             <TableBody>
               {stockSites.map((site) => {
                 const stock = data.stock.find((s) => s.site_id === site.id) ?? null;
-                const canStock =
-                  !data.archived_at && can(user, 'parts.manage', { site_id: site.id });
+                const manageSite = can(user, 'parts.manage', { site_id: site.id });
+                const canStock = !data.archived_at && manageSite;
                 return (
                   <TableRow key={site.id}>
                     <TableCell>
@@ -238,16 +243,38 @@ export function PartDetailPage() {
                       <StockState stock={stock} />
                     </TableCell>
                     <TableCell className="text-right">
-                      {canStock && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setDialog({ kind: 'reorder', site, stock })}
-                          aria-label={`${stock ? t('parts.set_reorder_point') : t('parts.stock_here')} ${site.code}`}
-                        >
-                          {stock ? t('parts.set_reorder_point') : t('parts.stock_here')}
-                        </Button>
-                      )}
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {canStock && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setDialog({ kind: 'receive', site })}
+                            aria-label={`${t('parts.receive')} ${site.code}`}
+                          >
+                            {t('parts.receive')}
+                          </Button>
+                        )}
+                        {manageSite && stock && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setDialog({ kind: 'adjust', site })}
+                            aria-label={`${t('parts.adjust')} ${site.code}`}
+                          >
+                            {t('parts.adjust')}
+                          </Button>
+                        )}
+                        {canStock && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setDialog({ kind: 'reorder', site, stock })}
+                            aria-label={`${stock ? t('parts.set_reorder_point') : t('parts.stock_here')} ${site.code}`}
+                          >
+                            {stock ? t('parts.set_reorder_point') : t('parts.stock_here')}
+                          </Button>
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
@@ -277,7 +304,17 @@ export function PartDetailPage() {
         )}
       </section>
 
+      <MovementLedger partId={data.id} sites={sites.data?.items ?? []} />
+
       {dialog?.kind === 'edit' && <PartFormDialog part={data} onClose={() => setDialog(null)} />}
+      {(dialog?.kind === 'receive' || dialog?.kind === 'adjust') && (
+        <StockMovementDialog
+          part={data}
+          site={dialog.site}
+          kind={dialog.kind}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog?.kind === 'reorder' && (
         <ReorderPointDialog
           part={data}

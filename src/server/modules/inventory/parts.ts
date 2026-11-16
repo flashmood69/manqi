@@ -2,11 +2,11 @@
 // Parts are global: staff read them (`parts_catalog.view`), Admins and Managers change them
 // (`parts_catalog.manage`). Stock belongs to a site: its staff read it (`parts.view`), its
 // Admins and Managers stock a part there and set the reorder point (`parts.manage`).
-// `on_hand` is changed only by stock movements (next M7 task), never here.
+// `on_hand` is changed only by stock movements (movements.ts), never here.
 
 import type { Selectable } from 'kysely';
 import { sql } from 'kysely';
-import { isLowStock } from '../../../shared/domain/inventory.ts';
+import { isLowStock, nextLowSince } from '../../../shared/domain/inventory.ts';
 import { can } from '../../../shared/domain/permissions.ts';
 import { AppError } from '../../../shared/errors.ts';
 import { newId } from '../../../shared/ids.ts';
@@ -373,7 +373,8 @@ export async function setPartArchived(
 
 /**
  * Stocks the part in the site (no stock row yet, no `version`) or changes its reorder point
- * (`version` must match). A cleared reorder point also clears `low_since` (B-61).
+ * (`version` must match). `low_since` follows the new reorder point: it starts when the stock
+ * becomes low and clears when it is not (B-61, B-63).
  */
 export async function setPartStock(
   ctx: InventoryContext,
@@ -417,6 +418,7 @@ export async function setPartStock(
           part_id: partId,
           site_id: siteId,
           reorder_point: input.reorder_point,
+          low_since: nextLowSince(0, input.reorder_point, null, ctx.now),
           created_at: ctx.now,
           updated_at: ctx.now,
         })
@@ -436,7 +438,7 @@ export async function setPartStock(
       .updateTable('part_stock')
       .set({
         reorder_point: input.reorder_point,
-        ...(input.reorder_point === null ? { low_since: null } : {}),
+        low_since: nextLowSince(current.on_hand, input.reorder_point, current.low_since, ctx.now),
         version: current.version + 1,
         updated_at: ctx.now,
       })

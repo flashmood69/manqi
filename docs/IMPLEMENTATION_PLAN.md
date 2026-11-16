@@ -162,7 +162,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 - [x] Migration: `parts`, `part_stock`, `asset_parts`, `stock_movements`.
 - [x] Parts catalog + search, asset links, stock per site, reorder point.
-- [ ] Movements: receive, adjust (reason), consume and return from WO (idempotent by `op_id`; relative update of `on_hand` in the same transaction as the ledger row); negative-stock rule.
+- [x] Movements: receive, adjust (reason), consume and return from WO (idempotent by `op_id`; relative update of `on_hand` in the same transaction as the ledger row); negative-stock rule. (DECISIONS B-63: `POST /parts/:id/movements`, `POST /work-orders/:id/parts`; archived parts are used up but not received; `low_since` kept by every change; parallel consumption tested in `tests/integration/stock-movements.test.ts`.)
 - [ ] `inventory.low_stock` job with once-per-crossing semantics; low-stock list.
 - [ ] CSV import/export of parts and stock.
 

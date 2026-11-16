@@ -32,6 +32,13 @@ export const ERROR_STATUS = {
   PART_ARCHIVED: 409,
   /** A part with stock movements keeps its unit: its quantities are in it (B-62). */
   UNIT_IN_USE: 409,
+  /**
+   * The movement would take stock below zero and `inventory.allow_negative` is off (B-15);
+   * `details.on_hand` is the current stock.
+   */
+  INSUFFICIENT_STOCK: 409,
+  /** A return exceeds what the work order used of the part; `details.used` says how much. */
+  RETURN_EXCEEDS_USE: 409,
   /** An asset with children that are not archived cannot be archived (B-33). */
   HAS_ACTIVE_CHILDREN: 409,
   /** An asset under an archived parent cannot be restored (B-33). */
