@@ -76,7 +76,7 @@ The verification step can be switched off per installation (`wo.require_verifica
 
 ### B-03 Planning and scheduling detail (closes OD-03) — Accepted
 
-Release 1 planning fields on a WO: `assignee_id` (one technician), `planned_start_on`, `due_on`, `estimated_minutes`, `priority`, required parts (free list from asset's linked parts, informational). Views: backlog list (filter by site, status, priority, due, assignee), "my work" list, and a simple week calendar per site showing WOs by `planned_start_on`. No resource-capacity leveling, crews, or drag-and-drop scheduling board in release 1.
+Release 1 planning fields on a WO: `assignee_id` (one technician), `planned_start_on`, `due_on`, `estimated_minutes`, `priority`, required parts (free list from asset's linked parts, informational; clarified by B-61: the list is the asset's links, read when shown, not stored on the WO). Views: backlog list (filter by site, status, priority, due, assignee), "my work" list, and a simple week calendar per site showing WOs by `planned_start_on`. No resource-capacity leveling, crews, or drag-and-drop scheduling board in release 1.
 
 ### B-04 Required completion data (closes OD-04) — Accepted
 
@@ -158,7 +158,7 @@ WCAG 2.2 level AA for all screens; automated axe checks in e2e on key screens pl
 
 ### B-15 Inventory transactions (closes OD-15) — Accepted
 
-One stock record per part per site. Transactions: `receive`, `adjust` (reason required, Manager/Admin), `consume` (from a WO), `return` (to stock, from a WO). Stock can go negative only if `inventory.allow_negative` is on (default off → consumption rejected with a clear error). Quantities have 3 decimals; free-text unit per part. No valuation, purchasing, reservations or multiple bins in release 1.
+One stock record per part per site. Transactions: `receive`, `adjust` (reason required, Manager/Admin), `consume` (from a WO), `return` (to stock, from a WO). Stock can go negative only if `inventory.allow_negative` is on (default off → consumption rejected with a clear error). Quantities have 3 decimals; one unit per part (clarified by B-61: the unit is chosen from the global `unit` lookup, per A-24, instead of free text). No valuation, purchasing, reservations or multiple bins in release 1.
 
 ### B-16 PDF reports (closes OD-16) — Accepted
 
@@ -641,3 +641,16 @@ Implements PM-04 with the B-18 definition (`src/shared/domain/kpi.ts`, `src/serv
 - **Who:** `reports.view` — Admins, and Managers of the site (PRD §13: technicians get the site dashboard and their own workload, not reports).
 - **API:** `GET /pm-compliance?from=&to=&site_id=` (period at most 366 days) answers the period, grace days, totals and the same counts per site; `GET /pm-compliance/work-orders` (same filters, `compliance` = one population, paging, CSV/JSON export) lists the work orders behind the numbers with due date, deadline, completion day and population.
 - **Screen:** *Preventive maintenance › Compliance* (`/pm?view=compliance`): from/to (default the previous calendar month), the site filter of the page, the rate with a one-line explanation, the five counts (each one filters the list), a table per site when there are several, and the work-order list (first 200, export for all).
+
+### B-61 Inventory records — Proposed (2026-11-16)
+
+Settles the records of INV-01–04 and B-15 that ARCHITECTURE §7 leaves open (migration `0014_inventory`). Some points became clear only once the inventory, work-order and lookup pieces were put together, and they clarify earlier text.
+
+- **The catalog is global, stock is per site.** `parts` has no `site_id`, like asset types (A-24); `part_stock` holds one row per part and site (B-15). A part's `code` follows the asset-code format and is unique in the installation, archived parts included, because CSV imports and links match parts by code.
+- **Units come from the `unit` lookup** (clarifies B-15's "free-text unit"). A-24 already makes units one shared vocabulary "to keep reports comparable across sites", and the `unit` lookup list existed with no user. A part's `unit_id` is required; the service checks that it is a `unit` lookup, as it does for criticality.
+- **The ledger is the truth.** `stock_movements` is append-only; `quantity` is the signed change of `on_hand` (receive and return > 0, consume < 0, adjust ≠ 0). An adjustment needs a non-blank `reason`, the other types have none; consume and return name a work order of the same site, the others none. Each movement writes its row and applies `on_hand = on_hand + quantity` in one transaction, so `on_hand` always equals the sum of the ledger (the M7 "Done when" test). The unique `op_id` makes retried and offline commands write once. `occurred_at` is when it happened (offline consumption syncs later), `created_at` when it was stored.
+- **Negative stock is a setting, not a constraint.** `on_hand` has no lower bound in the schema; the service refuses consumption below zero unless `inventory.allow_negative` is on (B-15).
+- **Reorder point:** null means no threshold (the part is never low); otherwise ≥ 0. `low_since` is set only where a reorder point exists; the `inventory.low_stock` job uses it for once-per-crossing notifications (§12).
+- **Part use is not copied into `wo_events`** (clarifies ARCHITECTURE §7, which planned "part event types" there). The ledger rows with `wo_id` already are the work order's part history; a second copy would be a second source of truth. The WO timeline and asset history read them from `stock_movements`.
+- **Required parts are not stored** (clarifies B-03). `asset_parts` links the parts that fit an asset; a WO shows its asset's links as the informational required-parts list. There is no reservation (B-15) and no per-WO list in release 1. The comment in migration `0006_work` that announced "required parts (M7)" columns is superseded; released migrations are not edited.
+- **Asset links are plain rows**, like `request_routes`: unlinking deletes the row (it is a relation, not a business record; the audit event keeps the history).

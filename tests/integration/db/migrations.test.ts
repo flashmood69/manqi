@@ -7,8 +7,11 @@ import {
 } from '../../../src/server/db/errors.ts';
 import { migrateToLatest, pendingMigrations } from '../../../src/server/db/migrate.ts';
 import type {
+  PartStockTable,
+  PartsTable,
   PmSchedulesTable,
   PmTemplatesTable,
+  StockMovementsTable,
   WorkOrdersTable,
   WorkRequestsTable,
 } from '../../../src/server/db/schema.ts';
@@ -18,16 +21,20 @@ import {
   insertApiKey,
   insertApiKeySite,
   insertAsset,
+  insertAssetPart,
   insertAssetType,
   insertAuditEvent,
   insertChecklistItem,
   insertFile,
   insertLookup,
+  insertPart,
+  insertPartStock,
   insertPmSchedule,
   insertPmTemplate,
   insertRequestRoute,
   insertSession,
   insertSite,
+  insertStockMovement,
   insertUser,
   insertUserSite,
   insertWoEvent,
@@ -56,6 +63,7 @@ const ALL_MIGRATIONS = [
   '0011_parent_wo',
   '0012_wo_asset_idx',
   '0013_pm',
+  '0014_inventory',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -88,18 +96,22 @@ describe('0001_platform', () => {
     expect(rows.map((r) => r.table_name)).toEqual([
       'api_key_sites',
       'api_keys',
+      'asset_parts',
       'asset_types',
       'assets',
       'audit_events',
       'files',
       'job_state',
       'lookups',
+      'part_stock',
+      'parts',
       'pm_schedules',
       'pm_templates',
       'request_routes',
       'sessions',
       'settings',
       'sites',
+      'stock_movements',
       'user_sites',
       'users',
       'wo_checklist_items',
@@ -120,6 +132,7 @@ describe('0001_platform', () => {
       'api_keys_key_hash_key',
       'api_keys_op_id_key',
       'api_keys_prefix_key',
+      'asset_parts_part_idx',
       'asset_types_code_key',
       'asset_types_op_id_key',
       'assets_code_key',
@@ -134,6 +147,10 @@ describe('0001_platform', () => {
       'lookups_category_code_key',
       'lookups_list_idx',
       'lookups_op_id_key',
+      'part_stock_part_site_key',
+      'part_stock_site_idx',
+      'parts_code_key',
+      'parts_op_id_key',
       'pm_schedules_asset_idx',
       'pm_schedules_due_idx',
       'pm_schedules_id_site_key',
@@ -147,6 +164,9 @@ describe('0001_platform', () => {
       'sessions_user_idx',
       'sites_code_key',
       'sites_op_id_key',
+      'stock_movements_op_id_key',
+      'stock_movements_stock_idx',
+      'stock_movements_wo_idx',
       'user_sites_site_idx',
       'users_email_key',
       'users_op_id_key',
@@ -1631,6 +1651,228 @@ describe('0013_pm', () => {
       const err = await failure(
         insertWorkOrder(fresh.db, { site_id: site.id, ...full, ...overrides }),
       );
+      expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
+    }
+  });
+});
+
+describe('0014_inventory', () => {
+  const UNKNOWN_ID = '019a8c7e-0000-7000-8000-0000000000fd';
+
+  /** Awaits `insert` and returns the error it throws, or null. */
+  async function failure(insert: Promise<unknown>): Promise<unknown> {
+    return insert.then(
+      () => null,
+      (e: unknown) => e,
+    );
+  }
+
+  async function unitLookup() {
+    return insertLookup(fresh.db, { category: 'unit' });
+  }
+
+  test('parts: defaults; code upper-case and unique, archived included; unit exists', async () => {
+    const unit = await unitLookup();
+    const part = await insertPart(fresh.db, { unit_id: unit.id });
+    expect(part).toMatchObject({
+      unit_id: unit.id,
+      search_text: '',
+      version: 1,
+      archived_at: null,
+      op_id: null,
+    });
+
+    const checks: [Partial<Insertable<PartsTable>>, string][] = [
+      [{ code: 'abc' }, 'parts_code_check'],
+      [{ code: '-ABC' }, 'parts_code_check'],
+      [{ code: 'A'.repeat(33) }, 'parts_code_check'],
+      [{ name: '' }, 'parts_name_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(insertPart(fresh.db, { unit_id: unit.id, ...overrides }));
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+
+    const opId = newId();
+    const archived = await insertPart(fresh.db, {
+      unit_id: unit.id,
+      op_id: opId,
+      archived_at: FACTORY_NOW,
+    });
+    const uniques: [Partial<Insertable<PartsTable>>, string][] = [
+      [{ code: part.code }, 'parts_code_key'],
+      [{ code: archived.code }, 'parts_code_key'],
+      [{ op_id: opId }, 'parts_op_id_key'],
+    ];
+    for (const [overrides, constraint] of uniques) {
+      const err = await failure(insertPart(fresh.db, { unit_id: unit.id, ...overrides }));
+      expect(isUniqueViolation(err, constraint), constraint).toBe(true);
+    }
+
+    expect(
+      isForeignKeyViolation(
+        await failure(insertPart(fresh.db, { unit_id: UNKNOWN_ID })),
+        'parts_unit_id_fkey',
+      ),
+    ).toBe(true);
+  });
+
+  test('part_stock: one row per part and site; exact quantities; may go negative', async () => {
+    const site = await insertSite(fresh.db);
+    const part = await insertPart(fresh.db, { unit_id: (await unitLookup()).id });
+    const stock = await insertPartStock(fresh.db, { part_id: part.id, site_id: site.id });
+    expect(stock).toMatchObject({
+      on_hand: 0,
+      reorder_point: null,
+      low_since: null,
+      version: 1,
+    });
+    // numeric(14,3) round-trips exactly and comes back as a number (§6.1).
+    const other = await insertSite(fresh.db);
+    expect(
+      await insertPartStock(fresh.db, {
+        part_id: part.id,
+        site_id: other.id,
+        on_hand: -2.125,
+        reorder_point: 10.5,
+        low_since: FACTORY_NOW,
+      }),
+    ).toMatchObject({ on_hand: -2.125, reorder_point: 10.5, low_since: FACTORY_NOW });
+
+    expect(
+      isUniqueViolation(
+        await failure(insertPartStock(fresh.db, { part_id: part.id, site_id: site.id })),
+        'part_stock_part_site_key',
+      ),
+    ).toBe(true);
+
+    const third = await insertSite(fresh.db);
+    const checks: [Partial<Insertable<PartStockTable>>, string][] = [
+      [{ reorder_point: -1 }, 'part_stock_reorder_point_check'],
+      [{ low_since: FACTORY_NOW }, 'part_stock_low_since_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(
+        insertPartStock(fresh.db, { part_id: part.id, site_id: third.id, ...overrides }),
+      );
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+
+    const fks: [Partial<Insertable<PartStockTable>>, string][] = [
+      [{ part_id: UNKNOWN_ID }, 'part_stock_part_id_fkey'],
+      [{ site_id: UNKNOWN_ID }, 'part_stock_site_id_fkey'],
+    ];
+    for (const [overrides, constraint] of fks) {
+      const err = await failure(
+        insertPartStock(fresh.db, { part_id: part.id, site_id: third.id, ...overrides }),
+      );
+      expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
+    }
+  });
+
+  test('asset_parts: links an existing asset and part once', async () => {
+    const site = await insertSite(fresh.db);
+    const asset = await insertAsset(fresh.db, { site_id: site.id });
+    const part = await insertPart(fresh.db, { unit_id: (await unitLookup()).id });
+    expect(await insertAssetPart(fresh.db, { asset_id: asset.id, part_id: part.id })).toEqual({
+      asset_id: asset.id,
+      part_id: part.id,
+      created_at: FACTORY_NOW,
+    });
+    expect(
+      isUniqueViolation(
+        await failure(insertAssetPart(fresh.db, { asset_id: asset.id, part_id: part.id })),
+        'asset_parts_pkey',
+      ),
+    ).toBe(true);
+    const fks: [{ asset_id: string; part_id: string }, string][] = [
+      [{ asset_id: UNKNOWN_ID, part_id: part.id }, 'asset_parts_asset_id_fkey'],
+      [{ asset_id: asset.id, part_id: UNKNOWN_ID }, 'asset_parts_part_id_fkey'],
+    ];
+    for (const [values, constraint] of fks) {
+      const err = await failure(insertAssetPart(fresh.db, values));
+      expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
+    }
+  });
+
+  test('stock_movements: each type with its sign, reason and work order', async () => {
+    const site = await insertSite(fresh.db);
+    const user = await insertUser(fresh.db);
+    const part = await insertPart(fresh.db, { unit_id: (await unitLookup()).id });
+    await insertPartStock(fresh.db, { part_id: part.id, site_id: site.id });
+    const wo = await insertWorkOrder(fresh.db, { site_id: site.id });
+    const refs = { part_id: part.id, site_id: site.id, user_id: user.id };
+
+    expect(await insertStockMovement(fresh.db, { ...refs, quantity: 12.5 })).toMatchObject({
+      movement_type: 'receive',
+      quantity: 12.5,
+      reason: null,
+      wo_id: null,
+      op_id: null,
+      occurred_at: FACTORY_NOW,
+    });
+    const valid: Partial<Insertable<StockMovementsTable>>[] = [
+      { movement_type: 'adjust', quantity: -0.001, reason: 'Counted' },
+      { movement_type: 'adjust', quantity: 3, reason: 'Found in store' },
+      { movement_type: 'consume', quantity: -2, wo_id: wo.id },
+      { movement_type: 'return', quantity: 1, wo_id: wo.id },
+    ];
+    for (const overrides of valid) {
+      expect(await insertStockMovement(fresh.db, { ...refs, ...overrides })).toMatchObject(
+        overrides,
+      );
+    }
+
+    const checks: [Partial<Insertable<StockMovementsTable>>, string][] = [
+      [{ movement_type: 'transfer' as never }, 'stock_movements_type_check'],
+      [{ quantity: 0 }, 'stock_movements_quantity_check'],
+      [{ quantity: -1 }, 'stock_movements_quantity_check'],
+      [{ movement_type: 'adjust', quantity: 0, reason: 'x' }, 'stock_movements_quantity_check'],
+      [{ movement_type: 'consume', quantity: 1, wo_id: wo.id }, 'stock_movements_quantity_check'],
+      [{ movement_type: 'return', quantity: -1, wo_id: wo.id }, 'stock_movements_quantity_check'],
+      [{ movement_type: 'adjust', quantity: 1 }, 'stock_movements_reason_check'],
+      [{ movement_type: 'adjust', quantity: 1, reason: '  ' }, 'stock_movements_reason_check'],
+      [{ reason: 'Delivery' }, 'stock_movements_reason_check'],
+      [{ movement_type: 'consume', quantity: -1 }, 'stock_movements_wo_check'],
+      [{ movement_type: 'return', quantity: 1 }, 'stock_movements_wo_check'],
+      [{ wo_id: wo.id }, 'stock_movements_wo_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(insertStockMovement(fresh.db, { ...refs, ...overrides }));
+      expect(isCheckViolation(err, constraint), JSON.stringify(overrides)).toBe(true);
+    }
+
+    // A retried command cannot write its movement twice.
+    const opId = newId();
+    await insertStockMovement(fresh.db, { ...refs, op_id: opId });
+    expect(
+      isUniqueViolation(
+        await failure(insertStockMovement(fresh.db, { ...refs, op_id: opId })),
+        'stock_movements_op_id_key',
+      ),
+    ).toBe(true);
+  });
+
+  test('stock_movements: stock row, work order of the same site and user must exist', async () => {
+    const site = await insertSite(fresh.db);
+    const other = await insertSite(fresh.db);
+    const user = await insertUser(fresh.db);
+    const part = await insertPart(fresh.db, { unit_id: (await unitLookup()).id });
+    await insertPartStock(fresh.db, { part_id: part.id, site_id: site.id });
+    await insertPartStock(fresh.db, { part_id: part.id, site_id: other.id });
+    const otherWo = await insertWorkOrder(fresh.db, { site_id: other.id });
+    const unstocked = await insertSite(fresh.db);
+    const refs = { part_id: part.id, site_id: site.id, user_id: user.id };
+
+    const fks: [Partial<Insertable<StockMovementsTable>>, string][] = [
+      [{ site_id: unstocked.id }, 'stock_movements_stock_fkey'],
+      [{ part_id: UNKNOWN_ID }, 'stock_movements_stock_fkey'],
+      [{ user_id: UNKNOWN_ID }, 'stock_movements_user_id_fkey'],
+      [{ movement_type: 'consume', quantity: -1, wo_id: otherWo.id }, 'stock_movements_wo_fkey'],
+      [{ movement_type: 'consume', quantity: -1, wo_id: UNKNOWN_ID }, 'stock_movements_wo_fkey'],
+    ];
+    for (const [overrides, constraint] of fks) {
+      const err = await failure(insertStockMovement(fresh.db, { ...refs, ...overrides }));
       expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
     }
   });

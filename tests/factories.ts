@@ -8,18 +8,22 @@ import type { Db } from '../src/server/db/connection.ts';
 import type {
   ApiKeySitesTable,
   ApiKeysTable,
+  AssetPartsTable,
   AssetsTable,
   AssetTypesTable,
   AuditEventsTable,
   FilesTable,
   JobStateTable,
   LookupsTable,
+  PartStockTable,
+  PartsTable,
   PmSchedulesTable,
   PmTemplatesTable,
   RequestRoutesTable,
   SessionsTable,
   SettingsTable,
   SitesTable,
+  StockMovementsTable,
   UserSitesTable,
   UsersTable,
   WoChecklistItemsTable,
@@ -398,6 +402,77 @@ export async function insertPmSchedule(
       next_due_on: '2026-12-01',
       created_at: FACTORY_NOW,
       updated_at: FACTORY_NOW,
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+/** Needs a `unit` lookup: pass one as `unit_id`. */
+export async function insertPart(
+  db: Db,
+  values: Pick<Insertable<PartsTable>, 'unit_id'> & Partial<Insertable<PartsTable>>,
+): Promise<Selectable<PartsTable>> {
+  const suffix = unique().toUpperCase();
+  return db
+    .insertInto('parts')
+    .values({
+      id: newId(),
+      code: `P${suffix}`,
+      name: `Part ${suffix}`,
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertPartStock(
+  db: Db,
+  values: Pick<Insertable<PartStockTable>, 'part_id' | 'site_id'> &
+    Partial<Insertable<PartStockTable>>,
+): Promise<Selectable<PartStockTable>> {
+  return db
+    .insertInto('part_stock')
+    .values({
+      id: newId(),
+      reorder_point: null,
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertAssetPart(
+  db: Db,
+  values: Insertable<AssetPartsTable>,
+): Promise<Selectable<AssetPartsTable>> {
+  return db
+    .insertInto('asset_parts')
+    .values({ created_at: FACTORY_NOW, ...values })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+/** A receipt of 1 by default; the stock row must exist. Writes the ledger row only. */
+export async function insertStockMovement(
+  db: Db,
+  values: Pick<Insertable<StockMovementsTable>, 'part_id' | 'site_id' | 'user_id'> &
+    Partial<Insertable<StockMovementsTable>>,
+): Promise<Selectable<StockMovementsTable>> {
+  return db
+    .insertInto('stock_movements')
+    .values({
+      id: newId(),
+      movement_type: 'receive',
+      quantity: 1,
+      reason: null,
+      wo_id: null,
+      occurred_at: FACTORY_NOW,
+      created_at: FACTORY_NOW,
       ...values,
     })
     .returningAll()

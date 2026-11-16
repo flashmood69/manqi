@@ -8,6 +8,7 @@ import type { ColumnType, Generated } from 'kysely';
 import type { UserRole } from '../../shared/domain/permissions.ts';
 import type { FileMimeType } from '../../shared/files.ts';
 import type { AssetKind, AssetStatus } from '../../shared/schemas/assets.ts';
+import type { StockMovementType } from '../../shared/schemas/inventory.ts';
 import type { LookupCategory } from '../../shared/schemas/lookups.ts';
 import type { PmIntervalUnit, PmRecurrence, PmTriggerType } from '../../shared/schemas/pm.ts';
 import type { RequestSource, RequestStatus } from '../../shared/schemas/requests.ts';
@@ -44,6 +45,10 @@ export type Database = {
   wo_events: WoEventsTable;
   pm_templates: PmTemplatesTable;
   pm_schedules: PmSchedulesTable;
+  parts: PartsTable;
+  part_stock: PartStockTable;
+  asset_parts: AssetPartsTable;
+  stock_movements: StockMovementsTable;
 };
 
 export type SettingsTable = {
@@ -408,4 +413,62 @@ export type PmSchedulesTable = {
   created_at: WithDefault<Date>;
   updated_at: WithDefault<Date>;
   archived_at: Date | null;
+};
+
+/** The global parts catalog (0014, B-15, B-61). */
+export type PartsTable = {
+  id: string;
+  op_id: WithDefault<string | null>;
+  /** Unique, archived rows included; upper-case like asset codes. */
+  code: string;
+  name: string;
+  /** A `unit` lookup. */
+  unit_id: string;
+  /** Lower-case code and name for ILIKE search, written by the service. */
+  search_text: WithDefault<string>;
+  version: WithDefault<number>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+  archived_at: Date | null;
+};
+
+/** Stock of one part in one site (0014, B-15); `on_hand` = sum of its ledger rows. */
+export type PartStockTable = {
+  id: string;
+  part_id: string;
+  site_id: string;
+  /** Changed only with a relative update next to its ledger row; may be negative (B-15). */
+  on_hand: WithDefault<number>;
+  /** Null: no low-stock threshold. */
+  reorder_point: number | null;
+  /** Start of the current low-stock crossing (`inventory.low_stock` job). */
+  low_since: WithDefault<Date | null>;
+  version: WithDefault<number>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+};
+
+/** Parts that fit an asset (0014, INV-01). */
+export type AssetPartsTable = {
+  asset_id: string;
+  part_id: string;
+  created_at: WithDefault<Date>;
+};
+
+/** The append-only stock ledger (0014, B-15, B-61). */
+export type StockMovementsTable = {
+  id: string;
+  op_id: WithDefault<string | null>;
+  part_id: string;
+  site_id: string;
+  movement_type: StockMovementType;
+  /** Signed change of `on_hand`: negative for consume, positive for receive and return. */
+  quantity: number;
+  /** Required exactly for adjustments. */
+  reason: string | null;
+  /** The work order (same site); set exactly for consume and return. */
+  wo_id: string | null;
+  user_id: string;
+  occurred_at: Date;
+  created_at: WithDefault<Date>;
 };
