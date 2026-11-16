@@ -62,6 +62,8 @@ const ACCESS: Record<string, Access> = {
   // managers of the site change them (§13 rows 3–4, B-33).
   'GET /api/v1/assets': ALL,
   'GET /api/v1/assets/:id': ALL,
+  // Maintenance history: staff of the site (§13 "view assets and history", B-54).
+  'GET /api/v1/assets/:id/history': STAFF,
   // Scanned labels: every role, resolved per site (B-29). Labels: admins and managers (§13).
   'GET /api/v1/assets/resolve': ALL,
   'GET /api/v1/assets/:id/qr.svg': ADMIN_MANAGER,

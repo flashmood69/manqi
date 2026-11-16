@@ -8,6 +8,7 @@ import { can } from '../../../shared/domain/permissions.ts';
 import { AppError } from '../../../shared/errors.ts';
 import type { AssetListItem } from '../../../shared/schemas/assets.ts';
 import {
+  assetHistoryQuerySchema,
   assetLabelQuerySchema,
   assetListQuerySchema,
   assetResolveQuerySchema,
@@ -23,6 +24,7 @@ import { EXPORT_MAX_ROWS, fileStamp, sendExport } from '../../http/export.ts';
 import { runImport } from '../../import/framework.ts';
 import { IMPORT_BODY_LIMIT } from '../sites/routes.ts';
 import { assetCsv, assetsImporter, customFieldColumns } from './csv.ts';
+import { assetHistory } from './history.ts';
 import { assetLabelSheet, assetQrSvg, resolveAssetCode } from './labels.ts';
 import {
   createAsset,
@@ -122,6 +124,14 @@ export async function assetsRoutes(
     const user = authorize(request, 'assets.view_basic');
     const { id } = idParamsSchema.parse(request.params);
     return getAsset({ db, now: request.now, user }, id);
+  });
+
+  // Maintenance history (AST-05, B-54): staff of the asset's site; requesters see no history.
+  app.get('/assets/:id/history', async (request) => {
+    const user = authorize(request, 'assets.view');
+    const { id } = idParamsSchema.parse(request.params);
+    const query = assetHistoryQuerySchema.parse(request.query);
+    return assetHistory({ db, now: request.now, user }, id, query);
   });
 
   app.post('/assets', async (request, reply) => {

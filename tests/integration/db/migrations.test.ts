@@ -47,6 +47,7 @@ const ALL_MIGRATIONS = [
   '0009_labor_checklist_results',
   '0010_failure_codes',
   '0011_parent_wo',
+  '0012_wo_asset_idx',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -139,6 +140,7 @@ describe('0001_platform', () => {
       'wo_events_file_id_key',
       'wo_events_op_id_key',
       'wo_events_wo_idx',
+      'work_orders_asset_idx',
       'work_orders_assignee_idx',
       'work_orders_id_site_key',
       'work_orders_number_key',

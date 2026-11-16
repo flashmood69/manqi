@@ -9,6 +9,7 @@ import {
   textSchema,
   versionSchema,
 } from './common.ts';
+import type { WoKind, WoStatus } from './work-orders.ts';
 
 /** Locations (building, floor, area) hold equipment; equipment holds components. */
 export const ASSET_KINDS = ['location', 'equipment', 'component'] as const;
@@ -156,3 +157,45 @@ export const assetLabelQuerySchema = assetListQuerySchema
     start: z.coerce.number().int().min(1).max(LABELS_PER_SHEET).default(1),
   });
 export type AssetLabelQuery = z.infer<typeof assetLabelQuerySchema>;
+
+/**
+ * An entry of an asset's maintenance history (PRD AST-05, DECISIONS B-54), newest first:
+ * - `work_order_created`: a work order of the asset (corrective or preventive);
+ * - `work_order_status`: a milestone of one — completed, verified, cancelled or reopened;
+ * - `asset_status`: the asset's status changed (B-34);
+ * - `asset_lifecycle`: the asset was created, archived or restored.
+ */
+export const ASSET_HISTORY_TYPES = [
+  'work_order_created',
+  'work_order_status',
+  'asset_status',
+  'asset_lifecycle',
+] as const;
+export type AssetHistoryType = (typeof ASSET_HISTORY_TYPES)[number];
+
+export type AssetHistoryEntry = {
+  id: string;
+  type: AssetHistoryType;
+  occurred_at: string;
+  /** Who did it; null for system actions (imports, the demo seed). */
+  actor_name: string | null;
+  /** The work order (work-order entries only), with its current status. */
+  wo_id: string | null;
+  wo_number: number | null;
+  wo_title: string | null;
+  wo_kind: WoKind | null;
+  wo_status: WoStatus | null;
+  /** Work-order statuses for `work_order_status`, asset statuses for `asset_status`. */
+  from_status: string | null;
+  to_status: string | null;
+  /** `asset_lifecycle` only. */
+  action: 'create' | 'archive' | 'restore' | null;
+  /** A reason, completion note or status note. */
+  note: string | null;
+};
+
+export const assetHistoryQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type AssetHistoryQuery = z.infer<typeof assetHistoryQuerySchema>;

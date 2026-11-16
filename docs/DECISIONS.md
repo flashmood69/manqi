@@ -359,7 +359,7 @@ Refines PRD AST-03 and AST-06.
 ### B-35 Asset screens — Accepted (2026-11-15)
 
 - **One page `/assets`** with a List | Tree switch. The list searches code, name and field values and filters by site (default: all of the user's sites), kind, status, type and criticality, sorts per B-34 and pages by 50. The tree shows one site at a time and loads one level per expand (at most 500 children per level; a note points to the list beyond that). View, filters and page are kept in the URL.
-- **Detail page `/assets/:id`:** breadcrumb from the site down to the parent, status, kind, type, criticality, custom fields (dates as calendar days, never shifted; created/changed instants in the site's time zone), children, and a history placeholder until M5. Admins and Managers of the site edit, change status, archive/restore and add assets below it.
+- **Detail page `/assets/:id`:** breadcrumb from the site down to the parent, status, kind, type, criticality, custom fields (dates as calendar days, never shifted; created/changed instants in the site's time zone), children, and the maintenance history (M5, B-54). Admins and Managers of the site edit, change status, archive/restore and add assets below it.
 - **Create/edit is a dialog.** The parent is chosen by searching the asset's site; only kinds that may hold the asset are offered (B-33). Editing the code warns that printed labels must be reprinted.
 - **API support:** staff list and detail responses carry `has_children` (active children exist), and `GET /assets/:id` carries `ancestors` (`id`, `code`, `name`, top first). Requesters' reduced view is unchanged.
 - **Requesters have no Assets section** in the navigation (sidebar and phone bar). They pick an asset on the request form (M4, B-29), which uses their reduced view.
@@ -549,4 +549,19 @@ Completes the B-02 close-out on top of the transitions (B-41) and the completion
 - **Who completed and verified, and when,** come from the timeline: the latest `wo_events` change to `completed` (the completer B-41 already uses for `wo.verify_not_self`) and to `verified`. No `completed_at`/`verified_at` columns: they would duplicate the timeline, and the B-18 MTTR needs the in-progress and on-hold times from it anyway (M9).
 - **Screens:** the detail page shows "Completed by Tom Tech, 16 Nov 2026, 09:00 · Verified by Mia Manager, …" (after a reopen, only the latest completion). *Verify* asks first in a dialog naming the completer ("Verifying closes the work order for good") with an optional note, because it is final. A closed WO offers *Create follow-up* to those who may create corrective work in its site: the work-order form, fixed to the parent's site, with its asset and category and the title "Follow-up: <title>" (at most 80 characters) prefilled, all editable; the new WO opens after saving. A follow-up shows "Follow-up of WO-000007" as a link; the parent lists its follow-ups under *Follow-up work*.
 - Reopen (Managers and Admins, reason required) and verify (verifier ≠ completer) are unchanged from B-39/B-41; completing again after a reopen runs the completion rules again with the stored failure codes (B-52).
+
+### B-54 Asset maintenance history — Proposed (2026-11-16)
+
+Implements AST-05 and the history panel promised by B-34 and B-35 (`src/server/modules/assets/history.ts`, `src/web/features/assets/AssetHistory.tsx`).
+
+- **API:** `GET /assets/:id/history?limit=50&offset=0` (limit 1–200) answers `{ items, total }`, newest first (`occurred_at desc, id desc`). For Admins, Managers and Technicians of the asset's site (`assets.view`; PRD §13 "view assets and history"); Requesters `403`; another site's asset `404`. Archived assets keep their history.
+- **Entries**, read with one parameterized `UNION ALL` over existing records (no new table):
+  - `work_order_created` — every work order of this asset, corrective and preventive (the PRD's "PM activity"), with number, title, kind, current status and creator;
+  - `work_order_status` — the milestones of those work orders: changes to completed, verified, cancelled, and reopening (completed → in progress), with the user and the reason or completion note. Starting, holding, resuming, notes, labor and photos stay on the work order's own timeline;
+  - `asset_status` — the `asset.status` audit events (from, to, note), including imports and the seed, shown as "System";
+  - `asset_lifecycle` — `asset.create`, `asset.archive`, `asset.restore`.
+  Field edits (`asset.update`) stay in the audit log for Managers (B-24); only `from`, `to` and `note` are read from audit details.
+- **Only this asset:** a location's history does not include its equipment's work orders; a roll-up over the subtree can come with the asset-history report (M9), which also brings CSV/JSON/PDF export (B-10, B-16) on top of the same query.
+- **Index:** migration `0012_wo_asset_idx` adds `work_orders(asset_id)` — the composite foreign key does not index it, and at the reference workload (200,000 work orders) the history would otherwise scan the table.
+- **Screen:** *Maintenance history* on the asset page (staff only): date in the site's time zone, who ("System" for system actions), "WO-000007 Replace seal: completed" (the number links to the work order), "Status Operational → Down", "Asset archived", and the note underneath; 50 entries at a time with *Show more*; "No history yet." when empty.
 

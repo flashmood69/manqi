@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { AssetHistoryEntry } from '../../../shared/schemas/assets.ts';
 import { apiError, json, renderApp } from '../../testing.tsx';
 import { asset, assetServer, HALL, PRESS, PUMP_TYPE, SITE_A } from './fake.ts';
 
@@ -15,7 +16,7 @@ function plant() {
 }
 
 describe('Asset detail', () => {
-  test('where it sits, its fields formatted, children and the history placeholder', async () => {
+  test('where it sits, its fields formatted, children and the history section', async () => {
     assetServer('technician', plant());
     renderApp(`/assets/${PRESS.id}`);
     expect(await screen.findByRole('heading', { level: 1, name: 'Feed pump' })).toBeTruthy();
@@ -33,6 +34,7 @@ describe('Asset detail', () => {
     expect(screen.getAllByText('Nov 15, 2026, 10:00 AM')).toHaveLength(2);
     expect(screen.getByText('Nothing is registered below this asset.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Maintenance history' })).toBeTruthy();
+    expect(await screen.findByText('No history yet.')).toBeTruthy();
     // Technicians only look, and can report a problem (B-29).
     expect(screen.getByRole('link', { name: 'Report a problem' }).getAttribute('href')).toBe(
       `/requests/new?asset=${PRESS.id}`,
@@ -199,5 +201,81 @@ describe('Asset detail', () => {
     renderApp(`/assets/${PRESS.id}`);
     expect(await screen.findByRole('heading', { name: 'Asset not found' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Back to assets' })).toBeTruthy();
+  });
+});
+
+describe('Asset history', () => {
+  const STAMP = '2026-11-15T09:00:00.000Z';
+  function entry(overrides: Partial<AssetHistoryEntry>): AssetHistoryEntry {
+    return {
+      id: crypto.randomUUID(),
+      type: 'asset_lifecycle',
+      occurred_at: STAMP,
+      actor_name: null,
+      wo_id: null,
+      wo_number: null,
+      wo_title: null,
+      wo_kind: null,
+      wo_status: null,
+      from_status: null,
+      to_status: null,
+      action: null,
+      note: null,
+      ...overrides,
+    };
+  }
+
+  test('work orders link to their pages; status changes and lifecycle read as sentences; more pages load', async () => {
+    const first = [
+      entry({
+        type: 'asset_status',
+        from_status: 'operational',
+        to_status: 'down',
+        note: 'Bearing noise',
+        actor_name: 'Mia Manager',
+      }),
+      entry({
+        type: 'work_order_status',
+        wo_id: 'w1',
+        wo_number: 7,
+        wo_title: 'Replace seal',
+        wo_kind: 'corrective',
+        wo_status: 'completed',
+        from_status: 'completed',
+        to_status: 'in_progress',
+        note: 'Still drips',
+        actor_name: 'Mia Manager',
+      }),
+      entry({
+        type: 'work_order_created',
+        wo_id: 'w2',
+        wo_number: 8,
+        wo_title: 'Monthly check',
+        wo_kind: 'preventive',
+        wo_status: 'open',
+      }),
+    ];
+    const requests = assetServer('technician', plant(), {
+      onWrite: (req) => {
+        if (!req.url.includes('/history')) return undefined;
+        return req.url.includes('offset=0')
+          ? json({ items: first, total: 4 })
+          : json({ items: [entry({ action: 'create' })], total: 4 });
+      },
+    });
+    renderApp(`/assets/${PRESS.id}`);
+    expect(await screen.findByText('Status Operational → Down')).toBeTruthy();
+    expect(screen.getByText('Bearing noise')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'WO-000007' }).getAttribute('href')).toBe(
+      '/work-orders/w1',
+    );
+    expect(screen.getByText('reopened')).toBeTruthy();
+    expect(screen.getByText('created (Preventive)')).toBeTruthy();
+    expect(screen.getAllByText(/· System$/)).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(await screen.findByText('Asset created')).toBeTruthy();
+    expect(requests.some((r) => r.url.endsWith('/history?limit=50&offset=3'))).toBe(true);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull());
   });
 });

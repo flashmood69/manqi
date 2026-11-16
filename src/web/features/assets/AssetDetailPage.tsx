@@ -1,4 +1,4 @@
-// /assets/:id: one asset with where it sits, its fields, children and (from M5) its history.
+// /assets/:id: one asset with where it sits, its fields, children and its maintenance history.
 // Admins and Managers of the site can edit, change the status, archive and add children.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,6 +15,7 @@ import { ApiError, api } from '../../lib/api.ts';
 import { formatDay, formatInstant, formatNumber } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
 import { type AssetFormDefaults, AssetFormDialog } from './AssetFormDialog.tsx';
+import { AssetHistory } from './AssetHistory.tsx';
 import {
   ASSETS_KEY,
   KIND_LABEL,
@@ -261,10 +262,9 @@ export function AssetDetailPage() {
         </section>
       )}
 
-      <section className="mt-8">
-        <h2 className="text-lg font-semibold">{t('assets.history')}</h2>
-        <p className="mt-2 text-muted-foreground">{t('assets.history_placeholder')}</p>
-      </section>
+      {can(user, 'assets.view', { site_id: asset.site_id }) && (
+        <AssetHistory assetId={asset.id} timeZone={site?.time_zone ?? 'UTC'} />
+      )}
 
       {dialog?.kind === 'edit' && <AssetFormDialog asset={asset} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'child' && (
