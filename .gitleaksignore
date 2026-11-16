@@ -6,3 +6,10 @@
 56f86a114aa031203fc2dc20eccc7b46cb1e12a5:src/shared/schemas/portal.test.ts:generic-api-key:39
 # Invented temporary password returned by a fake API in a component test.
 155d01aabbf50c3e4be874cdaed46fdd232bcbfd:src/web/admin/ImportExport.test.tsx:generic-api-key:183
+# Invented Web Push test values (DECISIONS B-68): a fake browser subscription's p256dh/auth keys
+# and a fake VAPID public key (the bytes 1–32 in base64url). Not keys of any real browser or server.
+d9274c04cc93df92151b93ff97b21e483b0aa518:src/web/features/notifications/PushSettings.test.tsx:generic-api-key:9
+d9274c04cc93df92151b93ff97b21e483b0aa518:src/web/push/client.test.ts:generic-api-key:16
+d9274c04cc93df92151b93ff97b21e483b0aa518:src/web/push/fake-browser.ts:generic-api-key:12
+d9274c04cc93df92151b93ff97b21e483b0aa518:tests/factories.ts:generic-api-key:533
+d9274c04cc93df92151b93ff97b21e483b0aa518:tests/integration/push.test.ts:generic-api-key:16
