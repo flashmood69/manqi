@@ -32,6 +32,8 @@ test('every code has an HTTP error status', () => {
     NAME_TAKEN: 409,
     TEMPLATE_IN_USE: 409,
     TEMPLATE_ARCHIVED: 409,
+    PART_ARCHIVED: 409,
+    UNIT_IN_USE: 409,
     HAS_ACTIVE_CHILDREN: 409,
     PARENT_ARCHIVED: 409,
     SETUP_COMPLETE: 409,

@@ -63,7 +63,13 @@ const pm: Section = {
   milestone: 'M6',
   anyOf: ['pm_templates.view', 'pm.view'],
 };
-const parts: Section = { path: '/parts', label: 'nav.parts', icon: Package, milestone: 'M7' };
+const parts: Section = {
+  path: '/parts',
+  label: 'nav.parts',
+  icon: Package,
+  milestone: 'M7',
+  anyOf: ['parts_catalog.view'],
+};
 const alerts: Section = { path: '/alerts', label: 'nav.alerts', icon: BellRing, milestone: 'M13' };
 const reports: Section = {
   path: '/reports',

@@ -161,7 +161,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 **PRD:** INV-01–04. **Decisions:** B-15.
 
 - [x] Migration: `parts`, `part_stock`, `asset_parts`, `stock_movements`.
-- [ ] Parts catalog + search, asset links, stock per site, reorder point.
+- [x] Parts catalog + search, asset links, stock per site, reorder point.
 - [ ] Movements: receive, adjust (reason), consume and return from WO (idempotent by `op_id`; relative update of `on_hand` in the same transaction as the ledger row); negative-stock rule.
 - [ ] `inventory.low_stock` job with once-per-crossing semantics; low-stock list.
 - [ ] CSV import/export of parts and stock.

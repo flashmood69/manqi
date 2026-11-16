@@ -51,6 +51,8 @@ const EXPECTED: Record<Action, { global: boolean; cells: [Cell, Cell, Cell] }> =
   'pm_templates.view': { global: true, cells: ['y', 'y', '-'] },
   'pm.manage': { global: false, cells: ['y', '-', '-'] },
   'pm.view': { global: false, cells: ['y', 'y', '-'] },
+  'parts_catalog.manage': { global: true, cells: ['y', '-', '-'] },
+  'parts_catalog.view': { global: true, cells: ['y', 'y', '-'] },
   'parts.manage': { global: false, cells: ['y', '-', '-'] },
   'parts.view': { global: false, cells: ['y', 'y', '-'] },
   'sensors.manage': { global: false, cells: ['y', '-', '-'] },

@@ -13,6 +13,8 @@ import {
   insertAuditEvent,
   insertFile,
   insertLookup,
+  insertPart,
+  insertPartStock,
   insertPmSchedule,
   insertPmTemplate,
   insertSession,
@@ -96,6 +98,18 @@ const ACCESS: Record<string, Access> = {
   'POST /api/v1/assets/:id/archive': ADMIN_MANAGER,
   'POST /api/v1/assets/:id/restore': ADMIN_MANAGER,
   'POST /api/v1/assets/:id/status': ADMIN_MANAGER,
+  // Parts: the catalog is global; staff read it, admins and managers change it. Stock and
+  // asset links belong to a site: its staff read them, its admins and managers change them
+  // (§13 "Parts catalog, receive, adjust stock", B-62).
+  'GET /api/v1/parts': STAFF,
+  'GET /api/v1/parts/:id': STAFF,
+  'POST /api/v1/parts': ADMIN_MANAGER,
+  'PATCH /api/v1/parts/:id': ADMIN_MANAGER,
+  'POST /api/v1/parts/:id/archive': ADMIN_MANAGER,
+  'POST /api/v1/parts/:id/restore': ADMIN_MANAGER,
+  'PUT /api/v1/parts/:id/stock/:site_id': ADMIN_MANAGER,
+  'GET /api/v1/assets/:id/parts': STAFF,
+  'PUT /api/v1/assets/:id/parts/:part_id': ADMIN_MANAGER,
   // Users and API keys: admins only (§13 row 1).
   'GET /api/v1/users': ADMIN,
   'GET /api/v1/users/:id': ADMIN,
@@ -339,6 +353,43 @@ describe('foreign sites (IAM-02)', () => {
     expect(all).toContain('BRAVO-HALL');
   });
 
+  test('parts show only the stock and asset links of the user’s sites', async () => {
+    const unit = await insertLookup(t.db, { category: 'unit' });
+    const part = await insertPart(t.db, { unit_id: unit.id, code: 'ACCESS-PART' });
+    const assetA = await insertAsset(t.db, { site_id: siteA.id, code: 'ALPHA-PARTS-ASSET' });
+    const assetB = await insertAsset(t.db, { site_id: siteB.id, code: 'BRAVO-PARTS-ASSET' });
+    await insertPartStock(t.db, { part_id: part.id, site_id: siteA.id, on_hand: 1 });
+    await insertPartStock(t.db, { part_id: part.id, site_id: siteB.id, on_hand: 2 });
+    for (const asset of [assetA, assetB]) {
+      await t.db
+        .insertInto('asset_parts')
+        .values({ asset_id: asset.id, part_id: part.id })
+        .execute();
+    }
+    const urls = [
+      '/api/v1/parts?q=access-part',
+      `/api/v1/parts?q=access-part&site_id=${siteA.id}`,
+      `/api/v1/parts/${part.id}`,
+    ];
+    for (const who of [ofB.manager, ofB.technician]) {
+      for (const url of urls) {
+        const text = await body(url, who);
+        expect(text, `${who.user.role} ${url}`).not.toContain(siteA.id);
+        expect(text, `${who.user.role} ${url}`).not.toContain('ALPHA-PARTS-ASSET');
+      }
+      expect(await body(`/api/v1/parts/${part.id}`, who)).toContain('BRAVO-PARTS-ASSET');
+      const foreign = await t.app.inject({
+        method: 'GET',
+        url: `/api/v1/assets/${assetA.id}/parts`,
+        headers: who.headers,
+      });
+      expect(foreign.statusCode, who.user.role).toBe(404);
+    }
+    const none = await body(`/api/v1/parts/${part.id}`, noSites);
+    expect(none).not.toMatch(/PARTS-ASSET/);
+    expect(JSON.parse(none).stock).toEqual([]);
+  });
+
   test('PM schedules, their export and the forecast never show another site', async () => {
     const template = await insertPmTemplate(t.db, { name: 'Isolation check' });
     const assetA = await insertAsset(t.db, { site_id: siteA.id, code: 'ALPHA-PUMP' });
@@ -513,12 +564,14 @@ async function recordSite(entityType: string, entityId: string | null): Promise<
     case 'site':
       return entityId;
     case 'asset':
+    case 'part_stock':
     case 'pm_schedule':
     case 'work_order':
     case 'work_request': {
       const table = (
         {
           asset: 'assets',
+          part_stock: 'part_stock',
           pm_schedule: 'pm_schedules',
           work_order: 'work_orders',
           work_request: 'work_requests',
@@ -534,6 +587,7 @@ async function recordSite(entityType: string, entityId: string | null): Promise<
     case 'lookup':
     case 'asset_type':
     case 'pm_template':
+    case 'part':
     case 'user':
     case 'api_key':
     case 'file':
@@ -774,6 +828,59 @@ describe('every change is audited (M2 "done when", M5 audit coverage review)', (
       'POST',
       `/api/v1/pm-schedules/${schedule.id}/restore`,
     );
+
+    // Parts (by a manager: the catalog is global; stock and links of site A).
+    const unit = await insertLookup(t.db, { category: 'unit' });
+    const part = await expectAudited<{ id: string }>(
+      'part.create',
+      manager,
+      'POST',
+      '/api/v1/parts',
+      {
+        op_id: newId(),
+        code: 'AUDITED-PART',
+        name: 'Audited part',
+        unit_id: unit.id,
+      },
+    );
+    await expectAudited('part.update', manager, 'PATCH', `/api/v1/parts/${part.id}`, {
+      version: 1,
+      name: 'Audited part 2',
+    });
+    const stock = await expectAudited<{ id: string }>(
+      'part_stock.create',
+      manager,
+      'PUT',
+      `/api/v1/parts/${part.id}/stock/${siteA.id}`,
+      { reorder_point: 2 },
+      { entity: (body) => body.id },
+    );
+    await expectAudited(
+      'part_stock.update',
+      manager,
+      'PUT',
+      `/api/v1/parts/${part.id}/stock/${siteA.id}`,
+      { version: 1, reorder_point: 3 },
+      { entity: stock.id },
+    );
+    await expectAudited(
+      'asset.part_link',
+      manager,
+      'PUT',
+      `/api/v1/assets/${asset.id}/parts/${part.id}`,
+      { linked: true },
+      { entity: asset.id },
+    );
+    await expectAudited(
+      'asset.part_unlink',
+      manager,
+      'PUT',
+      `/api/v1/assets/${asset.id}/parts/${part.id}`,
+      { linked: false },
+      { entity: asset.id },
+    );
+    await expectAudited('part.archive', manager, 'POST', `/api/v1/parts/${part.id}/archive`);
+    await expectAudited('part.restore', manager, 'POST', `/api/v1/parts/${part.id}/restore`);
 
     // Work orders (by a manager of site A).
     const wo = await expectAudited<{ id: string }>(

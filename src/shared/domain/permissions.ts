@@ -124,6 +124,11 @@ export const PERMISSIONS = {
   'pm_templates.view': { ...STAFF_SITE, scope: 'global' },
   'pm.manage': MANAGER_SITE,
   'pm.view': STAFF_SITE,
+  // The parts catalog is global (B-61, B-62): Admins and Managers edit it, staff read it.
+  // Stock belongs to a site: its staff read it; its Admins and Managers set reorder points,
+  // link parts to its assets, receive and adjust.
+  'parts_catalog.manage': { ...ADMIN_ONLY, manager: 'allow' },
+  'parts_catalog.view': { ...STAFF_SITE, scope: 'global' },
   'parts.manage': MANAGER_SITE,
   'parts.view': STAFF_SITE,
   'sensors.manage': MANAGER_SITE,

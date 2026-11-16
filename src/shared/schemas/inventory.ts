@@ -1,5 +1,121 @@
-// Parts and inventory (ARCHITECTURE §7, PRD INV-01–04, DECISIONS B-15, B-61): enumerations.
+// Parts and inventory (ARCHITECTURE §7, PRD INV-01–04, DECISIONS B-15, B-61, B-62):
+// enumerations, API types and request schemas.
+
+import { z } from 'zod';
+import { hasQuantityPrecision } from '../domain/inventory.ts';
+import { codeSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
 
 /** Ledger movements: `quantity` is the signed change of `on_hand` (B-15). */
 export const STOCK_MOVEMENT_TYPES = ['receive', 'adjust', 'consume', 'return'] as const;
 export type StockMovementType = (typeof STOCK_MOVEMENT_TYPES)[number];
+
+/** The largest value of `numeric(14,3)`. */
+export const QUANTITY_MAX = 99_999_999_999.999;
+
+/** A quantity of 0 or more with at most 3 decimals (B-15). */
+export const quantitySchema = z
+  .number()
+  .min(0)
+  .max(QUANTITY_MAX)
+  .refine(hasQuantityPrecision, 'must have at most 3 decimals');
+
+// /api/v1/parts: the global catalog with the stock of the user's sites (B-61, B-62).
+
+/** Stock of a part in one site. `is_low`: at or below the reorder point (INV-02). */
+export type PartStock = {
+  id: string;
+  site_id: string;
+  site_code: string;
+  on_hand: number;
+  reorder_point: number | null;
+  is_low: boolean;
+  low_since: string | null;
+  version: number;
+  updated_at: string;
+};
+
+export type Part = {
+  id: string;
+  code: string;
+  name: string;
+  unit_id: string;
+  unit_code: string;
+  unit_label: string;
+  version: number;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+  /** Stock rows of the sites the user may see, by site code. */
+  stock: PartStock[];
+};
+
+/** An asset the part is linked to (INV-01). */
+export type LinkedAsset = {
+  id: string;
+  site_id: string;
+  code: string;
+  name: string;
+  archived_at: string | null;
+};
+
+/** A part with the assets it fits, in the sites the user may see. */
+export type PartDetail = Part & { assets: LinkedAsset[] };
+
+/** `site_id`: only parts stocked in that site, with that site's stock. */
+export const partListQuerySchema = listQuerySchema(100, 500).extend({
+  q: z.string().trim().max(100).optional(),
+  site_id: z.uuid().optional(),
+});
+export type PartListQuery = z.infer<typeof partListQuerySchema>;
+
+export const createPartSchema = z.object({
+  op_id: z.uuid(),
+  code: codeSchema,
+  name: textSchema(),
+  unit_id: z.uuid(),
+});
+export type CreatePart = z.infer<typeof createPartSchema>;
+
+/** The code cannot change: imports and links match parts by code (B-62). */
+export const updatePartSchema = z
+  .object({
+    version: versionSchema,
+    name: textSchema().optional(),
+    unit_id: z.uuid().optional(),
+  })
+  .strict()
+  .refine((v) => v.name !== undefined || v.unit_id !== undefined, 'change at least one field');
+export type UpdatePart = z.infer<typeof updatePartSchema>;
+
+/**
+ * `PUT /parts/:id/stock/:site_id`: stocks the part in the site (first call, without `version`)
+ * or changes its reorder point (with the `version` last seen). Null: no threshold.
+ */
+export const setPartStockSchema = z
+  .object({
+    version: versionSchema.optional(),
+    reorder_point: quantitySchema.nullable(),
+  })
+  .strict();
+export type SetPartStock = z.infer<typeof setPartStockSchema>;
+
+export const partStockParamsSchema = z.object({ id: z.uuid(), site_id: z.uuid() });
+
+// /api/v1/assets/:id/parts: the parts that fit an asset (INV-01, B-03 required parts).
+
+/** A part linked to an asset, with its stock in the asset's site (null: not stocked there). */
+export type AssetPart = {
+  part_id: string;
+  code: string;
+  name: string;
+  unit_code: string;
+  unit_label: string;
+  archived_at: string | null;
+  stock: PartStock | null;
+};
+
+export const assetPartParamsSchema = z.object({ id: z.uuid(), part_id: z.uuid() });
+
+/** Links (`true`) or unlinks the part; repeating it changes nothing. */
+export const setAssetPartSchema = z.object({ linked: z.boolean() }).strict();
+export type SetAssetPart = z.infer<typeof setAssetPartSchema>;

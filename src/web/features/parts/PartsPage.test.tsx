@@ -1,0 +1,349 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { UserRole } from '../../../shared/domain/permissions.ts';
+import type { AssetPart, Part, PartDetail, PartStock } from '../../../shared/schemas/inventory.ts';
+import { apiError, type FakeRequest, fakeServer, json, renderApp } from '../../testing.tsx';
+import { assetServer, SITE_A as FAKE_SITE_A, HALL, PRESS } from '../assets/fake.ts';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const STAMP = '2026-11-17T09:00:00.000Z';
+const SITE_A = '019a8c7e-0000-7000-8000-0000000000a1';
+const SITE_B = '019a8c7e-0000-7000-8000-0000000000b1';
+const PCS = '019a8c7e-0000-7000-8000-0000000000c1';
+const ASSET = '019a8c7e-0000-7000-8000-0000000000d1';
+
+const SITES = [
+  { id: SITE_A, code: 'ALPHA', name: 'Alpha plant', time_zone: 'UTC', archived_at: null },
+  { id: SITE_B, code: 'BRAVO', name: 'Bravo plant', time_zone: 'UTC', archived_at: null },
+];
+const UNITS = [
+  { id: PCS, category: 'unit', code: 'PCS', label: 'Pieces', sort_order: 0, archived_at: null },
+];
+
+function stock(overrides: Partial<PartStock> = {}): PartStock {
+  return {
+    id: crypto.randomUUID(),
+    site_id: SITE_A,
+    site_code: 'ALPHA',
+    on_hand: 3,
+    reorder_point: 5,
+    is_low: true,
+    low_since: null,
+    version: 1,
+    updated_at: STAMP,
+    ...overrides,
+  };
+}
+
+function part(overrides: Partial<PartDetail> = {}): PartDetail {
+  return {
+    id: crypto.randomUUID(),
+    code: 'BRG-6204',
+    name: 'Bearing 6204',
+    unit_id: PCS,
+    unit_code: 'PCS',
+    unit_label: 'Pieces',
+    version: 1,
+    archived_at: null,
+    created_at: STAMP,
+    updated_at: STAMP,
+    stock: [stock()],
+    assets: [],
+    ...overrides,
+  };
+}
+
+/** A fake API around `parts`; `onWrite` may answer writes first. */
+function partsServer(
+  role: UserRole,
+  parts: PartDetail[],
+  options: { onWrite?: (req: FakeRequest) => Response | undefined; assetParts?: AssetPart[] } = {},
+) {
+  let assetParts = options.assetParts ?? [];
+  return fakeServer(
+    role,
+    (req) => {
+      const url = new URL(req.url, 'http://x');
+      if (req.method === 'GET' && url.pathname === '/api/v1/sites') {
+        return json({ items: SITES, total: SITES.length });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/v1/lookups') {
+        return json({ items: UNITS, total: UNITS.length });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/v1/parts') {
+        const q = (url.searchParams.get('q') ?? '').toLowerCase();
+        const list: Part[] = parts.filter((p) => `${p.code} ${p.name}`.toLowerCase().includes(q));
+        return json({ items: list, total: list.length });
+      }
+      const one = url.pathname.match(/^\/api\/v1\/parts\/([^/]+)$/);
+      if (req.method === 'GET' && one) {
+        const found = parts.find((p) => p.id === one[1]);
+        return found ? json(found) : apiError(404, 'NOT_FOUND');
+      }
+      if (req.method === 'GET' && /^\/api\/v1\/assets\/[^/]+\/parts$/.test(url.pathname)) {
+        return json({ items: assetParts, total: assetParts.length });
+      }
+      const custom = options.onWrite?.(req);
+      if (custom) return custom;
+      if (req.method === 'POST' && url.pathname === '/api/v1/parts') {
+        const body = req.body as { code: string; name: string };
+        const created = part({ code: body.code.toUpperCase(), name: body.name, stock: [] });
+        parts.push(created);
+        return json(created, 201);
+      }
+      const link = url.pathname.match(/^\/api\/v1\/assets\/[^/]+\/parts\/([^/]+)$/);
+      if (req.method === 'PUT' && link) {
+        const target = parts.find((p) => p.id === link[1]) as PartDetail;
+        assetParts = (req.body as { linked: boolean }).linked
+          ? [
+              ...assetParts,
+              {
+                part_id: target.id,
+                code: target.code,
+                name: target.name,
+                unit_code: 'PCS',
+                unit_label: 'Pieces',
+                archived_at: null,
+                stock: null,
+              },
+            ]
+          : assetParts.filter((p) => p.part_id !== link[1]);
+        return json({ items: assetParts, total: assetParts.length });
+      }
+      if (req.method === 'PUT' && /\/stock\//.test(url.pathname)) {
+        return json(stock(req.body as Partial<PartStock>));
+      }
+      return undefined;
+    },
+    { siteIds: [SITE_A] },
+  );
+}
+
+describe('Parts', () => {
+  test('the catalog with stock of the user’s sites; low stock is marked in words', async () => {
+    partsServer('technician', [part(), part({ code: 'SEAL-1', name: 'Shaft seal', stock: [] })]);
+    renderApp('/parts');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Parts' })).toBeTruthy();
+    const row = (await screen.findByRole('link', { name: 'BRG-6204' })).closest(
+      'tr',
+    ) as HTMLElement;
+    expect(within(row).getByText('ALPHA: 3 PCS')).toBeTruthy();
+    expect(within(row).getByText('Low')).toBeTruthy();
+    const seal = screen.getByRole('link', { name: 'SEAL-1' }).closest('tr') as HTMLElement;
+    expect(within(seal).getByText('Not stocked')).toBeTruthy();
+    // Technicians only look.
+    expect(screen.queryByRole('button', { name: 'Add part' })).toBeNull();
+  });
+
+  test('search and the site filter go to the server', async () => {
+    const requests = partsServer('manager', [part()]);
+    renderApp('/parts');
+    await screen.findByRole('link', { name: 'BRG-6204' });
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'seal' } });
+    fireEvent.change(screen.getByLabelText('Stocked at'), { target: { value: SITE_A } });
+    await waitFor(() =>
+      expect(
+        requests.some((r) => r.url.includes('q=seal') && r.url.includes(`site_id=${SITE_A}`)),
+      ).toBe(true),
+    );
+    expect(await screen.findByText('No parts found.')).toBeTruthy();
+  });
+
+  test('managers add a part with a unit and land on its page', async () => {
+    const requests = partsServer('manager', [part()]);
+    renderApp('/parts');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add part' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Code'), { target: { value: 'flt-1' } });
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Filter' } });
+    await within(dialog).findByRole('option', { name: 'Pieces (PCS)' });
+    fireEvent.change(within(dialog).getByLabelText('Unit'), { target: { value: PCS } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Filter' })).toBeTruthy();
+    const post = requests.find((r) => r.method === 'POST');
+    expect(post?.body).toMatchObject({ code: 'flt-1', name: 'Filter', unit_id: PCS });
+  });
+
+  test('a taken code is explained', async () => {
+    partsServer('admin', [part()], {
+      onWrite: (req) => (req.method === 'POST' ? apiError(409, 'CODE_TAKEN') : undefined),
+    });
+    renderApp('/parts');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add part' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Code'), { target: { value: 'BRG-6204' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain(
+      'Another part already has this code',
+    );
+  });
+
+  test('requesters are not shown the catalog', async () => {
+    partsServer('requester', []);
+    renderApp('/parts');
+    expect(await screen.findByText('You do not have access to this page.')).toBeTruthy();
+  });
+});
+
+describe('Part page', () => {
+  test('stock per site with the reorder point; linked assets', async () => {
+    const p = part({
+      assets: [{ id: ASSET, site_id: SITE_A, code: 'P-101', name: 'Feed pump', archived_at: null }],
+    });
+    partsServer('technician', [p]);
+    renderApp(`/parts/${p.id}`);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bearing 6204' })).toBeTruthy();
+    const row = (await screen.findByText('Alpha plant (ALPHA)')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('3 PCS')).toBeTruthy();
+    expect(within(row).getByText('5')).toBeTruthy();
+    expect(within(row).getByText('Low')).toBeTruthy();
+    // Only the user's site; technicians change nothing.
+    expect(screen.queryByText('Bravo plant (BRAVO)')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Reorder point/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'P-101 — Feed pump' }).getAttribute('href')).toBe(
+      `/assets/${ASSET}`,
+    );
+  });
+
+  test('a manager stocks the part in a site and sets the reorder point', async () => {
+    const p = part({ stock: [] });
+    const requests = partsServer('manager', [p]);
+    renderApp(`/parts/${p.id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Stock here ALPHA' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Reorder point (PCS)'), {
+      target: { value: '2.5' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const put = requests.find((r) => r.method === 'PUT');
+    expect(put?.url).toBe(`/api/v1/parts/${p.id}/stock/${SITE_A}`);
+    expect(put?.body).toEqual({ reorder_point: 2.5 });
+  });
+
+  test('changing a reorder point sends the version; empty clears it', async () => {
+    const p = part({ stock: [stock({ version: 4 })] });
+    const requests = partsServer('manager', [p]);
+    renderApp(`/parts/${p.id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reorder point ALPHA' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Reorder point (PCS)'), {
+      target: { value: '' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(requests.some((r) => r.method === 'PUT')).toBe(true));
+    expect(requests.find((r) => r.method === 'PUT')?.body).toEqual({
+      version: 4,
+      reorder_point: null,
+    });
+  });
+
+  test('a unit locked by movements is explained', async () => {
+    const p = part();
+    partsServer('manager', [p], {
+      onWrite: (req) => (req.method === 'PATCH' ? apiError(409, 'UNIT_IN_USE') : undefined),
+    });
+    renderApp(`/parts/${p.id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Renamed' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain(
+      'the unit cannot change',
+    );
+  });
+
+  test('an unknown part says so', async () => {
+    partsServer('manager', []);
+    renderApp(`/parts/${crypto.randomUUID()}`);
+    expect(await screen.findByText('This part does not exist.')).toBeTruthy();
+  });
+});
+
+describe('Asset spare parts panel', () => {
+  test('staff see linked parts with stock of the asset’s site; managers link and unlink', async () => {
+    const bearing = part();
+    const seal = part({ code: 'SEAL-1', name: 'Shaft seal', stock: [] });
+    let linked: AssetPart[] = [
+      {
+        part_id: bearing.id,
+        code: bearing.code,
+        name: bearing.name,
+        unit_code: 'PCS',
+        unit_label: 'Pieces',
+        archived_at: null,
+        stock: stock({ site_id: FAKE_SITE_A.id }),
+      },
+    ];
+    const requests = assetServer('manager', [structuredClone(HALL), structuredClone(PRESS)], {
+      onWrite: (req) => {
+        const url = new URL(req.url, 'http://x');
+        if (url.pathname === `/api/v1/assets/${PRESS.id}/parts` && req.method === 'GET') {
+          return json({ items: linked, total: linked.length });
+        }
+        if (url.pathname === '/api/v1/parts' && req.method === 'GET') {
+          return json({ items: [bearing, seal], total: 2 });
+        }
+        const link = url.pathname.match(/^\/api\/v1\/assets\/[^/]+\/parts\/([^/]+)$/);
+        if (link && req.method === 'PUT') {
+          linked = (req.body as { linked: boolean }).linked
+            ? [
+                ...linked,
+                {
+                  part_id: seal.id,
+                  code: seal.code,
+                  name: seal.name,
+                  unit_code: 'PCS',
+                  unit_label: 'Pieces',
+                  archived_at: null,
+                  stock: null,
+                },
+              ]
+            : linked.filter((p) => p.part_id !== link[1]);
+          return json({ items: linked, total: linked.length });
+        }
+        return undefined;
+      },
+    });
+    renderApp(`/assets/${PRESS.id}`);
+    const panel = (await screen.findByRole('heading', { name: 'Spare parts' })).closest(
+      'section',
+    ) as HTMLElement;
+    expect(await within(panel).findByText('3 PCS on hand')).toBeTruthy();
+    expect(within(panel).getByText('Low')).toBeTruthy();
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Link part' }));
+    const dialog = await screen.findByRole('dialog');
+    // Parts already linked are not offered again.
+    expect(within(dialog).queryByRole('button', { name: 'Link BRG-6204' })).toBeNull();
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Link SEAL-1' }));
+    await waitFor(() =>
+      expect(within(dialog).queryByRole('button', { name: 'Link SEAL-1' })).toBeNull(),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(await within(panel).findByText('Not stocked')).toBeTruthy();
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Unlink BRG-6204' }));
+    await waitFor(() => expect(within(panel).queryByText('3 PCS on hand')).toBeNull());
+    expect(requests.filter((r) => r.method === 'PUT').map((r) => [r.url, r.body])).toEqual([
+      [`/api/v1/assets/${PRESS.id}/parts/${seal.id}`, { linked: true }],
+      [`/api/v1/assets/${PRESS.id}/parts/${bearing.id}`, { linked: false }],
+    ]);
+  });
+
+  test('technicians see the panel without link buttons', async () => {
+    assetServer('technician', [structuredClone(HALL), structuredClone(PRESS)], {
+      onWrite: (req) =>
+        req.url === `/api/v1/assets/${PRESS.id}/parts` ? json({ items: [], total: 0 }) : undefined,
+    });
+    renderApp(`/assets/${PRESS.id}`);
+    expect(await screen.findByText('No spare parts are linked to this asset.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Link part' })).toBeNull();
+  });
+});

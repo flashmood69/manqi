@@ -18,7 +18,7 @@ export const ERROR_STATUS = {
   VERSION_CONFLICT: 409,
   /** Another user already has this email address. */
   EMAIL_TAKEN: 409,
-  /** Another site, asset type, or lookup of the same category, already has this code. */
+  /** Another site, asset type, part, or lookup of the same category, already has this code. */
   CODE_TAKEN: 409,
   /** A field or select option to be removed from an asset type still has values (B-32). */
   FIELD_IN_USE: 409,
@@ -28,6 +28,10 @@ export const ERROR_STATUS = {
   TEMPLATE_IN_USE: 409,
   /** A PM schedule whose template is archived cannot be restored (B-59). */
   TEMPLATE_ARCHIVED: 409,
+  /** An archived part takes no new stock, reorder points or asset links (B-62). */
+  PART_ARCHIVED: 409,
+  /** A part with stock movements keeps its unit: its quantities are in it (B-62). */
+  UNIT_IN_USE: 409,
   /** An asset with children that are not archived cannot be archived (B-33). */
   HAS_ACTIVE_CHILDREN: 409,
   /** An asset under an archived parent cannot be restored (B-33). */

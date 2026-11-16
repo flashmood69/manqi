@@ -14,6 +14,7 @@ import { Button } from '../../components/ui/button.tsx';
 import { ApiError, api } from '../../lib/api.ts';
 import { formatDay, formatInstant, formatNumber } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
+import { AssetPartsPanel } from '../parts/AssetPartsPanel.tsx';
 import { AssetPmPanel } from '../pm/AssetPmPanel.tsx';
 import { type AssetFormDefaults, AssetFormDialog } from './AssetFormDialog.tsx';
 import { AssetHistory } from './AssetHistory.tsx';
@@ -268,6 +269,10 @@ export function AssetDetailPage() {
           asset={{ id: asset.id, site_id: asset.site_id, code: asset.code, name: asset.name }}
           active={!asset.archived_at && asset.status !== 'decommissioned'}
         />
+      )}
+
+      {can(user, 'parts.view', { site_id: asset.site_id }) && (
+        <AssetPartsPanel asset={{ id: asset.id, site_id: asset.site_id, code: asset.code }} />
       )}
 
       {can(user, 'assets.view', { site_id: asset.site_id }) && (

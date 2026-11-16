@@ -1676,7 +1676,7 @@ describe('0014_inventory', () => {
     const part = await insertPart(fresh.db, { unit_id: unit.id });
     expect(part).toMatchObject({
       unit_id: unit.id,
-      search_text: '',
+      search_text: `${part.code}\n${part.name}`.toLowerCase(),
       version: 1,
       archived_at: null,
       op_id: null,

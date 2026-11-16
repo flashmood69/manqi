@@ -109,9 +109,9 @@ describe('AppShell', () => {
   });
 
   test('each section shows a placeholder with its milestone', async () => {
-    await renderAt('/parts');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Parts');
-    expect(screen.getByText('This section arrives in milestone M7.')).toBeTruthy();
+    await renderAt('/alerts');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Alerts');
+    expect(screen.getByText('This section arrives in milestone M13.')).toBeTruthy();
   });
 
   test('requesters have no Assets entry (they pick assets on the request form)', async () => {

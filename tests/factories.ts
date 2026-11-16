@@ -408,18 +408,22 @@ export async function insertPmSchedule(
     .executeTakeFirstOrThrow();
 }
 
-/** Needs a `unit` lookup: pass one as `unit_id`. */
+/** Needs a `unit` lookup: pass one as `unit_id`. `search_text` follows code and name. */
 export async function insertPart(
   db: Db,
   values: Pick<Insertable<PartsTable>, 'unit_id'> & Partial<Insertable<PartsTable>>,
 ): Promise<Selectable<PartsTable>> {
   const suffix = unique().toUpperCase();
+  const code = values.code ?? `P${suffix}`;
+  const name = values.name ?? `Part ${suffix}`;
   return db
     .insertInto('parts')
     .values({
       id: newId(),
-      code: `P${suffix}`,
-      name: `Part ${suffix}`,
+      code,
+      name,
+      // As the service writes it, so searches find factory parts.
+      search_text: `${code}\n${name}`.toLowerCase(),
       created_at: FACTORY_NOW,
       updated_at: FACTORY_NOW,
       ...values,
