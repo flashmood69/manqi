@@ -131,7 +131,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Photos on WO (gallery on detail); client-side resize to ≤1600 px. (DECISIONS B-49: migration `0008_wo_photos`, `POST /work-orders/:id/photos`, `src/web/lib/image.ts`.)
 - [x] Labor entries (minutes, category), checklist results (ok/not ok/n.a./value). (DECISIONS B-50: migration `0009_labor_checklist_results`, `POST /work-orders/:id/labor`, `POST /work-orders/:id/checklist/:item_id/result`; correcting labor is Open as B-51.)
 - [x] Completion validation (`shared/domain/completion.ts`, B-04 settings) — 100%; failure codes for corrective WOs. (DECISIONS B-52: migration `0010_failure_codes`; codes travel with the `complete` transition, `409 WO_COMPLETION_INCOMPLETE`; Complete dialog.)
-- [ ] Complete, verify (verifier ≠ completer setting), reopen with reason, follow-up WO (`parent_wo_id`).
+- [x] Complete, verify (verifier ≠ completer setting), reopen with reason, follow-up WO (`parent_wo_id`). (DECISIONS B-53: migration `0011_parent_wo`; follow-ups through `POST /work-orders` with `parent_wo_id`; completion and verification facts from `wo_events`; the loop is tested in `tests/integration/work-order-close-out.test.ts`.)
 - [ ] Asset history: chronological WOs, events and status changes on the asset page.
 - [ ] Audit coverage review for all WO and asset mutations.
 

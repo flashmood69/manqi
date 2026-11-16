@@ -49,6 +49,7 @@ function wo(overrides: Partial<WorkOrderListItem> = {}): WorkOrderListItem {
     failure_problem_id: null,
     failure_cause_id: null,
     failure_remedy_id: null,
+    parent_wo_id: null,
     created_by: ME,
     version: 1,
     created_at: STAMP,
@@ -56,6 +57,7 @@ function wo(overrides: Partial<WorkOrderListItem> = {}): WorkOrderListItem {
     asset_code: null,
     asset_name: null,
     assignee_name: TOM.name,
+    parent_number: null,
     ...overrides,
   };
 }
@@ -99,7 +101,9 @@ function woServer(
       if (url.startsWith('/api/v1/lookups')) return json({ items: [], total: 0 });
       if (url.startsWith('/api/v1/work-orders/assignees')) return json([TOM]);
       if (url.startsWith('/api/v1/work-orders?')) {
-        return json({ items: workOrders, total: workOrders.length });
+        const parent = new URL(url, 'http://test').searchParams.get('parent_wo_id');
+        const items = parent ? workOrders.filter((w) => w.parent_wo_id === parent) : workOrders;
+        return json({ items, total: items.length });
       }
       if (url === '/api/v1/work-orders' && method === 'POST') {
         return json(wo({ id: 'new-wo', title: (req.body as { title: string }).title }), 201);
@@ -653,6 +657,109 @@ describe('execution: checklist results and labor', () => {
     expect(await screen.findByText('Total: 45 min')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'OK: Check the seal' })).toBeNull();
     expect(screen.queryByLabelText('Minutes')).toBeNull();
+  });
+});
+
+describe('close-out: verify and follow-ups', () => {
+  const MIA = { id: '019a8c7e-0000-7000-8000-0000000000f2', name: 'Mia Manager' };
+
+  function change(id: string, from: WoEvent['from_status'], to: WoEvent['to_status'], who = TOM) {
+    return {
+      id,
+      wo_id: wo().id,
+      user_id: who.id,
+      user_name: who.name,
+      event_type: 'status_change' as const,
+      from_status: from,
+      to_status: to,
+      hold_reason: null,
+      body: null,
+      file_id: null,
+      minutes: null,
+      labor_category_id: null,
+      checklist_item_id: null,
+      result: null,
+      value: null,
+      occurred_at: STAMP,
+    };
+  }
+
+  test('verify asks first, naming the completer; the summary shows who completed it', async () => {
+    const requests = woServer('manager', {
+      workOrders: [wo({ status: 'completed' })],
+      events: [change('e1', 'in_progress', 'completed')],
+      extra: (req) =>
+        req.url.endsWith('/transition') ? json(wo({ status: 'verified' })) : undefined,
+    });
+    renderApp(`/work-orders/${wo().id}`);
+    expect(await screen.findByText(/^Completed by Tom Tech/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Verify: WO-000007' });
+    expect(
+      within(dialog).getByText('Completed by Tom Tech. Verifying closes the work order for good.'),
+    ).toBeTruthy();
+    expect(requests.some((r) => r.url.endsWith('/transition'))).toBe(false);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Verify' }));
+    await waitFor(() =>
+      expect(requests.find((r) => r.url.endsWith('/transition'))?.body).toEqual({
+        op_id: expect.any(String),
+        transition: 'verify',
+      }),
+    );
+  });
+
+  test('a verified WO offers a follow-up, prefilled and linked to it', async () => {
+    const created = wo({ id: 'w-follow', number: 9, title: 'Follow-up: Replace seal' });
+    const requests = woServer('manager', {
+      workOrders: [
+        wo({ status: 'verified' }),
+        wo({
+          id: 'w-old',
+          number: 8,
+          title: 'Earlier follow-up',
+          parent_wo_id: wo().id,
+          parent_number: 7,
+        }),
+      ],
+      events: [
+        change('e1', 'in_progress', 'completed'),
+        change('e2', 'completed', 'verified', MIA),
+      ],
+      extra: (req) =>
+        req.method === 'POST' && req.url === '/api/v1/work-orders' ? json(created, 201) : undefined,
+    });
+    renderApp(`/work-orders/${wo().id}`);
+    expect(await screen.findByText(/Verified by Mia Manager/)).toBeTruthy();
+    // Its existing follow-up is listed.
+    expect(await screen.findByRole('link', { name: 'WO-000008' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create follow-up' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Follow-up of WO-000007' });
+    expect((within(dialog).getByLabelText('Title') as HTMLInputElement).value).toBe(
+      'Follow-up: Replace seal',
+    );
+    expect(within(dialog).queryByLabelText('Site')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(
+        requests.find((r) => r.method === 'POST' && r.url === '/api/v1/work-orders')?.body,
+      ).toMatchObject({
+        site_id: SITE_A.id,
+        title: 'Follow-up: Replace seal',
+        parent_wo_id: wo().id,
+      }),
+    );
+  });
+
+  test('a follow-up links back to its parent; open work offers no follow-up', async () => {
+    woServer('manager', {
+      workOrders: [wo({ id: 'w-child', number: 9, parent_wo_id: 'w-parent', parent_number: 3 })],
+    });
+    renderApp('/work-orders/w-child');
+    const link = await screen.findByRole('link', { name: 'WO-000003' });
+    expect(link.getAttribute('href')).toBe('/work-orders/w-parent');
+    expect(screen.queryByRole('button', { name: 'Create follow-up' })).toBeNull();
   });
 });
 

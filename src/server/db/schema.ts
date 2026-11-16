@@ -312,6 +312,8 @@ export type WorkOrdersTable = {
   failure_problem_id: WithDefault<string | null>;
   failure_cause_id: WithDefault<string | null>;
   failure_remedy_id: WithDefault<string | null>;
+  /** The closed WO this one follows up, in the same site (0011, B-53). */
+  parent_wo_id: WithDefault<string | null>;
   version: WithDefault<number>;
   created_at: WithDefault<Date>;
   updated_at: WithDefault<Date>;

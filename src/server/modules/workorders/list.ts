@@ -25,7 +25,8 @@ function filtered(ctx: WorkOrdersContext, scope: readonly string[] | null, q: Wo
   let base = ctx.db
     .selectFrom('work_orders as wo')
     .leftJoin('assets as a', 'a.id', 'wo.asset_id')
-    .leftJoin('users as u', 'u.id', 'wo.assignee_id');
+    .leftJoin('users as u', 'u.id', 'wo.assignee_id')
+    .leftJoin('work_orders as p', 'p.id', 'wo.parent_wo_id');
   if (scope !== null) base = base.where('wo.site_id', 'in', scope);
   if (q.site_id !== undefined) base = base.where('wo.site_id', '=', q.site_id);
   if (q.status !== undefined) base = base.where('wo.status', 'in', q.status);
@@ -36,6 +37,7 @@ function filtered(ctx: WorkOrdersContext, scope: readonly string[] | null, q: Wo
   else if (q.assignee_id !== undefined) base = base.where('wo.assignee_id', '=', q.assignee_id);
   if (q.category_id !== undefined) base = base.where('wo.category_id', '=', q.category_id);
   if (q.asset_id !== undefined) base = base.where('wo.asset_id', '=', q.asset_id);
+  if (q.parent_wo_id !== undefined) base = base.where('wo.parent_wo_id', '=', q.parent_wo_id);
   if (q.planned_from !== undefined) {
     base = base.where('wo.planned_start_on', '>=', q.planned_from);
   }
@@ -68,7 +70,12 @@ export async function listWorkOrders(
 
   let ordered = base
     .selectAll('wo')
-    .select(['a.code as asset_code', 'a.name as asset_name', 'u.name as assignee_name']);
+    .select([
+      'a.code as asset_code',
+      'a.name as asset_name',
+      'u.name as assignee_name',
+      'p.number as parent_number',
+    ]);
   switch (query.sort) {
     case 'priority':
       ordered = ordered
@@ -98,6 +105,7 @@ export async function listWorkOrders(
       asset_code: row.asset_code,
       asset_name: row.asset_name,
       assignee_name: row.assignee_name,
+      parent_number: row.parent_number,
     })),
     total,
   };
@@ -142,6 +150,7 @@ export async function workOrderCsv(db: Db) {
       'failure_problem',
       'failure_cause',
       'failure_remedy',
+      'parent',
       'created_at',
     ],
     row: (wo: WorkOrderListItem) => [
@@ -161,6 +170,7 @@ export async function workOrderCsv(db: Db) {
       code(wo.failure_problem_id),
       code(wo.failure_cause_id),
       code(wo.failure_remedy_id),
+      wo.parent_number === null ? null : woNumber(wo.parent_number),
       wo.created_at,
     ],
   };

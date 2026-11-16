@@ -160,7 +160,7 @@ describe('GET /api/v1/work-orders', () => {
     );
     const lines = csv.body.replace(/^﻿/, '').trim().split(/\r?\n/);
     expect(lines[0]).toBe(
-      'number,site,title,kind,priority,status,hold_reason,asset,category,assignee,planned_start_on,due_on,estimated_minutes,failure_problem,failure_cause,failure_remedy,created_at',
+      'number,site,title,kind,priority,status,hold_reason,asset,category,assignee,planned_start_on,due_on,estimated_minutes,failure_problem,failure_cause,failure_remedy,parent,created_at',
     );
     expect(lines[1]).toContain(
       `WO-${String(wo.number).padStart(6, '0')},EXP-1,"Exported, ""quoted"""`,

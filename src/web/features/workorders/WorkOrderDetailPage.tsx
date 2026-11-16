@@ -4,9 +4,10 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { can } from '../../../shared/domain/permissions.ts';
 import {
+  allowsFollowUp,
   availableTransitions,
   DEFAULT_WORK_ORDER_SETTINGS,
   WO_TRANSITIONS,
@@ -14,6 +15,7 @@ import {
 } from '../../../shared/domain/workorder.ts';
 import { t } from '../../../shared/i18n/index.ts';
 import { newId } from '../../../shared/ids.ts';
+import type { ListResponse } from '../../../shared/schemas/common.ts';
 import {
   type ChecklistItem,
   type ChecklistResult,
@@ -74,11 +76,12 @@ function transitionError(err: unknown): string {
 
 export function WorkOrderDetailPage() {
   const { id = '' } = useParams();
+  const navigate = useNavigate();
   const { user } = useSession();
   const queryClient = useQueryClient();
   const sites = useSites();
   const categories = useWorkCategories();
-  const [dialog, setDialog] = useState<'edit' | WoTransitionName | null>(null);
+  const [dialog, setDialog] = useState<'edit' | 'follow_up' | WoTransitionName | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const detail = useQuery({
     queryKey: [...WO_KEY, id],
@@ -129,9 +132,14 @@ export function WorkOrderDetailPage() {
   const mayExecute =
     !closed &&
     can(user, 'work_orders.execute', { site_id: wo.site_id, assignee_id: wo.assignee_id });
-  // Who completed it last (for "verifier is not the completer").
-  const completedBy =
-    [...(events.data ?? [])].reverse().find((e) => e.to_status === 'completed')?.user_id ?? null;
+  // Who completed it last (for "verifier is not the completer") and who verified it (B-53).
+  const latest = [...(events.data ?? [])].reverse();
+  const completion = latest.find((e) => e.to_status === 'completed');
+  const verification = latest.find((e) => e.to_status === 'verified');
+  const completedBy = completion?.user_id ?? null;
+  const mayFollowUp =
+    allowsFollowUp(wo.status, DEFAULT_WORK_ORDER_SETTINGS) &&
+    can(user, 'work_orders.create', { site_id: wo.site_id, wo_kind: 'corrective' });
   const actions = availableTransitions(
     user,
     {
@@ -147,7 +155,8 @@ export function WorkOrderDetailPage() {
     setActionError(null);
     // Complete checks its rules and takes failure codes (B-52); hold needs its reason code,
     // reopen and cancel a reason text: those open a dialog.
-    if (transition === 'complete') setDialog('complete');
+    // Verify is final: it asks first (B-53).
+    if (transition === 'complete' || transition === 'verify') setDialog(transition);
     else if (WO_TRANSITIONS[transition].reason === 'none') quick.mutate(transition);
     else setDialog(transition);
   }
@@ -183,11 +192,41 @@ export function WorkOrderDetailPage() {
               {t('common.edit')}
             </Button>
           )}
+          {mayFollowUp && (
+            <Button variant="outline" onClick={() => setDialog('follow_up')}>
+              {t('wo.follow_up_create')}
+            </Button>
+          )}
         </div>
       </div>
       {actionError && (
         <p role="alert" className="mt-4 text-sm text-destructive">
           {actionError}
+        </p>
+      )}
+      {(wo.status === 'completed' || wo.status === 'verified') && completion && (
+        <p className="mt-3 text-sm">
+          {t('wo.completed_by', {
+            name: completion.user_name,
+            time: formatInstant(completion.occurred_at, timeZone),
+          })}
+          {wo.status === 'verified' && verification && (
+            <>
+              {' · '}
+              {t('wo.verified_by', {
+                name: verification.user_name,
+                time: formatInstant(verification.occurred_at, timeZone),
+              })}
+            </>
+          )}
+        </p>
+      )}
+      {wo.parent_wo_id && wo.parent_number !== null && (
+        <p className="mt-3 text-sm">
+          {t('wo.follow_up_of')}{' '}
+          <Link to={`/work-orders/${wo.parent_wo_id}`} className="underline underline-offset-4">
+            {woNumber(wo.parent_number)}
+          </Link>
         </p>
       )}
 
@@ -237,6 +276,7 @@ export function WorkOrderDetailPage() {
       <Checklist woId={wo.id} mayPlan={mayPlan} mayExecute={mayExecute} timeZone={timeZone} />
       <PhotoGallery woId={wo.id} events={events.data} timeZone={timeZone} mayAdd={mayExecute} />
       <LaborSection woId={wo.id} events={events.data} timeZone={timeZone} mayLog={mayExecute} />
+      <FollowUps woId={wo.id} />
       <Timeline woId={wo.id} events={events.data} timeZone={timeZone} mayAddNote={mayExecute} />
 
       {dialog === 'edit' && (
@@ -259,8 +299,30 @@ export function WorkOrderDetailPage() {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog !== null && dialog !== 'edit' && dialog !== 'complete' && (
-        <ReasonDialog wo={wo} transition={dialog} onClose={() => setDialog(null)} />
+      {dialog === 'follow_up' && (
+        <WorkOrderFormDialog
+          workOrder={null}
+          followUpOf={wo}
+          asset={
+            wo.asset_id && wo.asset_code
+              ? { id: wo.asset_id, code: wo.asset_code, name: wo.asset_name ?? '' }
+              : null
+          }
+          onClose={() => setDialog(null)}
+          onCreated={(created) => navigate(`/work-orders/${created.id}`)}
+        />
+      )}
+      {dialog !== null && dialog !== 'edit' && dialog !== 'complete' && dialog !== 'follow_up' && (
+        <ReasonDialog
+          wo={wo}
+          transition={dialog}
+          intro={
+            dialog === 'verify' && completion
+              ? t('wo.verify_intro', { name: completion.user_name })
+              : null
+          }
+          onClose={() => setDialog(null)}
+        />
       )}
     </section>
   );
@@ -279,10 +341,13 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 function ReasonDialog({
   wo,
   transition,
+  intro = null,
   onClose,
 }: {
   wo: WorkOrderListItem;
   transition: WoTransitionName;
+  /** A sentence shown above the form (e.g. who completed the work, before verifying). */
+  intro?: string | null;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -331,6 +396,7 @@ function ReasonDialog({
         </DialogTitle>
         <DialogDescription className="sr-only">{wo.title}</DialogDescription>
         <form className="grid gap-4" onSubmit={submit} noValidate>
+          {intro && <p className="text-sm">{intro}</p>}
           {rule === 'hold' && (
             <fieldset className="grid gap-1">
               <legend className="mb-1 text-sm font-medium">{t('wo.hold_reason')}</legend>
@@ -775,6 +841,38 @@ function Timeline({
           {error}
         </p>
       )}
+    </section>
+  );
+}
+
+/** The follow-up work orders of a WO (B-53), shown when there are any. */
+function FollowUps({ woId }: { woId: string }) {
+  const followUps = useQuery({
+    queryKey: [...WO_KEY, woId, 'follow-ups'],
+    queryFn: () =>
+      api<ListResponse<WorkOrderListItem>>(
+        `/work-orders?parent_wo_id=${woId}&sort=number&limit=100`,
+      ),
+  });
+  const items = followUps.data?.items ?? [];
+  if (items.length === 0) return null;
+  return (
+    <section className="mt-8">
+      <h2 className="text-lg font-semibold">{t('wo.follow_ups')}</h2>
+      <ul className="mt-3 grid gap-2">
+        {items.map((f) => (
+          <li key={f.id} className="flex flex-wrap items-center gap-2">
+            <Link
+              to={`/work-orders/${f.id}`}
+              className="font-medium underline-offset-4 hover:underline"
+            >
+              {woNumber(f.number)}
+            </Link>
+            <span>{f.title}</span>
+            <WoStatusBadge status={f.status} holdReason={f.hold_reason} />
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

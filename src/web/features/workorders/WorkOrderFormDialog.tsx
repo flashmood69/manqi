@@ -1,6 +1,7 @@
 // Create a work order, or edit, assign, prioritize and plan one (PRD WO-01, WO-02, DECISIONS
 // B-03, B-40). Technicians create corrective work without the planning fields; Managers and
-// Admins of the site see everything.
+// Admins of the site see everything. A follow-up (B-53) is created in its parent's site, with
+// the parent's asset and category and a "Follow-up:" title prefilled.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
@@ -107,18 +108,26 @@ function AssetField({
   );
 }
 
+/** "Follow-up: <title>", at most 80 characters (B-53). */
+export function followUpTitle(title: string): string {
+  const full = t('wo.follow_up_title', { title });
+  return full.length <= 80 ? full : `${full.slice(0, 79)}…`;
+}
+
 /**
- * `workOrder` null: a new work order; otherwise the edit form of that WO (with its current
- * asset as `asset`).
+ * `workOrder` null: a new work order (a follow-up of `followUpOf` when given); otherwise the
+ * edit form of that WO (with its current asset as `asset`).
  */
 export function WorkOrderFormDialog({
   workOrder,
+  followUpOf = null,
   asset: initialAsset = null,
   assigneeName = null,
   onClose,
   onCreated,
 }: {
   workOrder: WorkOrder | null;
+  followUpOf?: WorkOrder | null;
   asset?: AssetChoice | null;
   /** Name of the current assignee, shown even when they can no longer be chosen. */
   assigneeName?: string | null;
@@ -135,16 +144,16 @@ export function WorkOrderFormDialog({
       s.archived_at === null &&
       can(user, 'work_orders.create', { site_id: s.id, wo_kind: 'corrective' }),
   );
-  const [chosenSite, setChosenSite] = useState(workOrder?.site_id ?? '');
+  const [chosenSite, setChosenSite] = useState(workOrder?.site_id ?? followUpOf?.site_id ?? '');
   const siteId = chosenSite || (activeSites.length === 1 ? (activeSites[0]?.id ?? '') : '');
   const mayPlan = siteId !== '' && can(user, 'work_orders.plan', { site_id: siteId });
   const assignees = useAssignees(siteId, mayPlan);
 
   const [form, setForm] = useState({
-    title: workOrder?.title ?? '',
+    title: workOrder?.title ?? (followUpOf ? followUpTitle(followUpOf.title) : ''),
     description: workOrder?.description ?? '',
     kind: (workOrder?.kind ?? 'corrective') as WoKind,
-    category_id: workOrder?.category_id ?? '',
+    category_id: workOrder?.category_id ?? followUpOf?.category_id ?? '',
     priority: (workOrder?.priority ?? 'medium') as WoPriority,
     assignee_id: workOrder?.assignee_id ?? '',
     planned_start_on: workOrder?.planned_start_on ?? '',
@@ -183,7 +192,13 @@ export function WorkOrderFormDialog({
       if (!workOrder) {
         return api<WorkOrder>('/work-orders', {
           method: 'POST',
-          body: { op_id: opId, site_id: siteId, kind: form.kind, ...values() },
+          body: {
+            op_id: opId,
+            site_id: siteId,
+            kind: form.kind,
+            ...values(),
+            ...(followUpOf ? { parent_wo_id: followUpOf.id } : {}),
+          },
         });
       }
       // Only what changed, so an edit does not overwrite fields it did not touch.
@@ -226,11 +241,15 @@ export function WorkOrderFormDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogTitle>
-          {workOrder ? t('wo.edit_title', { number: woNumber(workOrder.number) }) : t('wo.new')}
+          {workOrder
+            ? t('wo.edit_title', { number: woNumber(workOrder.number) })
+            : followUpOf
+              ? t('wo.follow_up_new', { number: woNumber(followUpOf.number) })
+              : t('wo.new')}
         </DialogTitle>
         <DialogDescription className="sr-only">{t('wo.title')}</DialogDescription>
         <form className="grid gap-4" onSubmit={submit} noValidate>
-          {!workOrder && activeSites.length > 1 && (
+          {!workOrder && !followUpOf && activeSites.length > 1 && (
             <div className="grid gap-2">
               <Label htmlFor="wo-site">{t('wo.field.site')}</Label>
               <select

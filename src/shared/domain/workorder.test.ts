@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { WO_STATUSES, type WoStatus } from '../schemas/work-orders.ts';
 import type { PermissionUser } from './permissions.ts';
 import {
+  allowsFollowUp,
   availableTransitions,
   checkTransition,
   DEFAULT_WORK_ORDER_SETTINGS,
@@ -311,5 +312,22 @@ describe('availableTransitions', () => {
     expect(
       availableTransitions(manager, wo('completed'), { ...defaults, require_verification: false }),
     ).toEqual(['reopen']);
+  });
+});
+
+describe('allowsFollowUp (B-53)', () => {
+  test('verified and cancelled work takes follow-ups; open work does not', () => {
+    for (const status of ['verified', 'cancelled'] as const) {
+      expect(allowsFollowUp(status, DEFAULT_WORK_ORDER_SETTINGS)).toBe(true);
+    }
+    for (const status of ['open', 'in_progress', 'on_hold', 'completed'] as const) {
+      expect(allowsFollowUp(status, DEFAULT_WORK_ORDER_SETTINGS), status).toBe(false);
+    }
+  });
+
+  test('completed work takes follow-ups only when verification is off', () => {
+    const off = { ...DEFAULT_WORK_ORDER_SETTINGS, require_verification: false };
+    expect(allowsFollowUp('completed', off)).toBe(true);
+    expect(allowsFollowUp('in_progress', off)).toBe(false);
   });
 });

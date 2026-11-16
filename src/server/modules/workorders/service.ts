@@ -7,10 +7,12 @@ import type { Insertable, Selectable } from 'kysely';
 import { checkCompletion, DEFAULT_COMPLETION_SETTINGS } from '../../../shared/domain/completion.ts';
 import { can } from '../../../shared/domain/permissions.ts';
 import {
+  allowsFollowUp,
   checkTransition,
   DEFAULT_WORK_ORDER_SETTINGS,
   type TransitionProblem,
   WO_TRANSITIONS,
+  type WorkOrderSettings,
 } from '../../../shared/domain/workorder.ts';
 import { AppError } from '../../../shared/errors.ts';
 import { newId } from '../../../shared/ids.ts';
@@ -55,6 +57,7 @@ export function toWorkOrder(row: WorkOrderRow): WorkOrder {
     failure_problem_id: row.failure_problem_id,
     failure_cause_id: row.failure_cause_id,
     failure_remedy_id: row.failure_remedy_id,
+    parent_wo_id: row.parent_wo_id,
     created_by: row.created_by,
     version: row.version,
     created_at: row.created_at.toISOString(),
@@ -126,11 +129,13 @@ async function checkAssignee(trx: Db, siteId: string, userId: string | null): Pr
 /**
  * Creates a work order; a retry with the same op_id returns the WO it created. Creating needs
  * `work_orders.create` for the site and kind; setting any planning field also needs
- * `work_orders.plan` (a technician's corrective WO is unplanned, PRD §13).
+ * `work_orders.plan` (a technician's corrective WO is unplanned, PRD §13). A follow-up names
+ * its parent: a closed WO of the same site the user can see (B-53).
  */
 export async function createWorkOrder(
   ctx: WorkOrdersContext,
   input: CreateWorkOrder,
+  settings: WorkOrderSettings = DEFAULT_WORK_ORDER_SETTINGS,
 ): Promise<WorkOrder> {
   if (!can(ctx.user, 'work_orders.create', { site_id: input.site_id, wo_kind: input.kind })) {
     throw forbidden('work_orders.create');
@@ -159,6 +164,7 @@ export async function createWorkOrder(
     await checkCategory(trx, input.category_id);
     const assigneeId = input.assignee_id ?? null;
     await checkAssignee(trx, input.site_id, assigneeId);
+    await checkParent(ctx, trx, input.site_id, input.parent_wo_id, settings);
 
     const row = await insertWorkOrder(ctx, trx, {
       op_id: input.op_id,
@@ -173,6 +179,7 @@ export async function createWorkOrder(
       planned_start_on: input.planned_start_on ?? null,
       due_on: input.due_on ?? null,
       estimated_minutes: input.estimated_minutes ?? null,
+      parent_wo_id: input.parent_wo_id,
     });
     if (row) return toWorkOrder(row);
     // A concurrent retry with the same op_id won the insert.
@@ -228,10 +235,41 @@ export async function insertWorkOrder(
         planned_start_on: row.planned_start_on,
         due_on: row.due_on,
         estimated_minutes: row.estimated_minutes,
+        parent_wo_id: row.parent_wo_id,
       },
     },
   );
   return row;
+}
+
+/** The parent of a follow-up: a closed WO of the same site the user can see (B-53). */
+async function checkParent(
+  ctx: WorkOrdersContext,
+  trx: Db,
+  siteId: string,
+  parentId: string | null,
+  settings: WorkOrderSettings,
+): Promise<void> {
+  if (parentId === null) return;
+  const parent = await trx
+    .selectFrom('work_orders')
+    .select(['site_id', 'status'])
+    .where('id', '=', parentId)
+    .executeTakeFirst();
+  if (!parent || !can(ctx.user, 'work_orders.view', { site_id: parent.site_id })) {
+    throw invalid('parent_wo_id', 'must be a work order you can see');
+  }
+  if (parent.site_id !== siteId) {
+    throw invalid('parent_wo_id', 'must be a work order of the same site');
+  }
+  if (!allowsFollowUp(parent.status, settings)) {
+    throw invalid(
+      'parent_wo_id',
+      settings.require_verification
+        ? 'must be verified or cancelled (reopen a completed work order instead)'
+        : 'must be completed, verified or cancelled',
+    );
+  }
 }
 
 /** The row of a WO the user may view; one of a site the user cannot view is not found. */
@@ -252,7 +290,13 @@ export async function getWorkOrder(ctx: WorkOrdersContext, id: string): Promise<
     .selectFrom('work_orders as wo')
     .leftJoin('assets as a', 'a.id', 'wo.asset_id')
     .leftJoin('users as u', 'u.id', 'wo.assignee_id')
-    .select(['a.code as asset_code', 'a.name as asset_name', 'u.name as assignee_name'])
+    .leftJoin('work_orders as p', 'p.id', 'wo.parent_wo_id')
+    .select([
+      'a.code as asset_code',
+      'a.name as asset_name',
+      'u.name as assignee_name',
+      'p.number as parent_number',
+    ])
     .where('wo.id', '=', id)
     .executeTakeFirstOrThrow();
   return { ...toWorkOrder(row), ...names };

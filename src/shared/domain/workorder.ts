@@ -191,3 +191,13 @@ export function availableTransitions(
       checkTransition({ user, transition, wo, hold_reason: 'parts', reason: '-', settings }).ok,
   );
 }
+
+/**
+ * Whether further work on a WO in `status` is a follow-up (B-02, B-53): it is closed — verified
+ * or cancelled, or completed when verification is switched off. While verification is on, a
+ * completed WO is reopened instead.
+ */
+export function allowsFollowUp(status: WoStatus, settings: WorkOrderSettings): boolean {
+  if (status === 'verified' || status === 'cancelled') return true;
+  return status === 'completed' && !settings.require_verification;
+}

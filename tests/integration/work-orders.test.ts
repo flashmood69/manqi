@@ -265,6 +265,7 @@ describe('GET /api/v1/work-orders/:id', () => {
         asset_code: null,
         asset_name: null,
         assignee_name: null,
+        parent_number: null,
       });
     }
     expect((await req('GET', `/api/v1/work-orders/${wo.id}`, requester)).statusCode).toBe(403);

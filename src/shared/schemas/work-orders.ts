@@ -85,6 +85,8 @@ export type WorkOrder = {
   failure_problem_id: string | null;
   failure_cause_id: string | null;
   failure_remedy_id: string | null;
+  /** The closed WO this one follows up (B-02, B-53). */
+  parent_wo_id: string | null;
   created_by: string | null;
   version: number;
   created_at: string;
@@ -116,6 +118,8 @@ export const createWorkOrderSchema = z
     planned_start_on: dateSchema.nullable().optional(),
     due_on: dateSchema.nullable().optional(),
     estimated_minutes: minutesSchema.nullable().optional(),
+    /** A follow-up: the closed WO of the same site it continues (B-02, B-53). */
+    parent_wo_id: z.uuid().nullable().default(null),
   })
   .strict();
 export type CreateWorkOrder = z.infer<typeof createWorkOrderSchema>;
@@ -316,6 +320,8 @@ export type WorkOrderListItem = WorkOrder & {
   asset_code: string | null;
   asset_name: string | null;
   assignee_name: string | null;
+  /** Number of the parent WO of a follow-up. */
+  parent_number: number | null;
 };
 
 export const WO_SORTS = ['priority', 'due_on', 'planned_start_on', 'number', '-number'] as const;
@@ -342,6 +348,8 @@ export const workOrderListQuerySchema = listQuerySchema(50, 500)
     assignee_id: z.union([z.uuid(), z.literal('me'), z.literal('none')]).optional(),
     category_id: z.uuid().optional(),
     asset_id: z.uuid().optional(),
+    /** The follow-ups of a WO (B-53). */
+    parent_wo_id: z.uuid().optional(),
     planned_from: dateSchema.optional(),
     planned_to: dateSchema.optional(),
     due_before: dateSchema.optional(),

@@ -103,6 +103,7 @@ describe('createWorkOrderSchema', () => {
       kind: 'corrective',
       title: 'Leak',
       description: '',
+      parent_wo_id: null,
     });
   });
 

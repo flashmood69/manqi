@@ -46,6 +46,7 @@ const ALL_MIGRATIONS = [
   '0008_wo_photos',
   '0009_labor_checklist_results',
   '0010_failure_codes',
+  '0011_parent_wo',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -139,8 +140,10 @@ describe('0001_platform', () => {
       'wo_events_op_id_key',
       'wo_events_wo_idx',
       'work_orders_assignee_idx',
+      'work_orders_id_site_key',
       'work_orders_number_key',
       'work_orders_op_id_key',
+      'work_orders_parent_idx',
       'work_orders_request_id_key',
       'work_orders_site_planned_idx',
       'work_orders_site_status_idx',
@@ -1366,5 +1369,24 @@ describe('0010_failure_codes', () => {
       (e: unknown) => e,
     );
     expect(isForeignKeyViolation(unknown, 'work_orders_failure_cause_id_fkey')).toBe(true);
+  });
+});
+
+describe('0011_parent_wo', () => {
+  test('a follow-up points to a work order of its own site', async () => {
+    const site = await insertSite(fresh.db);
+    const other = await insertSite(fresh.db);
+    const parent = await insertWorkOrder(fresh.db, { site_id: site.id, status: 'verified' });
+    expect(
+      await insertWorkOrder(fresh.db, { site_id: site.id, parent_wo_id: parent.id }),
+    ).toMatchObject({ parent_wo_id: parent.id });
+    const err = await insertWorkOrder(fresh.db, {
+      site_id: other.id,
+      parent_wo_id: parent.id,
+    }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(isForeignKeyViolation(err, 'work_orders_parent_fkey')).toBe(true);
   });
 });
