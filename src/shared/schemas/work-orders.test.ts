@@ -4,6 +4,7 @@ import {
   createWorkOrderSchema,
   logLaborSchema,
   setChecklistResultSchema,
+  transitionWorkOrderSchema,
   updateChecklistItemSchema,
   updateWorkOrderSchema,
   woNumber,
@@ -24,6 +25,31 @@ describe('attachPhotoSchema', () => {
     expect(attachPhotoSchema.safeParse({ op_id: ID }).success).toBe(false);
     expect(attachPhotoSchema.safeParse({ op_id: ID, file_id: 'x' }).success).toBe(false);
     expect(attachPhotoSchema.safeParse({ op_id: ID, file_id: ID, body: 'hi' }).success).toBe(false);
+  });
+});
+
+describe('transitionWorkOrderSchema', () => {
+  test('failure codes only with complete', () => {
+    expect(
+      transitionWorkOrderSchema.parse({
+        op_id: ID,
+        transition: 'complete',
+        failure_problem_id: ID,
+      }),
+    ).toMatchObject({ failure_problem_id: ID });
+    const hold = transitionWorkOrderSchema.safeParse({
+      op_id: ID,
+      transition: 'hold',
+      hold_reason: 'parts',
+      failure_remedy_id: ID,
+    });
+    expect(hold.error?.issues[0]).toMatchObject({
+      path: ['failure_remedy_id'],
+      message: 'is only allowed when completing',
+    });
+    expect(transitionWorkOrderSchema.safeParse({ op_id: ID, transition: 'start' }).success).toBe(
+      true,
+    );
   });
 });
 

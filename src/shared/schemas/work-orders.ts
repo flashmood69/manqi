@@ -42,6 +42,19 @@ export type WoEventType = (typeof WO_EVENT_TYPES)[number];
 export const CHECKLIST_RESULTS = ['ok', 'not_ok', 'n_a', 'value'] as const;
 export type ChecklistResult = (typeof CHECKLIST_RESULTS)[number];
 
+/** The failure-code fields of a work order, with their lookup categories (B-04, B-52). */
+export const WO_FAILURE_FIELDS = [
+  'failure_problem_id',
+  'failure_cause_id',
+  'failure_remedy_id',
+] as const;
+export type WoFailureField = (typeof WO_FAILURE_FIELDS)[number];
+export const WO_FAILURE_CATEGORY = {
+  failure_problem_id: 'failure_problem',
+  failure_cause_id: 'failure_cause',
+  failure_remedy_id: 'failure_remedy',
+} as const satisfies Record<WoFailureField, string>;
+
 /** Longest labor entry: one day (B-50). */
 export const LABOR_MAX_MINUTES = 1440;
 
@@ -68,6 +81,10 @@ export type WorkOrder = {
   planned_start_on: string | null;
   due_on: string | null;
   estimated_minutes: number | null;
+  /** Failure codes (lookup ids) of corrective work; preventive work shows the fixed code PM. */
+  failure_problem_id: string | null;
+  failure_cause_id: string | null;
+  failure_remedy_id: string | null;
   created_by: string | null;
   version: number;
   created_at: string;
@@ -146,8 +163,23 @@ export const transitionWorkOrderSchema = z
     hold_reason: z.enum(WO_HOLD_REASONS).optional(),
     /** Required for `reopen` and `cancel`; recorded on the event for any transition. */
     reason: z.string().trim().max(2000).optional(),
+    /**
+     * `complete` only (B-52): failure codes of corrective work. Given codes are stored; left out,
+     * the stored ones are kept.
+     */
+    failure_problem_id: z.uuid().optional(),
+    failure_cause_id: z.uuid().optional(),
+    failure_remedy_id: z.uuid().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.transition === 'complete') return;
+    for (const field of WO_FAILURE_FIELDS) {
+      if (v[field] !== undefined) {
+        ctx.addIssue({ code: 'custom', path: [field], message: 'is only allowed when completing' });
+      }
+    }
+  });
 export type TransitionWorkOrder = z.infer<typeof transitionWorkOrderSchema>;
 
 /** A step of a work order's checklist (WO-04) with its latest result (B-04, B-50). */

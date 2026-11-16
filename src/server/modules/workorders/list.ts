@@ -108,15 +108,22 @@ export async function workOrderCsv(db: Db) {
   const sites = new Map(
     (await db.selectFrom('sites').select(['id', 'code']).execute()).map((s) => [s.id, s.code]),
   );
-  const categories = new Map(
+  // Work categories and failure codes by id (lookup ids are unique across categories).
+  const codes = new Map(
     (
       await db
         .selectFrom('lookups')
         .select(['id', 'code'])
-        .where('category', '=', 'work_category')
+        .where('category', 'in', [
+          'work_category',
+          'failure_problem',
+          'failure_cause',
+          'failure_remedy',
+        ])
         .execute()
     ).map((c) => [c.id, c.code]),
   );
+  const code = (id: string | null) => (id === null ? null : (codes.get(id) ?? null));
   return {
     header: [
       'number',
@@ -132,6 +139,9 @@ export async function workOrderCsv(db: Db) {
       'planned_start_on',
       'due_on',
       'estimated_minutes',
+      'failure_problem',
+      'failure_cause',
+      'failure_remedy',
       'created_at',
     ],
     row: (wo: WorkOrderListItem) => [
@@ -143,11 +153,14 @@ export async function workOrderCsv(db: Db) {
       wo.status,
       wo.hold_reason,
       wo.asset_code,
-      wo.category_id === null ? null : (categories.get(wo.category_id) ?? null),
+      code(wo.category_id),
       wo.assignee_name,
       wo.planned_start_on,
       wo.due_on,
       wo.estimated_minutes,
+      code(wo.failure_problem_id),
+      code(wo.failure_cause_id),
+      code(wo.failure_remedy_id),
       wo.created_at,
     ],
   };

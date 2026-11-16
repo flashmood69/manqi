@@ -11,6 +11,7 @@ import * as m0006 from './0006_work.ts';
 import * as m0007 from './0007_site_portal.ts';
 import * as m0008 from './0008_wo_photos.ts';
 import * as m0009 from './0009_labor_checklist_results.ts';
+import * as m0010 from './0010_failure_codes.ts';
 
 export const migrations: Record<string, Migration> = {
   '0001_platform': m0001,
@@ -22,4 +23,5 @@ export const migrations: Record<string, Migration> = {
   '0007_site_portal': m0007,
   '0008_wo_photos': m0008,
   '0009_labor_checklist_results': m0009,
+  '0010_failure_codes': m0010,
 };

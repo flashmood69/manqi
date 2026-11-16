@@ -1,8 +1,10 @@
-// Work orders (PRD WO-01–03, DECISIONS B-02, B-03, B-30, B-38–B-41): create, read and edit,
-// including assignment, priority and the planning fields, and status transitions checked by
-// shared/domain/workorder.ts and recorded as `wo_events`. Never deleted: cancelled instead.
+// Work orders (PRD WO-01–03, WO-08, DECISIONS B-02, B-03, B-30, B-38–B-41, B-52): create, read
+// and edit, including assignment, priority and the planning fields, and status transitions
+// checked by shared/domain/workorder.ts (and completion.ts before `complete`) and recorded as
+// `wo_events`. Never deleted: cancelled instead.
 
 import type { Insertable, Selectable } from 'kysely';
+import { checkCompletion, DEFAULT_COMPLETION_SETTINGS } from '../../../shared/domain/completion.ts';
 import { can } from '../../../shared/domain/permissions.ts';
 import {
   checkTransition,
@@ -17,7 +19,10 @@ import {
   type CreateWorkOrder,
   type TransitionWorkOrder,
   type UpdateWorkOrder,
+  WO_FAILURE_CATEGORY,
+  WO_FAILURE_FIELDS,
   WO_PLANNING_FIELDS,
+  type WoFailureField,
   type WorkOrder,
   type WorkOrderListItem,
 } from '../../../shared/schemas/work-orders.ts';
@@ -47,6 +52,9 @@ export function toWorkOrder(row: WorkOrderRow): WorkOrder {
     planned_start_on: row.planned_start_on,
     due_on: row.due_on,
     estimated_minutes: row.estimated_minutes,
+    failure_problem_id: row.failure_problem_id,
+    failure_cause_id: row.failure_cause_id,
+    failure_remedy_id: row.failure_remedy_id,
     created_by: row.created_by,
     version: row.version,
     created_at: row.created_at.toISOString(),
@@ -384,6 +392,87 @@ function transitionError(
   }
 }
 
+type FailureCodes = Record<WoFailureField, string | null>;
+
+/**
+ * Before `complete` (B-04, B-52): checks the failure codes sent, then the completion rules of
+ * `checkCompletion()` with the codes the WO will have. Returns those codes.
+ */
+async function checkCompletable(
+  trx: Db,
+  wo: WorkOrderRow,
+  input: TransitionWorkOrder,
+): Promise<FailureCodes> {
+  const codes: FailureCodes = {
+    failure_problem_id: wo.failure_problem_id,
+    failure_cause_id: wo.failure_cause_id,
+    failure_remedy_id: wo.failure_remedy_id,
+  };
+  for (const field of WO_FAILURE_FIELDS) {
+    const id = input[field];
+    if (id === undefined) continue;
+    if (wo.kind !== 'corrective') throw invalid(field, 'is not used for preventive work');
+    const lookup = await trx
+      .selectFrom('lookups')
+      .select('id')
+      .where('id', '=', id)
+      .where('category', '=', WO_FAILURE_CATEGORY[field])
+      .where('archived_at', 'is', null)
+      .executeTakeFirst();
+    if (!lookup) throw invalid(field, `must be an active ${WO_FAILURE_CATEGORY[field]} code`);
+    codes[field] = id;
+  }
+
+  const required = await trx
+    .selectFrom('wo_checklist_items')
+    .select('id')
+    .where('wo_id', '=', wo.id)
+    .where('is_required', '=', true)
+    .orderBy('sort_order')
+    .orderBy('id')
+    .execute();
+  const answered = new Set(
+    (
+      await trx
+        .selectFrom('wo_events')
+        .select('checklist_item_id')
+        .distinct()
+        .where('wo_id', '=', wo.id)
+        .where('event_type', '=', 'checklist_result')
+        .execute()
+    ).map((r) => r.checklist_item_id),
+  );
+  const counts = await trx
+    .selectFrom('wo_events')
+    .select((eb) => [
+      eb.fn.countAll<number>().filterWhere('event_type', '=', 'labor').as('labor'),
+      eb.fn.countAll<number>().filterWhere('event_type', '=', 'photo').as('photo'),
+    ])
+    .where('wo_id', '=', wo.id)
+    .executeTakeFirstOrThrow();
+  const check = checkCompletion(
+    {
+      kind: wo.kind,
+      required_steps: required.map((s) => ({ id: s.id, has_result: answered.has(s.id) })),
+      labor_count: Number(counts.labor),
+      photo_count: Number(counts.photo),
+      failure: {
+        problem: codes.failure_problem_id,
+        cause: codes.failure_cause_id,
+        remedy: codes.failure_remedy_id,
+      },
+    },
+    DEFAULT_COMPLETION_SETTINGS,
+  );
+  if (!check.ok) {
+    throw new AppError('WO_COMPLETION_INCOMPLETE', 'The work order is not ready to complete.', {
+      missing: check.missing,
+      checklist_item_ids: check.checklist_item_ids,
+    });
+  }
+  return codes;
+}
+
 /**
  * Applies a B-02 transition: checks it against the WO's current state with the shared state
  * machine, then updates the WO (status, hold reason, self-assignment, version), appends one
@@ -442,6 +531,8 @@ export async function transitionWorkOrder(
       settings: DEFAULT_WORK_ORDER_SETTINGS,
     });
     if (!result.ok) throw transitionError(result.problem, input, current.status);
+    const failure =
+      input.transition === 'complete' ? await checkCompletable(trx, current, input) : null;
 
     const row = await trx
       .updateTable('work_orders')
@@ -449,6 +540,7 @@ export async function transitionWorkOrder(
         status: result.to,
         hold_reason: result.hold_reason,
         ...(result.assign_to !== null ? { assignee_id: result.assign_to } : {}),
+        ...(failure ?? {}),
         version: current.version + 1,
         updated_at: ctx.now,
       })
@@ -486,6 +578,7 @@ export async function transitionWorkOrder(
           hold_reason: result.hold_reason,
           reason: result.reason,
           ...(result.assign_to !== null ? { assign_to: result.assign_to } : {}),
+          ...(failure ?? {}),
         },
       },
     );

@@ -5,8 +5,8 @@
 // Who may do a transition comes from the permission matrix (PRD §13): executing work is
 // `work_orders.execute` (assignee, or any technician of the site with
 // `wo.technician_execute_any`), verify and reopen are `work_orders.verify`, cancel is
-// `work_orders.plan`. The completion rules of B-04 (`completion.ts`, M5) are checked by the
-// caller before `complete`; this module does not know about checklists or labor.
+// `work_orders.plan`. The completion rules of B-04 (`completion.ts`, B-52) are checked by the
+// caller after `complete` passes here; this module does not know about checklists or labor.
 
 import type { WoHoldReason, WoStatus } from '../schemas/work-orders.ts';
 import {

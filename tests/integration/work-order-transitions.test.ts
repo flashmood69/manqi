@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { WO_TRANSITION_NAMES, WO_TRANSITIONS } from '../../src/shared/domain/workorder.ts';
 import { newId } from '../../src/shared/ids.ts';
 import { WO_STATUSES, type WoStatus } from '../../src/shared/schemas/work-orders.ts';
-import { insertSite, insertWoEvent, insertWorkOrder } from '../factories.ts';
+import { insertLookup, insertSite, insertWoEvent, insertWorkOrder } from '../factories.ts';
 import { SAME_ORIGIN, type SignedIn, signedIn } from '../helpers/session.ts';
 import { createTestApp, type TestApp } from '../helpers/testApp.ts';
 
@@ -17,6 +17,8 @@ let technician: SignedIn;
 let otherTechnician: SignedIn;
 let requester: SignedIn;
 let managerB: SignedIn;
+/** Failure codes that make a corrective WO ready to complete (B-04). */
+let codes: { failure_problem_id: string; failure_cause_id: string; failure_remedy_id: string };
 
 beforeAll(async () => {
   t = await createTestApp({ now: () => NOW });
@@ -28,17 +30,39 @@ beforeAll(async () => {
   otherTechnician = await signedIn(t.db, 'technician', [siteA.id]);
   requester = await signedIn(t.db, 'requester', [siteA.id]);
   managerB = await signedIn(t.db, 'manager', [siteB.id]);
+  codes = {
+    failure_problem_id: (await insertLookup(t.db, { category: 'failure_problem' })).id,
+    failure_cause_id: (await insertLookup(t.db, { category: 'failure_cause' })).id,
+    failure_remedy_id: (await insertLookup(t.db, { category: 'failure_remedy' })).id,
+  };
 });
 afterAll(() => t.close());
 
-/** A WO of site A assigned to `technician`, in `status` (on hold for parts when on hold). */
-function workOrder(status: WoStatus = 'open', assigneeId: string | null = technician.user.id) {
-  return insertWorkOrder(t.db, {
+/**
+ * A WO of site A assigned to `technician`, in `status` (on hold for parts when on hold). In
+ * progress, it is ready to complete (failure codes and a labor entry, B-04), so these tests
+ * exercise the state machine only; the completion rules are tested in work-order-completion.
+ */
+async function workOrder(
+  status: WoStatus = 'open',
+  assigneeId: string | null = technician.user.id,
+) {
+  const wo = await insertWorkOrder(t.db, {
     site_id: siteA.id,
     status,
     hold_reason: status === 'on_hold' ? 'parts' : null,
     assignee_id: assigneeId,
+    ...codes,
   });
+  if (status === 'in_progress') {
+    await insertWoEvent(t.db, {
+      wo_id: wo.id,
+      user_id: technician.user.id,
+      event_type: 'labor',
+      minutes: 30,
+    });
+  }
+  return wo;
 }
 
 function transition(
@@ -55,11 +79,13 @@ function transition(
   });
 }
 
+/** The status changes of a WO (not the labor entry `workOrder()` may add). */
 async function eventsOf(woId: string) {
   return t.db
     .selectFrom('wo_events')
     .selectAll()
     .where('wo_id', '=', woId)
+    .where('event_type', '=', 'status_change')
     .orderBy('occurred_at')
     .orderBy('id')
     .execute();

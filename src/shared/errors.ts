@@ -42,6 +42,11 @@ export const ERROR_STATUS = {
   WO_VERIFIER_IS_COMPLETER: 409,
   /** `wo.require_verification` is off: there is no verify step (B-39). */
   WO_VERIFICATION_DISABLED: 409,
+  /**
+   * The work order lacks what completion requires (B-04, B-52): `details.missing` lists it,
+   * `details.checklist_item_ids` the required steps without a result.
+   */
+  WO_COMPLETION_INCOMPLETE: 409,
   /** The work request was already converted or rejected (B-02). */
   REQUEST_DECIDED: 409,
   /** The site PIN for portal reports without a label is missing or wrong (B-05). */

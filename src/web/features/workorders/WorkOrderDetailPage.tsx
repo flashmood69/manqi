@@ -17,6 +17,7 @@ import { newId } from '../../../shared/ids.ts';
 import {
   type ChecklistItem,
   type ChecklistResult,
+  WO_FAILURE_FIELDS,
   WO_HOLD_REASONS,
   type WoEvent,
   type WoHoldReason,
@@ -37,6 +38,7 @@ import { formatDay, formatInstant, formatNumber } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
 import { useSites } from '../assets/common.tsx';
 import { categoryLabel, useWorkCategories } from '../requests/common.tsx';
+import { CompleteDialog, FAILURE_LABEL, useFailureCodes } from './CompleteDialog.tsx';
 import {
   HOLD_REASON_LABEL,
   KIND_LABEL,
@@ -88,6 +90,8 @@ export function WorkOrderDetailPage() {
     queryFn: () => api<WoEvent[]>(`/work-orders/${id}/events`),
     enabled: detail.isSuccess,
   });
+  const checklist = useChecklist(id);
+  const failureCodes = useFailureCodes();
 
   const quick = useMutation({
     mutationFn: (transition: WoTransitionName) =>
@@ -141,8 +145,10 @@ export function WorkOrderDetailPage() {
 
   function act(transition: WoTransitionName) {
     setActionError(null);
-    // Hold needs its reason code, reopen and cancel a reason text: those open a dialog.
-    if (WO_TRANSITIONS[transition].reason === 'none') quick.mutate(transition);
+    // Complete checks its rules and takes failure codes (B-52); hold needs its reason code,
+    // reopen and cancel a reason text: those open a dialog.
+    if (transition === 'complete') setDialog('complete');
+    else if (WO_TRANSITIONS[transition].reason === 'none') quick.mutate(transition);
     else setDialog(transition);
   }
 
@@ -210,6 +216,15 @@ export function WorkOrderDetailPage() {
           {wo.estimated_minutes === null ? '—' : t('wo.minutes', { count: wo.estimated_minutes })}
         </Detail>
         <Detail label={t('wo.field.created')}>{formatInstant(wo.created_at, timeZone)}</Detail>
+        {wo.kind === 'preventive' ? (
+          <Detail label={t('wo.failure.code')}>PM</Detail>
+        ) : (
+          WO_FAILURE_FIELDS.map((field) => (
+            <Detail key={field} label={t(FAILURE_LABEL[field])}>
+              {failureCodes[field].find((c) => c.id === wo[field])?.label ?? '—'}
+            </Detail>
+          ))
+        )}
         {wo.request_id && (
           <Detail label={t('nav.requests')}>
             <Link to={`/requests/${wo.request_id}`} className="underline-offset-4 hover:underline">
@@ -236,7 +251,15 @@ export function WorkOrderDetailPage() {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog !== null && dialog !== 'edit' && (
+      {dialog === 'complete' && (
+        <CompleteDialog
+          wo={wo}
+          events={events.data ?? []}
+          checklist={checklist.data ?? []}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog !== null && dialog !== 'edit' && dialog !== 'complete' && (
         <ReasonDialog wo={wo} transition={dialog} onClose={() => setDialog(null)} />
       )}
     </section>

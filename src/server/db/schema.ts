@@ -308,6 +308,10 @@ export type WorkOrdersTable = {
   estimated_minutes: number | null;
   /** Null for system-generated work. */
   created_by: string | null;
+  /** Failure codes (lookups of their category); corrective work only (0010, B-52). */
+  failure_problem_id: WithDefault<string | null>;
+  failure_cause_id: WithDefault<string | null>;
+  failure_remedy_id: WithDefault<string | null>;
   version: WithDefault<number>;
   created_at: WithDefault<Date>;
   updated_at: WithDefault<Date>;

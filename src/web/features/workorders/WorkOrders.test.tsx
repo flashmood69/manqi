@@ -46,6 +46,9 @@ function wo(overrides: Partial<WorkOrderListItem> = {}): WorkOrderListItem {
     planned_start_on: '2026-11-16',
     due_on: '2026-11-20',
     estimated_minutes: 90,
+    failure_problem_id: null,
+    failure_cause_id: null,
+    failure_remedy_id: null,
     created_by: ME,
     version: 1,
     created_at: STAMP,
@@ -564,6 +567,84 @@ describe('execution: checklist results and labor', () => {
         labor_category_id: MECH.id,
       }),
     );
+  });
+
+  test('complete: lists what is missing and stays disabled', async () => {
+    executionServer('technician', ME);
+    renderApp(`/work-orders/${wo().id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Complete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Complete: WO-000007' });
+    expect(within(dialog).getByText('Record a result for: Check the seal')).toBeTruthy();
+    expect(within(dialog).getByText('Choose a problem code.')).toBeTruthy();
+    expect(within(dialog).queryByText('Log the time worked.')).toBeNull();
+    expect(
+      (within(dialog).getByRole('button', { name: 'Complete' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  test('complete: failure codes and a note are sent once nothing is missing', async () => {
+    const code = (category: string, id: string, label: string) => ({
+      ...MECH,
+      category: category as 'labor_category',
+      id,
+      code: id.toUpperCase(),
+      label,
+    });
+    const requests = woServer('technician', {
+      workOrders: [wo({ status: 'in_progress', assignee_id: ME })],
+      checklist: [{ ...item('i1', 'Check the seal', 1), is_required: true, result: 'ok' }],
+      events: [event({ id: 'e2', event_type: 'labor', minutes: 45 })],
+      extra: (req) => {
+        for (const [category, id, label] of [
+          ['failure_problem', 'p1', 'Leak'],
+          ['failure_cause', 'c1', 'Wear'],
+          ['failure_remedy', 'r1', 'Replaced'],
+        ] as const) {
+          if (req.url.includes(`category=${category}&`)) {
+            return json({ items: [code(category, id, label)], total: 1 });
+          }
+        }
+        if (req.url.endsWith('/transition')) return json(wo({ status: 'completed' }));
+        return undefined;
+      },
+    });
+    renderApp(`/work-orders/${wo().id}`);
+    expect(await screen.findByText('Problem')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Complete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Complete: WO-000007' });
+    const confirm = within(dialog).getByRole('button', { name: 'Complete' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    for (const [label, id] of [
+      ['Problem', 'p1'],
+      ['Cause', 'c1'],
+      ['Remedy', 'r1'],
+    ] as const) {
+      const select = await within(dialog).findByLabelText(label);
+      await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(2));
+      fireEvent.change(select, { target: { value: id } });
+    }
+    fireEvent.change(within(dialog).getByLabelText('Completion note (optional)'), {
+      target: { value: 'Seal replaced' },
+    });
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(requests.find((r) => r.url.endsWith('/transition'))?.body).toEqual({
+        op_id: expect.any(String),
+        transition: 'complete',
+        failure_problem_id: 'p1',
+        failure_cause_id: 'c1',
+        failure_remedy_id: 'r1',
+        reason: 'Seal replaced',
+      }),
+    );
+  });
+
+  test('preventive work shows the fixed failure code PM', async () => {
+    woServer('manager', { workOrders: [wo({ kind: 'preventive' })] });
+    renderApp(`/work-orders/${wo().id}`);
+    expect(await screen.findByText('PM')).toBeTruthy();
+    expect(screen.queryByText('Problem')).toBeNull();
   });
 
   test('those who do not execute the work see results and labor, without controls', async () => {

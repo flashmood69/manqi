@@ -45,6 +45,7 @@ const ALL_MIGRATIONS = [
   '0007_site_portal',
   '0008_wo_photos',
   '0009_labor_checklist_results',
+  '0010_failure_codes',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -1324,5 +1325,46 @@ describe('0009_labor_checklist_results', () => {
       const err = await failure(insertWoEvent(fresh.db, values));
       expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
     }
+  });
+});
+
+describe('0010_failure_codes', () => {
+  test('corrective work may have failure codes; preventive work has none', async () => {
+    const site = await insertSite(fresh.db);
+    const problem = await insertLookup(fresh.db, { category: 'failure_problem' });
+    const cause = await insertLookup(fresh.db, { category: 'failure_cause' });
+    const remedy = await insertLookup(fresh.db, { category: 'failure_remedy' });
+    const codes = {
+      failure_problem_id: problem.id,
+      failure_cause_id: cause.id,
+      failure_remedy_id: remedy.id,
+    };
+    expect(await insertWorkOrder(fresh.db, { site_id: site.id, ...codes })).toMatchObject(codes);
+    expect(await insertWorkOrder(fresh.db, { site_id: site.id, kind: 'preventive' })).toMatchObject(
+      {
+        failure_problem_id: null,
+        failure_cause_id: null,
+        failure_remedy_id: null,
+      },
+    );
+    for (const field of Object.keys(codes) as (keyof typeof codes)[]) {
+      const err = await insertWorkOrder(fresh.db, {
+        site_id: site.id,
+        kind: 'preventive',
+        [field]: codes[field],
+      }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(isCheckViolation(err, 'work_orders_failure_codes_check'), field).toBe(true);
+    }
+    const unknown = await insertWorkOrder(fresh.db, {
+      site_id: site.id,
+      failure_cause_id: '019a8c7e-0000-7000-8000-0000000000fa',
+    }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(isForeignKeyViolation(unknown, 'work_orders_failure_cause_id_fkey')).toBe(true);
   });
 });
