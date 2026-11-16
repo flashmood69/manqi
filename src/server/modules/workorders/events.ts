@@ -1,10 +1,16 @@
 // The timeline of a work order (`wo_events`, append-only): status changes written by
-// transitions, notes (PRD WO-04, DECISIONS B-42) and photos (WO-05, B-49). Adding a note or a
-// photo is execution (`work_orders.execute`: the assignee, Managers and Admins of the site).
+// transitions, notes (PRD WO-04, DECISIONS B-42), photos (WO-05, B-49) and labor (WO-09,
+// B-50); checklist results are written by checklist.ts. Adding a note, a photo or labor is
+// execution (`work_orders.execute`: the assignee, Managers and Admins of the site).
 
 import { AppError } from '../../../shared/errors.ts';
 import { newId } from '../../../shared/ids.ts';
-import type { AddNote, AttachPhoto, WoEvent } from '../../../shared/schemas/work-orders.ts';
+import type {
+  AddNote,
+  AttachPhoto,
+  LogLabor,
+  WoEvent,
+} from '../../../shared/schemas/work-orders.ts';
 import { audit, userActor } from '../../audit.ts';
 import type { Db } from '../../db/connection.ts';
 import { lockOpenWorkOrder, readableWorkOrder, type WorkOrdersContext } from './service.ts';
@@ -25,6 +31,11 @@ function eventsQuery(db: Db, woId: string) {
       'e.hold_reason',
       'e.body',
       'e.file_id',
+      'e.minutes',
+      'e.labor_category_id',
+      'e.checklist_item_id',
+      'e.result',
+      'e.value',
       'e.occurred_at',
     ])
     .where('e.wo_id', '=', woId)
@@ -170,6 +181,69 @@ export async function attachPhoto(
           entity_id: woId,
           site_id: wo.site_id,
           details: { event_id: id, file_id: file.id },
+        },
+      );
+    }
+    const row = await eventsQuery(trx, woId).where('e.id', '=', id).executeTakeFirstOrThrow();
+    return toEvent(row);
+  });
+}
+
+/**
+ * Logs minutes worked by the signed-in user (B-04: minutes, optional labor category). A retry
+ * with the same op_id returns the entry it added.
+ */
+export async function logLabor(
+  ctx: WorkOrdersContext,
+  woId: string,
+  input: LogLabor,
+): Promise<WoEvent> {
+  return ctx.db.transaction().execute(async (trx) => {
+    const wo = await lockOpenWorkOrder(ctx, trx, woId, 'work_orders.execute');
+    const existing = await trx
+      .selectFrom('wo_events')
+      .select(['id', 'wo_id', 'event_type'])
+      .where('op_id', '=', input.op_id)
+      .executeTakeFirst();
+    if (existing && (existing.wo_id !== woId || existing.event_type !== 'labor')) {
+      throw invalid('op_id', 'was already used for another change');
+    }
+    const id = existing?.id ?? newId();
+    if (!existing) {
+      const categoryId = input.labor_category_id ?? null;
+      if (categoryId !== null) {
+        const category = await trx
+          .selectFrom('lookups')
+          .select('id')
+          .where('id', '=', categoryId)
+          .where('category', '=', 'labor_category')
+          .where('archived_at', 'is', null)
+          .executeTakeFirst();
+        if (!category) throw invalid('labor_category_id', 'must be an active labor category');
+      }
+      await trx
+        .insertInto('wo_events')
+        .values({
+          id,
+          op_id: input.op_id,
+          wo_id: woId,
+          user_id: ctx.user.id,
+          event_type: 'labor',
+          minutes: input.minutes,
+          labor_category_id: categoryId,
+          occurred_at: ctx.now,
+          created_at: ctx.now,
+        })
+        .execute();
+      await audit(
+        trx,
+        { now: ctx.now, actor: userActor(ctx.user) },
+        {
+          action: 'work_order.labor',
+          entity_type: 'work_order',
+          entity_id: woId,
+          site_id: wo.site_id,
+          details: { event_id: id, minutes: input.minutes, labor_category_id: categoryId },
         },
       );
     }

@@ -1,7 +1,8 @@
 // /api/v1/work-orders. Reading: Admins, Managers and Technicians of the WO's site. Creating:
 // staff (technicians corrective only, unplanned). Editing, assigning and planning: Admins and
 // Managers of the site (PRD §13). Transitions: per B-02, checked by the shared state machine.
-// Checklist steps: defined by Admins and Managers; notes and photos: execution (B-42, B-49).
+// Checklist steps: defined by Admins and Managers; notes, photos, labor and checklist results:
+// execution (B-42, B-49, B-50).
 // WOs of other sites are reported as not found.
 
 import type { FastifyInstance } from 'fastify';
@@ -13,7 +14,9 @@ import {
   attachPhotoSchema,
   checklistItemParamsSchema,
   createWorkOrderSchema,
+  logLaborSchema,
   reorderChecklistSchema,
+  setChecklistResultSchema,
   transitionWorkOrderSchema,
   updateChecklistItemSchema,
   updateWorkOrderSchema,
@@ -26,9 +29,10 @@ import {
   addChecklistItem,
   listChecklist,
   reorderChecklist,
+  setChecklistResult,
   updateChecklistItem,
 } from './checklist.ts';
-import { addNote, attachPhoto, listEvents } from './events.ts';
+import { addNote, attachPhoto, listEvents, logLabor } from './events.ts';
 import { listAssignees, listWorkOrders, workOrderCsv } from './list.ts';
 import { createWorkOrder, getWorkOrder, transitionWorkOrder, updateWorkOrder } from './service.ts';
 
@@ -140,5 +144,22 @@ export async function workOrdersRoutes(app: FastifyInstance, options: { db: Db }
     const event = await attachPhoto({ db, now: request.now, user }, id, body);
     reply.status(201);
     return event;
+  });
+
+  app.post('/work-orders/:id/labor', async (request, reply) => {
+    // Role first; the assignee rule is checked on the WO by the service (B-50).
+    const user = authorize(request, 'work_orders.execute');
+    const { id } = idParamsSchema.parse(request.params);
+    const body = logLaborSchema.parse(request.body);
+    const event = await logLabor({ db, now: request.now, user }, id, body);
+    reply.status(201);
+    return event;
+  });
+
+  app.post('/work-orders/:id/checklist/:item_id/result', async (request) => {
+    const user = authorize(request, 'work_orders.execute');
+    const { id, item_id } = checklistItemParamsSchema.parse(request.params);
+    const body = setChecklistResultSchema.parse(request.body);
+    return setChecklistResult({ db, now: request.now, user }, id, item_id, body);
   });
 }

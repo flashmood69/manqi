@@ -50,7 +50,7 @@ describe('manqi migrate (cli.ts)', () => {
     expect(first).toEqual({
       code: 0,
       stdout:
-        'Applied migrations: 0001_platform, 0002_identity, 0003_op_ids, 0004_api_key_op_id, 0005_assets, 0006_work, 0007_site_portal, 0008_wo_photos\n',
+        'Applied migrations: 0001_platform, 0002_identity, 0003_op_ids, 0004_api_key_op_id, 0005_assets, 0006_work, 0007_site_portal, 0008_wo_photos, 0009_labor_checklist_results\n',
       stderr: '',
     });
     expect(await pendingMigrations(fresh.db)).toEqual([]);
@@ -250,7 +250,7 @@ describe('start-up (main.ts)', () => {
     expect(await server.exited).toBe(1);
     const fatal = server.logs.find((l) => l.level === 60);
     expect(fatal?.msg).toBe(
-      'The database has pending migrations (0001_platform, 0002_identity, 0003_op_ids, 0004_api_key_op_id, 0005_assets, 0006_work, 0007_site_portal, 0008_wo_photos) and MANQI_AUTO_MIGRATE is false. Run `npm run manqi -- migrate` first.',
+      'The database has pending migrations (0001_platform, 0002_identity, 0003_op_ids, 0004_api_key_op_id, 0005_assets, 0006_work, 0007_site_portal, 0008_wo_photos, 0009_labor_checklist_results) and MANQI_AUTO_MIGRATE is false. Run `npm run manqi -- migrate` first.',
     );
     expect(await pendingMigrations(fresh.db)).toEqual([
       '0001_platform',
@@ -261,6 +261,7 @@ describe('start-up (main.ts)', () => {
       '0006_work',
       '0007_site_portal',
       '0008_wo_photos',
+      '0009_labor_checklist_results',
     ]);
   });
 
@@ -277,6 +278,7 @@ describe('start-up (main.ts)', () => {
       '0006_work',
       '0007_site_portal',
       '0008_wo_photos',
+      '0009_labor_checklist_results',
     ]);
     // No users yet: the one-time setup token is printed, with the address to use it at.
     const setup = await server.waitForLog((l) => l.msg.startsWith('First-run setup'));

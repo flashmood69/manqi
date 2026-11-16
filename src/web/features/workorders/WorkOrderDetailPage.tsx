@@ -1,6 +1,6 @@
 // /work-orders/:id: one work order (PRD WO-01–04): its details, the status actions the user may
-// take now (B-02, B-39), editing and planning (B-40), the checklist (B-42), photos (B-49) and the
-// timeline of status changes, notes and photos.
+// take now (B-02, B-39), editing and planning (B-40), the checklist with its results (B-42, B-50),
+// photos (B-49), labor (B-50) and the timeline of everything that happened.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useState } from 'react';
@@ -16,6 +16,7 @@ import { t } from '../../../shared/i18n/index.ts';
 import { newId } from '../../../shared/ids.ts';
 import {
   type ChecklistItem,
+  type ChecklistResult,
   WO_HOLD_REASONS,
   type WoEvent,
   type WoHoldReason,
@@ -32,7 +33,7 @@ import {
 } from '../../components/ui/dialog.tsx';
 import { Input, Label } from '../../components/ui/input.tsx';
 import { ApiError, api } from '../../lib/api.ts';
-import { formatDay, formatInstant } from '../../lib/format.ts';
+import { formatDay, formatInstant, formatNumber } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
 import { useSites } from '../assets/common.tsx';
 import { categoryLabel, useWorkCategories } from '../requests/common.tsx';
@@ -46,6 +47,7 @@ import {
   WO_STATUS_LABEL,
   WoStatusBadge,
 } from './common.tsx';
+import { formatMinutes, LaborSection, useLaborCategories } from './LaborSection.tsx';
 import { PhotoGallery } from './PhotoGallery.tsx';
 import { WorkOrderFormDialog } from './WorkOrderFormDialog.tsx';
 
@@ -217,8 +219,9 @@ export function WorkOrderDetailPage() {
         )}
       </dl>
 
-      <Checklist woId={wo.id} mayPlan={mayPlan} />
+      <Checklist woId={wo.id} mayPlan={mayPlan} mayExecute={mayExecute} timeZone={timeZone} />
       <PhotoGallery woId={wo.id} events={events.data} timeZone={timeZone} mayAdd={mayExecute} />
+      <LaborSection woId={wo.id} events={events.data} timeZone={timeZone} mayLog={mayExecute} />
       <Timeline woId={wo.id} events={events.data} timeZone={timeZone} mayAddNote={mayExecute} />
 
       {dialog === 'edit' && (
@@ -354,14 +357,50 @@ function ReasonDialog({
   );
 }
 
-/** The checklist: shown to staff; steps added, ordered and marked required by planners. */
-function Checklist({ woId, mayPlan }: { woId: string; mayPlan: boolean }) {
-  const queryClient = useQueryClient();
-  const key = [...WO_KEY, woId, 'checklist'];
-  const items = useQuery({
-    queryKey: key,
+function useChecklist(woId: string) {
+  return useQuery({
+    queryKey: [...WO_KEY, woId, 'checklist'],
     queryFn: () => api<ChecklistItem[]>(`/work-orders/${woId}/checklist`),
   });
+}
+
+/** Results recorded with one tap; `value` has its own field (B-04). */
+const TAP_RESULTS = ['ok', 'not_ok', 'n_a'] as const satisfies ChecklistResult[];
+
+const RESULT_LABEL: Record<
+  (typeof TAP_RESULTS)[number],
+  'wo.result.ok' | 'wo.result.not_ok' | 'wo.result.n_a'
+> = {
+  ok: 'wo.result.ok',
+  not_ok: 'wo.result.not_ok',
+  n_a: 'wo.result.n_a',
+};
+
+/** A result as text: "OK", "Not OK", "N/A" or the value. */
+function resultText(result: ChecklistResult, value: number | null): string {
+  if (result === 'value') return value === null ? '' : formatNumber(value);
+  return t(RESULT_LABEL[result]);
+}
+
+/**
+ * The checklist: shown to staff; steps added, ordered and marked required by planners; results
+ * recorded by those who execute the work.
+ */
+function Checklist({
+  woId,
+  mayPlan,
+  mayExecute,
+  timeZone,
+}: {
+  woId: string;
+  mayPlan: boolean;
+  mayExecute: boolean;
+  timeZone: string;
+}) {
+  const queryClient = useQueryClient();
+  const key = [...WO_KEY, woId, 'checklist'];
+  const items = useChecklist(woId);
+  const [values, setValues] = useState<Record<string, string>>({});
   const [label, setLabel] = useState('');
   const [required, setRequired] = useState(false);
   const [opId, setOpId] = useState(newId);
@@ -401,8 +440,27 @@ function Checklist({ woId, mayPlan }: { woId: string; mayPlan: boolean }) {
     onSuccess: refresh,
     onError,
   });
+  const record = useMutation({
+    mutationFn: (input: { itemId: string; result: ChecklistResult; value?: number }) =>
+      api(`/work-orders/${woId}/checklist/${input.itemId}/result`, {
+        method: 'POST',
+        body: {
+          op_id: newId(),
+          result: input.result,
+          ...(input.value !== undefined ? { value: input.value } : {}),
+        },
+      }),
+    onSuccess: (_data, input) => {
+      if (input.result === 'value') setValues((v) => ({ ...v, [input.itemId]: '' }));
+      refresh();
+      void queryClient.invalidateQueries({ queryKey: [...WO_KEY, woId, 'events'] });
+    },
+    onError,
+  });
 
   const list = items.data ?? [];
+  const requiredSteps = list.filter((i) => i.is_required);
+  const requiredDone = requiredSteps.filter((i) => i.result !== null).length;
   function move(index: number, by: -1 | 1) {
     const ids = list.map((i) => i.id);
     const [moved] = ids.splice(index, 1);
@@ -415,6 +473,11 @@ function Checklist({ woId, mayPlan }: { woId: string; mayPlan: boolean }) {
   return (
     <section className="mt-8">
       <h2 className="text-lg font-semibold">{t('wo.checklist')}</h2>
+      {requiredSteps.length > 0 && (
+        <p className="mt-1 text-sm text-muted-foreground">
+          {t('wo.checklist_progress', { done: requiredDone, total: requiredSteps.length })}
+        </p>
+      )}
       {list.length === 0 ? (
         <p className="mt-2 text-muted-foreground">{t('wo.checklist_empty')}</p>
       ) : (
@@ -461,6 +524,80 @@ function Checklist({ woId, mayPlan }: { woId: string; mayPlan: boolean }) {
                   </Button>
                 </>
               )}
+              <div className="flex w-full flex-wrap items-center gap-2">
+                {item.result !== null && (
+                  <p className="text-sm">
+                    <span className="font-medium">{resultText(item.result, item.value)}</span>
+                    {item.result_by_name && item.result_at && (
+                      <span className="text-muted-foreground">
+                        {' '}
+                        · {item.result_by_name} · {formatInstant(item.result_at, timeZone)}
+                      </span>
+                    )}
+                  </p>
+                )}
+                {mayExecute && (
+                  <div className="flex w-full flex-wrap items-center gap-2">
+                    {TAP_RESULTS.map((result) => (
+                      <Button
+                        key={result}
+                        type="button"
+                        size="sm"
+                        variant={item.result === result ? 'default' : 'outline'}
+                        aria-pressed={item.result === result}
+                        aria-label={t('wo.result_for', {
+                          result: t(RESULT_LABEL[result]),
+                          label: item.label,
+                        })}
+                        disabled={record.isPending}
+                        onClick={() => {
+                          setError(null);
+                          record.mutate({ itemId: item.id, result });
+                        }}
+                        className="min-h-11 min-w-16"
+                      >
+                        {t(RESULT_LABEL[result])}
+                      </Button>
+                    ))}
+                    <form
+                      className="flex items-center gap-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        setError(null);
+                        record.mutate({
+                          itemId: item.id,
+                          result: 'value',
+                          value: Number(values[item.id]),
+                        });
+                      }}
+                    >
+                      <Input
+                        type="number"
+                        inputMode="decimal"
+                        step="any"
+                        className="w-28"
+                        aria-label={t('wo.result_value_for', { label: item.label })}
+                        value={values[item.id] ?? ''}
+                        onChange={(e) => setValues((v) => ({ ...v, [item.id]: e.target.value }))}
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        variant="outline"
+                        className="min-h-11"
+                        aria-label={t('wo.result_value_save_for', { label: item.label })}
+                        disabled={
+                          record.isPending ||
+                          (values[item.id] ?? '').trim() === '' ||
+                          !Number.isFinite(Number(values[item.id]))
+                        }
+                      >
+                        {t('wo.result_value_save')}
+                      </Button>
+                    </form>
+                  </div>
+                )}
+              </div>
             </li>
           ))}
         </ol>
@@ -506,7 +643,7 @@ function Checklist({ woId, mayPlan }: { woId: string; mayPlan: boolean }) {
   );
 }
 
-/** Status changes and notes, oldest first; a note form for those who execute the work. */
+/** Everything that happened, oldest first; a note form for those who execute the work. */
 function Timeline({
   woId,
   events,
@@ -519,6 +656,8 @@ function Timeline({
   mayAddNote: boolean;
 }) {
   const queryClient = useQueryClient();
+  const checklist = useChecklist(woId);
+  const laborCategories = useLaborCategories();
   const [body, setBody] = useState('');
   const [opId, setOpId] = useState(newId);
   const [error, setError] = useState<string | null>(null);
@@ -557,6 +696,27 @@ function Timeline({
                 </p>
               )}
               {e.event_type === 'photo' && <p className="font-medium">{t('wo.event.photo')}</p>}
+              {e.event_type === 'labor' && e.minutes !== null && (
+                <p className="font-medium">
+                  {t('wo.event.labor', { time: formatMinutes(e.minutes) })}
+                  {e.labor_category_id && (
+                    <span className="font-normal">
+                      {' '}
+                      ·{' '}
+                      {laborCategories.data?.items.find((c) => c.id === e.labor_category_id)
+                        ?.label ?? ''}
+                    </span>
+                  )}
+                </p>
+              )}
+              {e.event_type === 'checklist_result' && e.result !== null && (
+                <p className="font-medium">
+                  {t('wo.event.checklist_result', {
+                    label: checklist.data?.find((i) => i.id === e.checklist_item_id)?.label ?? '',
+                    result: resultText(e.result, e.value),
+                  })}
+                </p>
+              )}
               {e.body && <p className="whitespace-pre-wrap">{e.body}</p>}
             </li>
           ))}

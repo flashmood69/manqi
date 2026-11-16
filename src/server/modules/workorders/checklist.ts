@@ -1,6 +1,7 @@
 // Checklist steps of a work order (PRD WO-04, DECISIONS B-42): add, rename, mark required and
-// reorder. Defining the steps is planning (`work_orders.plan`); recording results is execution
-// and comes in M5. Steps are never deleted.
+// reorder. Defining the steps is planning (`work_orders.plan`). Recording results is execution
+// (B-04, B-50): each result is an append-only `checklist_result` event, and a step's current
+// result is its latest one. Steps are never deleted.
 
 import type { Selectable } from 'kysely';
 import { AppError } from '../../../shared/errors.ts';
@@ -8,7 +9,9 @@ import { newId } from '../../../shared/ids.ts';
 import type {
   AddChecklistItem,
   ChecklistItem,
+  ChecklistResult,
   ReorderChecklist,
+  SetChecklistResult,
   UpdateChecklistItem,
 } from '../../../shared/schemas/work-orders.ts';
 import { audit, userActor } from '../../audit.ts';
@@ -18,7 +21,14 @@ import { lockOpenWorkOrder, readableWorkOrder, type WorkOrdersContext } from './
 
 type ItemRow = Selectable<WoChecklistItemsTable>;
 
-function toItem(row: ItemRow): ChecklistItem {
+type LatestResult = {
+  result: ChecklistResult | null;
+  value: number | null;
+  user_name: string;
+  occurred_at: Date;
+};
+
+function toItem(row: ItemRow, latest: LatestResult | undefined): ChecklistItem {
   return {
     id: row.id,
     wo_id: row.wo_id,
@@ -27,7 +37,33 @@ function toItem(row: ItemRow): ChecklistItem {
     is_required: row.is_required,
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
+    result: latest?.result ?? null,
+    value: latest?.value ?? null,
+    result_by_name: latest?.user_name ?? null,
+    result_at: latest?.occurred_at.toISOString() ?? null,
   };
+}
+
+/** The steps with the latest result of each (the newest `checklist_result` event). */
+async function withResults(db: Db, woId: string, rows: ItemRow[]): Promise<ChecklistItem[]> {
+  const latest = await db
+    .selectFrom('wo_events as e')
+    .innerJoin('users as u', 'u.id', 'e.user_id')
+    .distinctOn('e.checklist_item_id')
+    .select(['e.checklist_item_id', 'e.result', 'e.value', 'u.name as user_name', 'e.occurred_at'])
+    .where('e.wo_id', '=', woId)
+    .where('e.event_type', '=', 'checklist_result')
+    .orderBy('e.checklist_item_id')
+    .orderBy('e.occurred_at', 'desc')
+    .orderBy('e.id', 'desc')
+    .execute();
+  const byItem = new Map(latest.map((r) => [r.checklist_item_id, r]));
+  return rows.map((row) => toItem(row, byItem.get(row.id)));
+}
+
+async function withResult(db: Db, woId: string, row: ItemRow): Promise<ChecklistItem> {
+  const [item] = await withResults(db, woId, [row]);
+  return item as ChecklistItem;
 }
 
 function invalid(path: string, message: string): AppError {
@@ -52,7 +88,7 @@ export async function listChecklist(
   woId: string,
 ): Promise<ChecklistItem[]> {
   await readableWorkOrder(ctx, woId);
-  return (await itemsOf(ctx.db, woId)).map(toItem);
+  return withResults(ctx.db, woId, await itemsOf(ctx.db, woId));
 }
 
 /** Appends a step; a retry with the same op_id returns the step it added. */
@@ -72,7 +108,7 @@ export async function addChecklistItem(
       if (existing.wo_id !== woId) {
         throw invalid('op_id', 'was already used for another work order');
       }
-      return toItem(existing);
+      return withResult(trx, woId, existing);
     }
     const last = await trx
       .selectFrom('wo_checklist_items')
@@ -104,7 +140,7 @@ export async function addChecklistItem(
         details: { item_id: row.id, label: row.label, is_required: row.is_required },
       },
     );
-    return toItem(row);
+    return toItem(row, undefined);
   });
 }
 
@@ -133,7 +169,7 @@ export async function updateChecklistItem(
     if (input.is_required !== undefined && input.is_required !== current.is_required) {
       changes.is_required = { from: current.is_required, to: input.is_required };
     }
-    if (Object.keys(changes).length === 0) return toItem(current);
+    if (Object.keys(changes).length === 0) return withResult(trx, woId, current);
 
     const row = await trx
       .updateTable('wo_checklist_items')
@@ -156,7 +192,7 @@ export async function updateChecklistItem(
         details: { item_id: itemId, changes },
       },
     );
-    return toItem(row);
+    return withResult(trx, woId, row);
   });
 }
 
@@ -178,7 +214,7 @@ export async function reorderChecklist(
       throw invalid('item_ids', 'must list every checklist item of the work order once');
     }
     if (current.every((item, index) => item.id === input.item_ids[index])) {
-      return current.map(toItem);
+      return withResults(trx, woId, current);
     }
 
     for (const [index, id] of input.item_ids.entries()) {
@@ -199,6 +235,68 @@ export async function reorderChecklist(
         details: { from: current.map((item) => item.id), to: input.item_ids },
       },
     );
-    return (await itemsOf(trx, woId)).map(toItem);
+    return withResults(trx, woId, await itemsOf(trx, woId));
+  });
+}
+
+/**
+ * Records a result for a step (execution). A retry with the same op_id records nothing; the
+ * answer is the step with its latest result.
+ */
+export async function setChecklistResult(
+  ctx: WorkOrdersContext,
+  woId: string,
+  itemId: string,
+  input: SetChecklistResult,
+): Promise<ChecklistItem> {
+  return ctx.db.transaction().execute(async (trx) => {
+    const wo = await lockOpenWorkOrder(ctx, trx, woId, 'work_orders.execute');
+    const item = await trx
+      .selectFrom('wo_checklist_items')
+      .selectAll()
+      .where('id', '=', itemId)
+      .where('wo_id', '=', woId)
+      .executeTakeFirst();
+    if (!item) throw new AppError('NOT_FOUND', 'Checklist item not found.', { id: itemId });
+    const existing = await trx
+      .selectFrom('wo_events')
+      .select(['wo_id', 'event_type', 'checklist_item_id'])
+      .where('op_id', '=', input.op_id)
+      .executeTakeFirst();
+    if (existing) {
+      if (existing.event_type !== 'checklist_result' || existing.checklist_item_id !== itemId) {
+        throw invalid('op_id', 'was already used for another change');
+      }
+      return withResult(trx, woId, item);
+    }
+    const id = newId();
+    const value = input.result === 'value' ? (input.value ?? null) : null;
+    await trx
+      .insertInto('wo_events')
+      .values({
+        id,
+        op_id: input.op_id,
+        wo_id: woId,
+        user_id: ctx.user.id,
+        event_type: 'checklist_result',
+        checklist_item_id: itemId,
+        result: input.result,
+        value,
+        occurred_at: ctx.now,
+        created_at: ctx.now,
+      })
+      .execute();
+    await audit(
+      trx,
+      { now: ctx.now, actor: userActor(ctx.user) },
+      {
+        action: 'work_order.checklist_result',
+        entity_type: 'work_order',
+        entity_id: woId,
+        site_id: wo.site_id,
+        details: { event_id: id, item_id: itemId, result: input.result, value },
+      },
+    );
+    return withResult(trx, woId, item);
   });
 }

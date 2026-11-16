@@ -104,6 +104,9 @@ const ACCESS: Record<string, Access> = {
   'POST /api/v1/work-orders/:id/notes': STAFF,
   // Photos: execution, like notes; the file must be the user's own upload (B-49).
   'POST /api/v1/work-orders/:id/photos': STAFF,
+  // Labor and checklist results: execution (B-50).
+  'POST /api/v1/work-orders/:id/labor': STAFF,
+  'POST /api/v1/work-orders/:id/checklist/:item_id/result': STAFF,
   // Work requests: everyone submits and reads (requesters their own); admins and managers of
   // the site review them (§13 rows "Submit" and "Convert / reject / recategorize", B-43).
   'GET /api/v1/work-requests': ALL,
@@ -577,6 +580,17 @@ describe('every admin change is audited (M2 "done when")', () => {
         op_id: newId(),
         file_id: photo.id,
       },
+    );
+    await expectAudited('work_order.labor', manager, 'POST', `/api/v1/work-orders/${wo.id}/labor`, {
+      op_id: newId(),
+      minutes: 30,
+    });
+    await expectAudited(
+      'work_order.checklist_result',
+      manager,
+      'POST',
+      `/api/v1/work-orders/${wo.id}/checklist/${item.id}/result`,
+      { op_id: newId(), result: 'ok' },
     );
     await expectAudited(
       'work_order.transition',

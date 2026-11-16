@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import {
   attachPhotoSchema,
   createWorkOrderSchema,
+  logLaborSchema,
+  setChecklistResultSchema,
   updateChecklistItemSchema,
   updateWorkOrderSchema,
   woNumber,
@@ -22,6 +24,45 @@ describe('attachPhotoSchema', () => {
     expect(attachPhotoSchema.safeParse({ op_id: ID }).success).toBe(false);
     expect(attachPhotoSchema.safeParse({ op_id: ID, file_id: 'x' }).success).toBe(false);
     expect(attachPhotoSchema.safeParse({ op_id: ID, file_id: ID, body: 'hi' }).success).toBe(false);
+  });
+});
+
+describe('logLaborSchema', () => {
+  test('whole minutes from 1 to 1440, optional category', () => {
+    expect(logLaborSchema.parse({ op_id: ID, minutes: 45 })).toEqual({ op_id: ID, minutes: 45 });
+    expect(logLaborSchema.parse({ op_id: ID, minutes: 1440, labor_category_id: null })).toEqual({
+      op_id: ID,
+      minutes: 1440,
+      labor_category_id: null,
+    });
+    for (const minutes of [0, 1441, 1.5, '30']) {
+      expect(logLaborSchema.safeParse({ op_id: ID, minutes }).success).toBe(false);
+    }
+  });
+});
+
+describe('setChecklistResultSchema', () => {
+  test('a value exactly for value results', () => {
+    expect(setChecklistResultSchema.parse({ op_id: ID, result: 'n_a' })).toEqual({
+      op_id: ID,
+      result: 'n_a',
+    });
+    expect(setChecklistResultSchema.parse({ op_id: ID, result: 'value', value: -2.5 })).toEqual({
+      op_id: ID,
+      result: 'value',
+      value: -2.5,
+    });
+    const missing = setChecklistResultSchema.safeParse({ op_id: ID, result: 'value' });
+    expect(missing.error?.issues[0]).toMatchObject({
+      path: ['value'],
+      message: 'is required for a value result',
+    });
+    const extra = setChecklistResultSchema.safeParse({ op_id: ID, result: 'ok', value: 1 });
+    expect(extra.error?.issues[0]).toMatchObject({
+      path: ['value'],
+      message: 'is only allowed for a value result',
+    });
+    expect(setChecklistResultSchema.safeParse({ op_id: ID, result: 'good' }).success).toBe(false);
   });
 });
 

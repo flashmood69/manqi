@@ -87,6 +87,10 @@ describe('checklist', () => {
       is_required: true,
       created_at: NOW.toISOString(),
       updated_at: NOW.toISOString(),
+      result: null,
+      value: null,
+      result_by_name: null,
+      result_at: null,
     });
     const retry = await req('POST', `/api/v1/work-orders/${wo.id}/checklist`, manager, body);
     expect(retry.statusCode).toBe(201);
@@ -281,6 +285,11 @@ describe('notes and the timeline', () => {
       hold_reason: null,
       body: 'Seal is cracked',
       file_id: null,
+      minutes: null,
+      labor_category_id: null,
+      checklist_item_id: null,
+      result: null,
+      value: null,
       occurred_at: NOW.toISOString(),
     });
     const retry = await req('POST', `/api/v1/work-orders/${wo.id}/notes`, technician, body);

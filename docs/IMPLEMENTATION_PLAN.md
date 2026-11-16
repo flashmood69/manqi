@@ -129,7 +129,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 - [x] File store (local dir) + `files` endpoints: idempotent `PUT /files/:id` (client id), authorized download, magic-byte checks, size limit. (DECISIONS B-47: raw file body, no multipart; new matrix actions `files.upload`/`files.view`; cleanup of never-attached files is Open as B-48.)
 - [x] Photos on WO (gallery on detail); client-side resize to ≤1600 px. (DECISIONS B-49: migration `0008_wo_photos`, `POST /work-orders/:id/photos`, `src/web/lib/image.ts`.)
-- [ ] Labor entries (minutes, category), checklist results (ok/not ok/n.a./value).
+- [x] Labor entries (minutes, category), checklist results (ok/not ok/n.a./value). (DECISIONS B-50: migration `0009_labor_checklist_results`, `POST /work-orders/:id/labor`, `POST /work-orders/:id/checklist/:item_id/result`; correcting labor is Open as B-51.)
 - [ ] Completion validation (`shared/domain/completion.ts`, B-04 settings) — 100%; failure codes for corrective WOs.
 - [ ] Complete, verify (verifier ≠ completer setting), reopen with reason, follow-up WO (`parent_wo_id`).
 - [ ] Asset history: chronological WOs, events and status changes on the asset page.

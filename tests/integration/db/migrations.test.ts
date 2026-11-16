@@ -44,6 +44,7 @@ const ALL_MIGRATIONS = [
   '0006_work',
   '0007_site_portal',
   '0008_wo_photos',
+  '0009_labor_checklist_results',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -129,8 +130,10 @@ describe('0001_platform', () => {
       'user_sites_site_idx',
       'users_email_key',
       'users_op_id_key',
+      'wo_checklist_items_id_wo_key',
       'wo_checklist_items_op_id_key',
       'wo_checklist_items_wo_idx',
+      'wo_events_checklist_item_idx',
       'wo_events_file_id_key',
       'wo_events_op_id_key',
       'wo_events_wo_idx',
@@ -1243,6 +1246,83 @@ describe('0008_wo_photos', () => {
     for (const values of checks) {
       const err = await failure(insertWoEvent(fresh.db, values));
       expect(isCheckViolation(err, 'wo_events_type_check'), JSON.stringify(values)).toBe(true);
+    }
+  });
+});
+
+describe('0009_labor_checklist_results', () => {
+  const UNKNOWN_ID = '019a8c7e-0000-7000-8000-0000000000fb';
+
+  async function failure(insert: Promise<unknown>): Promise<unknown> {
+    return insert.then(
+      () => null,
+      (err: unknown) => err,
+    );
+  }
+
+  test('labor and checklist results carry exactly their own columns', async () => {
+    const site = await insertSite(fresh.db);
+    const user = await insertUser(fresh.db);
+    const wo = await insertWorkOrder(fresh.db, { site_id: site.id });
+    const otherWo = await insertWorkOrder(fresh.db, { site_id: site.id });
+    const step = await insertChecklistItem(fresh.db, { wo_id: wo.id });
+    const otherStep = await insertChecklistItem(fresh.db, { wo_id: otherWo.id });
+    const category = await insertLookup(fresh.db, { category: 'labor_category' });
+    const base = { wo_id: wo.id, user_id: user.id, body: null };
+    const labor = { ...base, event_type: 'labor' as const };
+    const result = { ...base, event_type: 'checklist_result' as const, checklist_item_id: step.id };
+
+    expect(
+      await insertWoEvent(fresh.db, { ...labor, minutes: 45, labor_category_id: category.id }),
+    ).toMatchObject({ minutes: 45, labor_category_id: category.id });
+    expect(await insertWoEvent(fresh.db, { ...labor, minutes: 1440 })).toMatchObject({
+      labor_category_id: null,
+    });
+    expect(await insertWoEvent(fresh.db, { ...result, result: 'ok' })).toMatchObject({
+      result: 'ok',
+      value: null,
+    });
+    expect(
+      await insertWoEvent(fresh.db, { ...result, result: 'value', value: 4.25 }),
+    ).toMatchObject({ value: 4.25 });
+
+    const checks: [Parameters<typeof insertWoEvent>[1], string][] = [
+      [{ ...labor }, 'wo_events_type_check'],
+      [{ ...labor, minutes: 0 }, 'wo_events_minutes_check'],
+      [{ ...labor, minutes: 1441 }, 'wo_events_minutes_check'],
+      [{ ...labor, minutes: 10, body: 'text' }, 'wo_events_type_check'],
+      [{ ...labor, minutes: 10, result: 'ok' }, 'wo_events_type_check'],
+      [{ ...base, body: 'A note', minutes: 10 }, 'wo_events_type_check'],
+      [{ ...base, body: 'A note', labor_category_id: category.id }, 'wo_events_type_check'],
+      [{ ...result }, 'wo_events_type_check'],
+      [{ ...result, result: 'good' as never }, 'wo_events_result_check'],
+      [{ ...result, result: 'value' }, 'wo_events_result_check'],
+      [{ ...result, result: 'ok', value: 1 }, 'wo_events_result_check'],
+      [{ ...result, result: 'value', value: Number.NaN }, 'wo_events_result_check'],
+      [{ ...result, result: 'ok', minutes: 5 }, 'wo_events_type_check'],
+      [
+        { ...base, event_type: 'labor', minutes: 5, checklist_item_id: step.id },
+        'wo_events_type_check',
+      ],
+    ];
+    for (const [values, constraint] of checks) {
+      const err = await failure(insertWoEvent(fresh.db, values));
+      expect(isCheckViolation(err, constraint), `${constraint} ${JSON.stringify(values)}`).toBe(
+        true,
+      );
+    }
+
+    // A result belongs to a step of its own work order; the category must exist.
+    const fks: [Parameters<typeof insertWoEvent>[1], string][] = [
+      [
+        { ...result, checklist_item_id: otherStep.id, result: 'ok' },
+        'wo_events_checklist_item_fkey',
+      ],
+      [{ ...labor, minutes: 5, labor_category_id: UNKNOWN_ID }, 'wo_events_labor_category_id_fkey'],
+    ];
+    for (const [values, constraint] of fks) {
+      const err = await failure(insertWoEvent(fresh.db, values));
+      expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
     }
   });
 });

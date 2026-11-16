@@ -66,6 +66,10 @@ function item(id: string, label: string, sort_order: number): ChecklistItem {
     is_required: false,
     created_at: STAMP,
     updated_at: STAMP,
+    result: null,
+    value: null,
+    result_by_name: null,
+    result_at: null,
   };
 }
 
@@ -345,6 +349,11 @@ describe('a work order', () => {
         hold_reason: null,
         body: null,
         file_id: null,
+        minutes: null,
+        labor_category_id: null,
+        checklist_item_id: null,
+        result: null,
+        value: null,
         occurred_at: STAMP,
       },
     ];
@@ -384,6 +393,11 @@ describe('a work order', () => {
       hold_reason: null,
       body: null,
       file_id: 'f1',
+      minutes: null,
+      labor_category_id: null,
+      checklist_item_id: null,
+      result: null,
+      value: null,
       occurred_at: STAMP,
     };
     const requests = woServer('technician', {
@@ -430,6 +444,134 @@ describe('a work order', () => {
     renderApp(`/work-orders/${wo().id}`);
     expect(await screen.findByText('No photos yet.')).toBeTruthy();
     expect(screen.queryByLabelText('Add photos')).toBeNull();
+  });
+});
+
+describe('execution: checklist results and labor', () => {
+  const MECH = {
+    id: 'l1',
+    category: 'labor_category' as const,
+    code: 'MECH',
+    label: 'Mechanical',
+    sort_order: 1,
+    version: 1,
+    archived_at: null,
+    created_at: STAMP,
+    updated_at: STAMP,
+  };
+
+  function event(overrides: Partial<WoEvent>): WoEvent {
+    return {
+      id: 'e',
+      wo_id: wo().id,
+      user_id: TOM.id,
+      user_name: 'Tom Tech',
+      event_type: 'note',
+      from_status: null,
+      to_status: null,
+      hold_reason: null,
+      body: null,
+      file_id: null,
+      minutes: null,
+      labor_category_id: null,
+      checklist_item_id: null,
+      result: null,
+      value: null,
+      occurred_at: STAMP,
+      ...overrides,
+    };
+  }
+
+  function executionServer(role: UserRole, assigneeId: string) {
+    return woServer(role, {
+      workOrders: [wo({ status: 'in_progress', assignee_id: assigneeId })],
+      checklist: [
+        { ...item('i1', 'Check the seal', 1), is_required: true },
+        {
+          ...item('i2', 'Pressure', 2),
+          is_required: true,
+          result: 'value',
+          value: 4.2,
+          result_by_name: 'Tom Tech',
+          result_at: STAMP,
+        },
+      ],
+      events: [
+        event({
+          id: 'e1',
+          event_type: 'checklist_result',
+          checklist_item_id: 'i2',
+          result: 'value',
+          value: 4.2,
+        }),
+        event({ id: 'e2', event_type: 'labor', minutes: 45, labor_category_id: MECH.id }),
+      ],
+      extra: (req) => {
+        if (req.url.includes('category=labor_category')) return json({ items: [MECH], total: 1 });
+        if (req.url.includes('/result')) return json(item('i1', 'Check the seal', 1));
+        if (req.url.endsWith('/labor'))
+          return json(event({ event_type: 'labor', minutes: 90 }), 201);
+        return undefined;
+      },
+    });
+  }
+
+  test('the assignee records results and a value; progress and timeline', async () => {
+    const requests = executionServer('technician', ME);
+    renderApp(`/work-orders/${wo().id}`);
+    expect(await screen.findByText('Required steps done: 1 of 2')).toBeTruthy();
+    expect(await screen.findByText('Pressure: 4.2')).toBeTruthy();
+    expect(await screen.findByText(/Logged 45 min/)).toBeTruthy();
+
+    const ok = screen.getByRole('button', { name: 'OK: Check the seal' });
+    expect(ok.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(ok);
+    await waitFor(() =>
+      expect(requests.find((r) => r.url.endsWith('/checklist/i1/result'))?.body).toEqual({
+        op_id: expect.any(String),
+        result: 'ok',
+      }),
+    );
+
+    const save = screen.getByRole('button', { name: 'Save value: Check the seal' });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Value: Check the seal'), { target: { value: '3.5' } });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(requests.filter((r) => r.url.endsWith('/checklist/i1/result')).at(-1)?.body).toEqual({
+        op_id: expect.any(String),
+        result: 'value',
+        value: 3.5,
+      }),
+    );
+  });
+
+  test('labor: entries with their total; the assignee logs time with a category', async () => {
+    const requests = executionServer('technician', ME);
+    renderApp(`/work-orders/${wo().id}`);
+    expect(await screen.findByText('Total: 45 min')).toBeTruthy();
+    const log = screen.getByRole('button', { name: 'Log time' }) as HTMLButtonElement;
+    expect(log.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '90' } });
+    fireEvent.change(await screen.findByLabelText('Labor category'), {
+      target: { value: MECH.id },
+    });
+    fireEvent.click(log);
+    await waitFor(() =>
+      expect(requests.find((r) => r.url.endsWith('/labor'))?.body).toEqual({
+        op_id: expect.any(String),
+        minutes: 90,
+        labor_category_id: MECH.id,
+      }),
+    );
+  });
+
+  test('those who do not execute the work see results and labor, without controls', async () => {
+    executionServer('technician', TOM.id);
+    renderApp(`/work-orders/${wo().id}`);
+    expect(await screen.findByText('Total: 45 min')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'OK: Check the seal' })).toBeNull();
+    expect(screen.queryByLabelText('Minutes')).toBeNull();
   });
 });
 

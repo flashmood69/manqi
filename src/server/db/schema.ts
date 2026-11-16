@@ -11,6 +11,7 @@ import type { AssetKind, AssetStatus } from '../../shared/schemas/assets.ts';
 import type { LookupCategory } from '../../shared/schemas/lookups.ts';
 import type { RequestSource, RequestStatus } from '../../shared/schemas/requests.ts';
 import type {
+  ChecklistResult,
   WoEventType,
   WoHoldReason,
   WoKind,
@@ -324,7 +325,10 @@ export type WoChecklistItemsTable = {
   updated_at: WithDefault<Date>;
 };
 
-/** Append-only timeline of a work order: status changes, notes (0006, B-02) and photos (0008, B-49). */
+/**
+ * Append-only timeline of a work order: status changes, notes (0006, B-02), photos (0008, B-49),
+ * labor and checklist results (0009, B-50).
+ */
 export type WoEventsTable = {
   id: string;
   op_id: WithDefault<string | null>;
@@ -340,6 +344,13 @@ export type WoEventsTable = {
   body: string | null;
   /** The attached file; set exactly for photos. */
   file_id: WithDefault<string | null>;
+  /** Labor: minutes (1–1440) and optional labor category; set exactly for labor. */
+  minutes: WithDefault<number | null>;
+  labor_category_id: WithDefault<string | null>;
+  /** Checklist result: the step and the result; `value` exactly for `result = 'value'`. */
+  checklist_item_id: WithDefault<string | null>;
+  result: WithDefault<ChecklistResult | null>;
+  value: WithDefault<number | null>;
   occurred_at: Date;
   created_at: WithDefault<Date>;
 };

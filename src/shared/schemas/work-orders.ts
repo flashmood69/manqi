@@ -28,9 +28,22 @@ export type WoPriority = (typeof WO_PRIORITIES)[number];
 export const WO_KINDS = ['corrective', 'preventive'] as const;
 export type WoKind = (typeof WO_KINDS)[number];
 
-/** Entries of the append-only WO timeline; later milestones add labor and part events. */
-export const WO_EVENT_TYPES = ['status_change', 'note', 'photo'] as const;
+/** Entries of the append-only WO timeline; parts events come with inventory (M7). */
+export const WO_EVENT_TYPES = [
+  'status_change',
+  'note',
+  'photo',
+  'labor',
+  'checklist_result',
+] as const;
 export type WoEventType = (typeof WO_EVENT_TYPES)[number];
+
+/** A checklist step's result (B-04): ok, not ok, not applicable, or a measured value. */
+export const CHECKLIST_RESULTS = ['ok', 'not_ok', 'n_a', 'value'] as const;
+export type ChecklistResult = (typeof CHECKLIST_RESULTS)[number];
+
+/** Longest labor entry: one day (B-50). */
+export const LABOR_MAX_MINUTES = 1440;
 
 /** `WO-000123`: how a work order number is shown (ARCHITECTURE §6.2, B-38). */
 export function woNumber(n: number): string {
@@ -137,7 +150,7 @@ export const transitionWorkOrderSchema = z
   .strict();
 export type TransitionWorkOrder = z.infer<typeof transitionWorkOrderSchema>;
 
-/** A step of a work order's checklist (WO-04). Results come with execution (M5). */
+/** A step of a work order's checklist (WO-04) with its latest result (B-04, B-50). */
 export type ChecklistItem = {
   id: string;
   wo_id: string;
@@ -146,6 +159,11 @@ export type ChecklistItem = {
   is_required: boolean;
   created_at: string;
   updated_at: string;
+  /** The latest result, or null while none was recorded. */
+  result: ChecklistResult | null;
+  value: number | null;
+  result_by_name: string | null;
+  result_at: string | null;
 };
 
 const checklistLabelSchema = textSchema(500);
@@ -200,6 +218,41 @@ export const attachPhotoSchema = z
   .strict();
 export type AttachPhoto = z.infer<typeof attachPhotoSchema>;
 
+/** `POST /work-orders/:id/labor` (WO-09, B-04, B-50): minutes worked by the signed-in user. */
+export const logLaborSchema = z
+  .object({
+    op_id: z.uuid(),
+    minutes: z.number().int().min(1).max(LABOR_MAX_MINUTES),
+    labor_category_id: z.uuid().nullable().optional(),
+  })
+  .strict();
+export type LogLabor = z.infer<typeof logLaborSchema>;
+
+/**
+ * `POST /work-orders/:id/checklist/:item_id/result` (B-04, B-50): a new result for a step;
+ * `value` is required for `value` results and refused for the others.
+ */
+export const setChecklistResultSchema = z
+  .object({
+    op_id: z.uuid(),
+    result: z.enum(CHECKLIST_RESULTS),
+    value: z.number().optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.result === 'value' && v.value === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['value'], message: 'is required for a value result' });
+    }
+    if (v.result !== 'value' && v.value !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['value'],
+        message: 'is only allowed for a value result',
+      });
+    }
+  });
+export type SetChecklistResult = z.infer<typeof setChecklistResultSchema>;
+
 /** One entry of a work order's timeline (`wo_events`), with the author's name. */
 export type WoEvent = {
   id: string;
@@ -213,6 +266,13 @@ export type WoEvent = {
   body: string | null;
   /** The photo of a `photo` event (`GET /files/:id`). */
   file_id: string | null;
+  /** Labor events. */
+  minutes: number | null;
+  labor_category_id: string | null;
+  /** Checklist result events. */
+  checklist_item_id: string | null;
+  result: ChecklistResult | null;
+  value: number | null;
   occurred_at: string;
 };
 
