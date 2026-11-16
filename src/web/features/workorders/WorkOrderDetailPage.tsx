@@ -1,6 +1,6 @@
 // /work-orders/:id: one work order (PRD WO-01–04): its details, the status actions the user may
-// take now (B-02, B-39), editing and planning (B-40), the checklist (B-42) and the timeline of
-// status changes and notes.
+// take now (B-02, B-39), editing and planning (B-40), the checklist (B-42), photos (B-49) and the
+// timeline of status changes, notes and photos.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useState } from 'react';
@@ -46,6 +46,7 @@ import {
   WO_STATUS_LABEL,
   WoStatusBadge,
 } from './common.tsx';
+import { PhotoGallery } from './PhotoGallery.tsx';
 import { WorkOrderFormDialog } from './WorkOrderFormDialog.tsx';
 
 const TEXTAREA_CLASS = 'rounded-md border bg-background px-3 py-2 text-base md:text-sm';
@@ -217,6 +218,7 @@ export function WorkOrderDetailPage() {
       </dl>
 
       <Checklist woId={wo.id} mayPlan={mayPlan} />
+      <PhotoGallery woId={wo.id} events={events.data} timeZone={timeZone} mayAdd={mayExecute} />
       <Timeline woId={wo.id} events={events.data} timeZone={timeZone} mayAddNote={mayExecute} />
 
       {dialog === 'edit' && (
@@ -554,6 +556,7 @@ function Timeline({
                   )}
                 </p>
               )}
+              {e.event_type === 'photo' && <p className="font-medium">{t('wo.event.photo')}</p>}
               {e.body && <p className="whitespace-pre-wrap">{e.body}</p>}
             </li>
           ))}

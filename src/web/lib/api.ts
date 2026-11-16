@@ -39,6 +39,29 @@ export async function api<T>(
   } catch {
     throw new ApiError(0, 'NETWORK', 'The server cannot be reached.');
   }
+  return result<T>(res);
+}
+
+/**
+ * Uploads a file under the client-chosen `id` (`PUT /files/:id`, DECISIONS B-47): the raw
+ * content with its own type. A retry with the same id and content is safe.
+ */
+export async function uploadFile<T>(id: string, file: Blob): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1/files/${id}`, {
+      method: 'PUT',
+      headers: { 'content-type': file.type },
+      body: file,
+    });
+  } catch {
+    throw new ApiError(0, 'NETWORK', 'The server cannot be reached.');
+  }
+  return result<T>(res);
+}
+
+/** The JSON body of a successful answer, or the server's error as ApiError. */
+async function result<T>(res: Response): Promise<T> {
   const data = (await res.json().catch(() => null)) as unknown;
   if (res.ok) return data as T;
   const error = (

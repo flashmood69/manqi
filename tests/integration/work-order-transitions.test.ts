@@ -100,6 +100,7 @@ describe('POST /api/v1/work-orders/:id/transition', () => {
         to_status: 'in_progress',
         hold_reason: null,
         body: null,
+        file_id: null,
         occurred_at: NOW,
         created_at: expect.any(Date),
       },

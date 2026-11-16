@@ -43,6 +43,7 @@ const ALL_MIGRATIONS = [
   '0005_assets',
   '0006_work',
   '0007_site_portal',
+  '0008_wo_photos',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -130,6 +131,7 @@ describe('0001_platform', () => {
       'users_op_id_key',
       'wo_checklist_items_op_id_key',
       'wo_checklist_items_wo_idx',
+      'wo_events_file_id_key',
       'wo_events_op_id_key',
       'wo_events_wo_idx',
       'work_orders_assignee_idx',
@@ -1186,5 +1188,61 @@ describe('0007_site_portal', () => {
       (e: unknown) => e,
     );
     expect(isCheckViolation(err, 'sites_portal_pin_hash_check')).toBe(true);
+  });
+});
+
+describe('0008_wo_photos', () => {
+  const UNKNOWN_ID = '019a8c7e-0000-7000-8000-0000000000fc';
+
+  async function failure(insert: Promise<unknown>): Promise<unknown> {
+    return insert.then(
+      () => null,
+      (err: unknown) => err,
+    );
+  }
+
+  test('a photo event points to its file, at most once; other events have none', async () => {
+    const site = await insertSite(fresh.db);
+    const user = await insertUser(fresh.db);
+    const wo = await insertWorkOrder(fresh.db, { site_id: site.id });
+    const file = await insertFile(fresh.db, { site_id: site.id, uploaded_by: user.id });
+    const base = { wo_id: wo.id, user_id: user.id };
+    const photo = { ...base, event_type: 'photo' as const, body: null };
+    expect(await insertWoEvent(fresh.db, { ...photo, file_id: file.id })).toMatchObject({
+      event_type: 'photo',
+      file_id: file.id,
+      body: null,
+    });
+    expect(
+      isUniqueViolation(
+        await failure(insertWoEvent(fresh.db, { ...photo, file_id: file.id })),
+        'wo_events_file_id_key',
+      ),
+    ).toBe(true);
+    expect(
+      isForeignKeyViolation(
+        await failure(insertWoEvent(fresh.db, { ...photo, file_id: UNKNOWN_ID })),
+        'wo_events_file_id_fkey',
+      ),
+    ).toBe(true);
+
+    const other = await insertFile(fresh.db);
+    const checks: Parameters<typeof insertWoEvent>[1][] = [
+      { ...photo },
+      { ...photo, file_id: other.id, body: 'A caption' },
+      { ...photo, file_id: other.id, from_status: 'open', to_status: 'in_progress' },
+      { ...base, body: 'A note', file_id: other.id },
+      {
+        ...base,
+        event_type: 'status_change',
+        from_status: 'open',
+        to_status: 'in_progress',
+        file_id: other.id,
+      },
+    ];
+    for (const values of checks) {
+      const err = await failure(insertWoEvent(fresh.db, values));
+      expect(isCheckViolation(err, 'wo_events_type_check'), JSON.stringify(values)).toBe(true);
+    }
   });
 });

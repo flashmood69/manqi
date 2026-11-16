@@ -28,8 +28,8 @@ export type WoPriority = (typeof WO_PRIORITIES)[number];
 export const WO_KINDS = ['corrective', 'preventive'] as const;
 export type WoKind = (typeof WO_KINDS)[number];
 
-/** Entries of the append-only WO timeline; later milestones add labor, photo and part events. */
-export const WO_EVENT_TYPES = ['status_change', 'note'] as const;
+/** Entries of the append-only WO timeline; later milestones add labor and part events. */
+export const WO_EVENT_TYPES = ['status_change', 'note', 'photo'] as const;
 export type WoEventType = (typeof WO_EVENT_TYPES)[number];
 
 /** `WO-000123`: how a work order number is shown (ARCHITECTURE §6.2, B-38). */
@@ -188,6 +188,18 @@ export const addNoteSchema = z
   .strict();
 export type AddNote = z.infer<typeof addNoteSchema>;
 
+/**
+ * `POST /work-orders/:id/photos` (WO-04, WO-05, B-49): attaches a photo the user uploaded with
+ * `PUT /files/:id`. Photos are append-only `wo_events`.
+ */
+export const attachPhotoSchema = z
+  .object({
+    op_id: z.uuid(),
+    file_id: z.uuid(),
+  })
+  .strict();
+export type AttachPhoto = z.infer<typeof attachPhotoSchema>;
+
 /** One entry of a work order's timeline (`wo_events`), with the author's name. */
 export type WoEvent = {
   id: string;
@@ -199,6 +211,8 @@ export type WoEvent = {
   to_status: WoStatus | null;
   hold_reason: WoHoldReason | null;
   body: string | null;
+  /** The photo of a `photo` event (`GET /files/:id`). */
+  file_id: string | null;
   occurred_at: string;
 };
 

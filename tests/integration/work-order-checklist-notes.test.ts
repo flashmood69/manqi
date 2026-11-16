@@ -280,6 +280,7 @@ describe('notes and the timeline', () => {
       to_status: null,
       hold_reason: null,
       body: 'Seal is cracked',
+      file_id: null,
       occurred_at: NOW.toISOString(),
     });
     const retry = await req('POST', `/api/v1/work-orders/${wo.id}/notes`, technician, body);

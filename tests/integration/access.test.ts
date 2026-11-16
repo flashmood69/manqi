@@ -11,6 +11,7 @@ import { newId } from '../../src/shared/ids.ts';
 import {
   insertAsset,
   insertAuditEvent,
+  insertFile,
   insertLookup,
   insertSession,
   insertSite,
@@ -101,6 +102,8 @@ const ACCESS: Record<string, Access> = {
   'PATCH /api/v1/work-orders/:id/checklist/:item_id': ADMIN_MANAGER,
   'GET /api/v1/work-orders/:id/events': STAFF,
   'POST /api/v1/work-orders/:id/notes': STAFF,
+  // Photos: execution, like notes; the file must be the user's own upload (B-49).
+  'POST /api/v1/work-orders/:id/photos': STAFF,
   // Work requests: everyone submits and reads (requesters their own); admins and managers of
   // the site review them (§13 rows "Submit" and "Convert / reject / recategorize", B-43).
   'GET /api/v1/work-requests': ALL,
@@ -564,6 +567,17 @@ describe('every admin change is audited (M2 "done when")', () => {
       op_id: newId(),
       body: 'Audited note',
     });
+    const photo = await insertFile(t.db, { uploaded_by: manager.user.id });
+    await expectAudited(
+      'work_order.photo',
+      manager,
+      'POST',
+      `/api/v1/work-orders/${wo.id}/photos`,
+      {
+        op_id: newId(),
+        file_id: photo.id,
+      },
+    );
     await expectAudited(
       'work_order.transition',
       manager,

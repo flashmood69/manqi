@@ -7,8 +7,17 @@ import type {
   WoEvent,
   WorkOrderListItem,
 } from '../../../shared/schemas/work-orders.ts';
+import { PhotoReadError, resizePhoto } from '../../lib/image.ts';
 import { type FakeRequest, fakeServer, json, renderApp } from '../../testing.tsx';
 import { SITE_A } from '../assets/fake.ts';
+
+// jsdom has no canvas: resizing is replaced by a small JPEG (its logic is in image.test.ts).
+vi.mock('../../lib/image.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/image.ts')>()),
+  resizePhoto: vi.fn(
+    async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: 'image/jpeg' }),
+  ),
+}));
 
 afterEach(() => {
   cleanup();
@@ -335,6 +344,7 @@ describe('a work order', () => {
         to_status: 'in_progress',
         hold_reason: null,
         body: null,
+        file_id: null,
         occurred_at: STAMP,
       },
     ];
@@ -359,6 +369,67 @@ describe('a work order', () => {
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     expect(screen.queryByLabelText('Note')).toBeNull();
+    expect(screen.queryByLabelText('Add photos')).toBeNull();
+  });
+
+  test('photos: the gallery shows them; the assignee adds one (upload, then attach)', async () => {
+    const photo: WoEvent = {
+      id: 'e2',
+      wo_id: wo().id,
+      user_id: TOM.id,
+      user_name: 'Tom Tech',
+      event_type: 'photo',
+      from_status: null,
+      to_status: null,
+      hold_reason: null,
+      body: null,
+      file_id: 'f1',
+      occurred_at: STAMP,
+    };
+    const requests = woServer('technician', {
+      events: [photo],
+      workOrders: [wo({ status: 'in_progress', assignee_id: ME })],
+      extra: (req) => {
+        if (req.method === 'PUT' && req.url.startsWith('/api/v1/files/')) return json({}, 201);
+        if (req.url.endsWith('/photos')) return json(photo, 201);
+        return undefined;
+      },
+    });
+    renderApp(`/work-orders/${wo().id}`);
+    const img = await screen.findByRole('img', { name: /^Photo by Tom Tech/ });
+    expect(img.getAttribute('src')).toBe('/api/v1/files/f1');
+    expect(screen.getByRole('link', { name: /^Photo by Tom Tech/ }).getAttribute('href')).toBe(
+      '/api/v1/files/f1',
+    );
+    expect(screen.getByText('Added a photo')).toBeTruthy();
+
+    const file = new File(['raw'], 'pump.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getByLabelText('Add photos'), { target: { files: [file] } });
+    await waitFor(() => expect(requests.some((r) => r.url.endsWith('/photos'))).toBe(true));
+    expect(resizePhoto).toHaveBeenCalledWith(file);
+    const put = requests.find((r) => r.method === 'PUT');
+    expect(put?.body).toBeInstanceOf(Blob);
+    const fileId = put?.url.slice('/api/v1/files/'.length);
+    expect(requests.find((r) => r.url.endsWith('/photos'))?.body).toEqual({
+      op_id: expect.any(String),
+      file_id: fileId,
+    });
+
+    // An image the browser cannot read is explained, and nothing is sent.
+    const sent = requests.length;
+    vi.mocked(resizePhoto).mockRejectedValueOnce(new PhotoReadError());
+    fireEvent.change(screen.getByLabelText('Add photos'), { target: { files: [file] } });
+    expect(
+      await screen.findByText('This image cannot be read. Choose a JPEG or PNG photo.'),
+    ).toBeTruthy();
+    expect(requests.slice(sent).some((r) => r.method === 'PUT')).toBe(false);
+  });
+
+  test('photos: only those who execute the work may add them', async () => {
+    woServer('technician', { workOrders: [wo({ status: 'in_progress' })] });
+    renderApp(`/work-orders/${wo().id}`);
+    expect(await screen.findByText('No photos yet.')).toBeTruthy();
+    expect(screen.queryByLabelText('Add photos')).toBeNull();
   });
 });
 

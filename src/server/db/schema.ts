@@ -324,7 +324,7 @@ export type WoChecklistItemsTable = {
   updated_at: WithDefault<Date>;
 };
 
-/** Append-only timeline of a work order: status changes and notes (0006, B-02). */
+/** Append-only timeline of a work order: status changes, notes (0006, B-02) and photos (0008, B-49). */
 export type WoEventsTable = {
   id: string;
   op_id: WithDefault<string | null>;
@@ -338,6 +338,8 @@ export type WoEventsTable = {
   hold_reason: WoHoldReason | null;
   /** The reason of a transition, or the note text (required for notes). */
   body: string | null;
+  /** The attached file; set exactly for photos. */
+  file_id: WithDefault<string | null>;
   occurred_at: Date;
   created_at: WithDefault<Date>;
 };

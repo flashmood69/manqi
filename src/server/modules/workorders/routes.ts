@@ -1,7 +1,7 @@
 // /api/v1/work-orders. Reading: Admins, Managers and Technicians of the WO's site. Creating:
 // staff (technicians corrective only, unplanned). Editing, assigning and planning: Admins and
 // Managers of the site (PRD §13). Transitions: per B-02, checked by the shared state machine.
-// Checklist steps: defined by Admins and Managers; notes: execution (B-42).
+// Checklist steps: defined by Admins and Managers; notes and photos: execution (B-42, B-49).
 // WOs of other sites are reported as not found.
 
 import type { FastifyInstance } from 'fastify';
@@ -10,6 +10,7 @@ import {
   addChecklistItemSchema,
   addNoteSchema,
   assigneesQuerySchema,
+  attachPhotoSchema,
   checklistItemParamsSchema,
   createWorkOrderSchema,
   reorderChecklistSchema,
@@ -27,7 +28,7 @@ import {
   reorderChecklist,
   updateChecklistItem,
 } from './checklist.ts';
-import { addNote, listEvents } from './events.ts';
+import { addNote, attachPhoto, listEvents } from './events.ts';
 import { listAssignees, listWorkOrders, workOrderCsv } from './list.ts';
 import { createWorkOrder, getWorkOrder, transitionWorkOrder, updateWorkOrder } from './service.ts';
 
@@ -129,5 +130,15 @@ export async function workOrdersRoutes(app: FastifyInstance, options: { db: Db }
     const note = await addNote({ db, now: request.now, user }, id, body);
     reply.status(201);
     return note;
+  });
+
+  app.post('/work-orders/:id/photos', async (request, reply) => {
+    // Role first; the assignee rule and the file are checked by the service (B-49).
+    const user = authorize(request, 'work_orders.execute');
+    const { id } = idParamsSchema.parse(request.params);
+    const body = attachPhotoSchema.parse(request.body);
+    const event = await attachPhoto({ db, now: request.now, user }, id, body);
+    reply.status(201);
+    return event;
   });
 }

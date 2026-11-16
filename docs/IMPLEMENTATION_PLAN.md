@@ -128,7 +128,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 **PRD:** WO-04, WO-05, WO-07–10, AST-05. **Decisions:** B-04.
 
 - [x] File store (local dir) + `files` endpoints: idempotent `PUT /files/:id` (client id), authorized download, magic-byte checks, size limit. (DECISIONS B-47: raw file body, no multipart; new matrix actions `files.upload`/`files.view`; cleanup of never-attached files is Open as B-48.)
-- [ ] Photos on WO (gallery on detail); client-side resize to ≤1600 px.
+- [x] Photos on WO (gallery on detail); client-side resize to ≤1600 px. (DECISIONS B-49: migration `0008_wo_photos`, `POST /work-orders/:id/photos`, `src/web/lib/image.ts`.)
 - [ ] Labor entries (minutes, category), checklist results (ok/not ok/n.a./value).
 - [ ] Completion validation (`shared/domain/completion.ts`, B-04 settings) — 100%; failure codes for corrective WOs.
 - [ ] Complete, verify (verifier ≠ completer setting), reopen with reason, follow-up WO (`parent_wo_id`).

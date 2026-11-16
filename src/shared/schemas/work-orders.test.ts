@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  attachPhotoSchema,
   createWorkOrderSchema,
   updateChecklistItemSchema,
   updateWorkOrderSchema,
@@ -13,6 +14,15 @@ test('woNumber pads to six digits and grows beyond', () => {
   expect(woNumber(1)).toBe('WO-000001');
   expect(woNumber(123456)).toBe('WO-123456');
   expect(woNumber(1234567)).toBe('WO-1234567');
+});
+
+describe('attachPhotoSchema', () => {
+  test('needs an op_id and a file id, nothing else', () => {
+    expect(attachPhotoSchema.parse({ op_id: ID, file_id: ID })).toEqual({ op_id: ID, file_id: ID });
+    expect(attachPhotoSchema.safeParse({ op_id: ID }).success).toBe(false);
+    expect(attachPhotoSchema.safeParse({ op_id: ID, file_id: 'x' }).success).toBe(false);
+    expect(attachPhotoSchema.safeParse({ op_id: ID, file_id: ID, body: 'hi' }).success).toBe(false);
+  });
 });
 
 describe('createWorkOrderSchema', () => {

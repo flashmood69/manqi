@@ -9,6 +9,7 @@ import * as m0004 from './0004_api_key_op_id.ts';
 import * as m0005 from './0005_assets.ts';
 import * as m0006 from './0006_work.ts';
 import * as m0007 from './0007_site_portal.ts';
+import * as m0008 from './0008_wo_photos.ts';
 
 export const migrations: Record<string, Migration> = {
   '0001_platform': m0001,
@@ -18,4 +19,5 @@ export const migrations: Record<string, Migration> = {
   '0005_assets': m0005,
   '0006_work': m0006,
   '0007_site_portal': m0007,
+  '0008_wo_photos': m0008,
 };

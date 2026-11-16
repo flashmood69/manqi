@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 import type { UserRole } from '../shared/domain/permissions.ts';
 import { routes } from './router.tsx';
 
+/** `body`: parsed JSON, or the raw body (e.g. a Blob upload) as sent. */
 export type FakeRequest = { method: string; url: string; body: unknown };
 /** Answers a request, or returns undefined to fall through to 404. */
 export type FakeHandler = (req: FakeRequest) => Response | Promise<Response> | undefined;
@@ -33,7 +34,7 @@ export function fakeServer(
     const req: FakeRequest = {
       method: init?.method ?? 'GET',
       url,
-      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      body: typeof init?.body === 'string' ? JSON.parse(init.body) : (init?.body ?? undefined),
     };
     requests.push(req);
     if (url === '/api/v1/auth/me') {
