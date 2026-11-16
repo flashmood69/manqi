@@ -10,6 +10,7 @@ import {
   assetPartParamsSchema,
   createPartSchema,
   createStockMovementSchema,
+  lowStockQuerySchema,
   movementListQuerySchema,
   partListQuerySchema,
   partStockParamsSchema,
@@ -21,6 +22,7 @@ import {
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
 import { listAssetParts, setAssetPart } from './asset-parts.ts';
+import { listLowStock } from './low-stock.ts';
 import {
   createStockMovement,
   listPartMovements,
@@ -43,6 +45,13 @@ export async function inventoryRoutes(app: FastifyInstance, options: { db: Db })
     const user = authorize(request, 'parts_catalog.view');
     const query = partListQuerySchema.parse(request.query);
     return listParts({ db, now: request.now, user }, query);
+  });
+
+  // Stock at or below its reorder point in the user's sites (B-64).
+  app.get('/parts/low-stock', async (request) => {
+    const user = authorize(request, 'parts.view');
+    const query = lowStockQuerySchema.parse(request.query);
+    return listLowStock({ db, now: request.now, user }, query);
   });
 
   app.get('/parts/:id', async (request) => {

@@ -60,7 +60,9 @@ function searchText(code: string, name: string): string {
   return `${code}\n${name}`.toLowerCase();
 }
 
-export function toPartStock(row: Selectable<PartStockTable> & { site_code: string }): PartStock {
+export function toPartStock(
+  row: Omit<Selectable<PartStockTable>, 'notified_low_since'> & { site_code: string },
+): PartStock {
   return {
     id: row.id,
     site_id: row.site_id,

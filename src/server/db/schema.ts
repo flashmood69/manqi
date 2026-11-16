@@ -443,6 +443,8 @@ export type PartStockTable = {
   reorder_point: number | null;
   /** Start of the current low-stock crossing (`inventory.low_stock` job). */
   low_since: WithDefault<Date | null>;
+  /** The `low_since` the low-stock job last handled (0015, B-64): equal = already notified. */
+  notified_low_since: WithDefault<Date | null>;
   version: WithDefault<number>;
   created_at: WithDefault<Date>;
   updated_at: WithDefault<Date>;

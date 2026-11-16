@@ -16,6 +16,7 @@ import * as m0011 from './0011_parent_wo.ts';
 import * as m0012 from './0012_wo_asset_idx.ts';
 import * as m0013 from './0013_pm.ts';
 import * as m0014 from './0014_inventory.ts';
+import * as m0015 from './0015_low_stock.ts';
 
 export const migrations: Record<string, Migration> = {
   '0001_platform': m0001,
@@ -32,4 +33,5 @@ export const migrations: Record<string, Migration> = {
   '0012_wo_asset_idx': m0012,
   '0013_pm': m0013,
   '0014_inventory': m0014,
+  '0015_low_stock': m0015,
 };

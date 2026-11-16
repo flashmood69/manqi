@@ -64,6 +64,7 @@ const ALL_MIGRATIONS = [
   '0012_wo_asset_idx',
   '0013_pm',
   '0014_inventory',
+  '0015_low_stock',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -147,6 +148,7 @@ describe('0001_platform', () => {
       'lookups_category_code_key',
       'lookups_list_idx',
       'lookups_op_id_key',
+      'part_stock_low_idx',
       'part_stock_part_site_key',
       'part_stock_site_idx',
       'parts_code_key',
@@ -1875,5 +1877,19 @@ describe('0014_inventory', () => {
       const err = await failure(insertStockMovement(fresh.db, { ...refs, ...overrides }));
       expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
     }
+  });
+});
+
+describe('0015_low_stock', () => {
+  test('part_stock.notified_low_since starts empty; the low-stock index is partial', async () => {
+    const site = await insertSite(fresh.db);
+    const unit = await insertLookup(fresh.db, { category: 'unit' });
+    const part = await insertPart(fresh.db, { unit_id: unit.id });
+    const stock = await insertPartStock(fresh.db, { part_id: part.id, site_id: site.id });
+    expect(stock.notified_low_since).toBeNull();
+    const { rows } = await sql<{ indexdef: string }>`
+      select indexdef from pg_indexes where indexname = 'part_stock_low_idx'
+    `.execute(fresh.db);
+    expect(rows[0]?.indexdef).toContain('WHERE (low_since IS NOT NULL)');
   });
 });

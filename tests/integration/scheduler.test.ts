@@ -307,7 +307,10 @@ describe('start / stop', () => {
 });
 
 describe('registered jobs', () => {
-  test('the scheduler runs pm.generate every minute (the M1 heartbeat demo job is gone)', () => {
-    expect(JOBS.map((j) => [j.name, j.intervalMs])).toEqual([['pm.generate', MINUTE]]);
+  test('the scheduler runs pm.generate every minute and inventory.low_stock every 15 (the M1 heartbeat demo job is gone)', () => {
+    expect(JOBS.map((j) => [j.name, j.intervalMs])).toEqual([
+      ['pm.generate', MINUTE],
+      ['inventory.low_stock', 15 * MINUTE],
+    ]);
   });
 });

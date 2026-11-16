@@ -815,5 +815,12 @@
   "parts.returned_entry": "Returned {quantity} of {part}",
   "parts.return": "Return",
   "parts.return_title": "Return {part} to stock",
-  "parts.return_hint": "This work order used {used}."
+  "parts.return_hint": "This work order used {used}.",
+  "parts.low_stock_link": "Low stock",
+  "parts.low_stock_title": "Low stock",
+  "parts.low_stock_body": "Parts at or below their reorder point in your sites, by site and part code.",
+  "parts.low_stock_empty": "Nothing is low. Every part is above its reorder point.",
+  "parts.low_since": "Low since",
+  "parts.all_my_sites": "All my sites",
+  "parts.show_more": "Show more"
 }

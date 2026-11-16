@@ -163,7 +163,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Migration: `parts`, `part_stock`, `asset_parts`, `stock_movements`.
 - [x] Parts catalog + search, asset links, stock per site, reorder point.
 - [x] Movements: receive, adjust (reason), consume and return from WO (idempotent by `op_id`; relative update of `on_hand` in the same transaction as the ledger row); negative-stock rule. (DECISIONS B-63: `POST /parts/:id/movements`, `POST /work-orders/:id/parts`; archived parts are used up but not received; `low_since` kept by every change; parallel consumption tested in `tests/integration/stock-movements.test.ts`.)
-- [ ] `inventory.low_stock` job with once-per-crossing semantics; low-stock list.
+- [x] `inventory.low_stock` job with once-per-crossing semantics; low-stock list. (DECISIONS B-64: migration `0015_low_stock` adds `notified_low_since`; `GET /parts/low-stock` and the `/parts/low-stock` page. The notification itself is wired in M8.)
 - [ ] CSV import/export of parts and stock.
 
 **Done when:** concurrent consumption test (parallel requests) keeps `on_hand` = sum of ledger.
@@ -178,7 +178,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [ ] SSE hub (`/api/v1/events`) with site filtering; client hook that invalidates TanStack Query caches.
 - [ ] `notifications` table + in-app bell/list + mark read.
 - [ ] Web Push: VAPID key generation at first start, subscribe/unsubscribe, service-worker push handler, per-event mute.
-- [ ] Wire events of B-11 (assignment, Critical, request submitted to routed users per B-30, request recategorized, low stock).
+- [ ] Wire events of B-11 (assignment, Critical, request submitted to routed users per B-30, request recategorized, low stock: one notification per crossing the `inventory.low_stock` job returns, B-64).
 
 **Done when:** e2e: manager assigns → technician session receives SSE update and an in-app notification.
 **Human checkpoint:** push tested on one Android and one iOS (installed PWA) device.

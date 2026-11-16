@@ -114,6 +114,8 @@ const ACCESS: Record<string, Access> = {
   // Stock movements (B-63): staff of the site read the ledger; its admins and managers receive
   // and adjust; consuming and returning on a work order is execution, like labor.
   'GET /api/v1/parts/:id/movements': STAFF,
+  // Low stock of the user's sites (B-64).
+  'GET /api/v1/parts/low-stock': STAFF,
   'POST /api/v1/parts/:id/movements': ADMIN_MANAGER,
   'GET /api/v1/work-orders/:id/parts': STAFF,
   'POST /api/v1/work-orders/:id/parts': STAFF,

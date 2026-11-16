@@ -199,3 +199,22 @@ export const woPartMovementSchema = z
   })
   .strict();
 export type WoPartMovement = z.infer<typeof woPartMovementSchema>;
+
+// /api/v1/parts/low-stock (INV-02, INV-04, B-64): stock at or below its reorder point.
+
+/** A part that is low in one site, with that site's stock. */
+export type LowStockItem = {
+  part_id: string;
+  code: string;
+  name: string;
+  unit_code: string;
+  stock: PartStock;
+};
+
+/** `site_id` narrows to one site; ordered by site code, then part code. */
+export const lowStockQuerySchema = z.object({
+  site_id: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type LowStockQuery = z.infer<typeof lowStockQuerySchema>;

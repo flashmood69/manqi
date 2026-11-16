@@ -69,9 +69,16 @@ export function PartsPage() {
     <section className="mx-auto max-w-5xl p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">{t('parts.title')}</h1>
-        {can(user, 'parts_catalog.manage') && (
-          <Button onClick={() => setAdding(true)}>{t('parts.add')}</Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {can(user, 'parts.view') && (
+            <Button asChild variant="outline">
+              <Link to="/parts/low-stock">{t('parts.low_stock_link')}</Link>
+            </Button>
+          )}
+          {can(user, 'parts_catalog.manage') && (
+            <Button onClick={() => setAdding(true)}>{t('parts.add')}</Button>
+          )}
+        </div>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{t('parts.body')}</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_16rem]">

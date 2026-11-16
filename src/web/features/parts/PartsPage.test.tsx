@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { UserRole } from '../../../shared/domain/permissions.ts';
 import type {
   AssetPart,
+  LowStockItem,
   Part,
   PartDetail,
   PartStock,
@@ -72,6 +73,7 @@ function partsServer(
     onWrite?: (req: FakeRequest) => Response | undefined;
     assetParts?: AssetPart[];
     movements?: StockMovement[];
+    lowStock?: LowStockItem[];
   } = {},
 ) {
   let assetParts = options.assetParts ?? [];
@@ -88,6 +90,11 @@ function partsServer(
       if (req.method === 'GET' && url.pathname === '/api/v1/parts') {
         const q = (url.searchParams.get('q') ?? '').toLowerCase();
         const list: Part[] = parts.filter((p) => `${p.code} ${p.name}`.toLowerCase().includes(q));
+        return json({ items: list, total: list.length });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/v1/parts/low-stock') {
+        const site = url.searchParams.get('site_id');
+        const list = (options.lowStock ?? []).filter((i) => !site || i.stock.site_id === site);
         return json({ items: list, total: list.length });
       }
       const one = url.pathname.match(/^\/api\/v1\/parts\/([^/]+)$/);
@@ -510,5 +517,59 @@ describe('stock movements on the part page', () => {
     renderApp(`/parts/${fresh.id}`);
     expect(await screen.findByRole('button', { name: 'Receive ALPHA' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Adjust ALPHA' })).toBeNull();
+  });
+});
+
+describe('low stock', () => {
+  const lowItem = (overrides: Partial<PartStock> = {}): LowStockItem => ({
+    part_id: 'p1',
+    code: 'BRG-6204',
+    name: 'Bearing 6204',
+    unit_code: 'PCS',
+    stock: stock({ low_since: STAMP, ...overrides }),
+  });
+
+  test('reached from the catalog; lists low parts with on hand, reorder point and since when', async () => {
+    partsServer('technician', [], { lowStock: [lowItem()] });
+    const router = renderApp('/parts');
+    fireEvent.click(await screen.findByRole('link', { name: 'Low stock' }));
+    expect(router.state.location.pathname).toBe('/parts/low-stock');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Low stock' })).toBeTruthy();
+    const row = (await screen.findByRole('link', { name: 'BRG-6204' })).closest(
+      'tr',
+    ) as HTMLElement;
+    expect(within(row).getByText('ALPHA')).toBeTruthy();
+    expect(within(row).getByText('3 PCS')).toBeTruthy();
+    expect(within(row).getByText('5')).toBeTruthy();
+    expect(within(row).getByText(/2026/)).toBeTruthy();
+    // One site: no site filter.
+    expect(screen.queryByLabelText('Site')).toBeNull();
+  });
+
+  test('nothing low says so; the site filter goes to the server', async () => {
+    const requests = fakeServer(
+      'admin',
+      (req) => {
+        const url = new URL(req.url, 'http://x');
+        if (url.pathname === '/api/v1/sites') return json({ items: SITES, total: 2 });
+        if (url.pathname === '/api/v1/parts/low-stock') return json({ items: [], total: 0 });
+        return undefined;
+      },
+      {},
+    );
+    renderApp('/parts/low-stock');
+    expect(
+      await screen.findByText('Nothing is low. Every part is above its reorder point.'),
+    ).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText('Site'), { target: { value: SITE_B } });
+    await waitFor(() =>
+      expect(requests.some((r) => r.url.includes(`site_id=${SITE_B}`))).toBe(true),
+    );
+  });
+
+  test('requesters have no access', async () => {
+    fakeServer('requester', () => undefined, { siteIds: [SITE_A] });
+    renderApp('/parts/low-stock');
+    expect(await screen.findByText('You do not have access to this page.')).toBeTruthy();
   });
 });
