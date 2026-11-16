@@ -133,7 +133,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Completion validation (`shared/domain/completion.ts`, B-04 settings) — 100%; failure codes for corrective WOs. (DECISIONS B-52: migration `0010_failure_codes`; codes travel with the `complete` transition, `409 WO_COMPLETION_INCOMPLETE`; Complete dialog.)
 - [x] Complete, verify (verifier ≠ completer setting), reopen with reason, follow-up WO (`parent_wo_id`). (DECISIONS B-53: migration `0011_parent_wo`; follow-ups through `POST /work-orders` with `parent_wo_id`; completion and verification facts from `wo_events`; the loop is tested in `tests/integration/work-order-close-out.test.ts`.)
 - [x] Asset history: chronological WOs, events and status changes on the asset page. (DECISIONS B-54: `GET /assets/:id/history`, `src/server/modules/assets/history.ts`, migration `0012_wo_asset_idx`.)
-- [ ] Audit coverage review for all WO and asset mutations.
+- [x] Audit coverage review for all WO and asset mutations. (2026-11-16: every write to `work_orders`, `wo_events`, `wo_checklist_items`, `assets` and attached `files` audits in the same transaction, no-ops and retries write nothing; no defect found. The access net now checks actor, record, site and time of every event, covers the three routes it missed — recategorize, asset import, file upload — and fails for any new mutating route without an audit check.)
 
 **Done when:** e2e: execute → complete with photo, labor, codes → verify → appears in asset history; retries do not duplicate entries.
 **Human checkpoint:** a technician tries a completion on a laptop/phone browser (connected).

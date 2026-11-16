@@ -403,35 +403,133 @@ describe('sessions', () => {
   });
 });
 
-describe('every admin change is audited (M2 "done when")', () => {
-  test('each mutation writes exactly one audit event with its action', async () => {
+/**
+ * Mutating routes whose audit events are checked in another test file, with the reason. Every
+ * other mutating route must go through `expectAudited` below (M5 audit coverage review).
+ */
+const AUDITED_ELSEWHERE: Record<string, string> = {
+  'POST /api/v1/setup': 'setup.test.ts: user.create by the system (via setup) on an empty database',
+  'POST /api/v1/public/requests':
+    'portal.test.ts: work_request.create by the system (via label/form)',
+  // Not a change: a search that answers with codes and names (B-45).
+  'POST /api/v1/public/assets/search': 'reads only',
+};
+
+/** The ACCESS key ("METHOD /path/:param") of a request, or undefined. */
+function routeKey(method: string, url: string): string | undefined {
+  const path = url.split('?')[0] ?? '';
+  return Object.keys(ACCESS).find((key) => {
+    const [m, pattern] = key.split(' ') as [string, string];
+    if (m !== method) return false;
+    const regex = new RegExp(`^${pattern.replace(/:[a-z_]+/g, '[^/]+')}$`);
+    return regex.test(path);
+  });
+}
+
+/** The id of the row of `table` whose `column` is `value` (records created by imports). */
+async function idOf(
+  table: 'sites' | 'users' | 'assets',
+  column: 'code' | 'email',
+  value: string,
+): Promise<string> {
+  const row = await t.db
+    .selectFrom(table)
+    .select('id')
+    .where(column as never, '=', value as never)
+    .executeTakeFirstOrThrow();
+  return row.id;
+}
+
+/** The site an audited record belongs to, from the record itself; null for site-less records. */
+async function recordSite(entityType: string, entityId: string | null): Promise<string | null> {
+  if (entityId === null) return null;
+  switch (entityType) {
+    case 'site':
+      return entityId;
+    case 'asset':
+    case 'work_order':
+    case 'work_request': {
+      const table = (
+        { asset: 'assets', work_order: 'work_orders', work_request: 'work_requests' } as const
+      )[entityType];
+      const row = await t.db
+        .selectFrom(table)
+        .select('site_id')
+        .where('id', '=', entityId)
+        .executeTakeFirstOrThrow();
+      return row.site_id;
+    }
+    case 'lookup':
+    case 'asset_type':
+    case 'user':
+    case 'api_key':
+    case 'file':
+      return null;
+    default:
+      throw new Error(`Add the site rule of entity type ${entityType} to recordSite()`);
+  }
+}
+
+describe('every change is audited (M2 "done when", M5 audit coverage review)', () => {
+  test('each mutation writes exactly one audit event: action, actor, record, site and time', async () => {
     const admin = as.admin as SignedIn;
     const manager = as.manager as SignedIn;
+    const covered = new Set<string>();
 
-    /** `action`: the one audit action expected, or every action (any order) when several. */
+    /**
+     * Calls a mutating route and checks the audit events it wrote: exactly `action` (or every
+     * action, in any order, when several), each by `who` at the request time, about a record
+     * that exists, with that record's site. `entity` is the record of a single event: by
+     * default the first id in the path, else the `id` the answer created.
+     */
     async function expectAudited<T>(
       action: string | string[],
       who: SignedIn,
       method: 'POST' | 'PATCH' | 'PUT',
       url: string,
-      payload?: Record<string, unknown>,
+      payload?: Record<string, unknown> | { raw: Buffer; type: string },
+      options: { entity?: string | ((body: T) => Promise<string> | string) } = {},
     ): Promise<T> {
+      const key = routeKey(method, url);
+      expect(key, `${method} ${url} is not in ACCESS`).toBeDefined();
+      covered.add(key as string);
       const before = await t.db.selectFrom('audit_events').select('id').execute();
+      const raw =
+        payload && Buffer.isBuffer(payload.raw) ? (payload as { raw: Buffer; type: string }) : null;
       const res = await t.app.inject({
         method,
         url,
-        headers: who.headers,
-        ...(payload ? { payload } : {}),
+        headers: raw ? { ...who.headers, 'content-type': raw.type } : who.headers,
+        ...(raw ? { payload: raw.raw } : payload ? { payload } : {}),
       });
       expect(res.statusCode, `${action}: ${res.body}`).toBeLessThan(300);
+      const body = (res.body ? res.json() : null) as T;
       const known = new Set(before.map((e) => e.id));
-      const added = (
-        await t.db.selectFrom('audit_events').select(['id', 'action']).execute()
-      ).filter((e) => !known.has(e.id));
+      const added = (await t.db.selectFrom('audit_events').selectAll().execute()).filter(
+        (e) => !known.has(e.id),
+      );
       expect(added.map((e) => e.action).sort(), url).toEqual(
         Array.isArray(action) ? [...action].sort() : [action],
       );
-      return (res.body ? res.json() : null) as T;
+      for (const event of added) {
+        const label = `${event.action} ${url}`;
+        expect({ type: event.actor_type, id: event.actor_id }, label).toEqual({
+          type: 'user',
+          id: who.user.id,
+        });
+        expect(event.occurred_at, label).toEqual(NOW);
+        expect(event.entity_id, label).not.toBeNull();
+        expect(event.site_id, label).toBe(await recordSite(event.entity_type, event.entity_id));
+      }
+      if (!Array.isArray(action)) {
+        const firstId = url.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+        const expected =
+          typeof options.entity === 'function'
+            ? await options.entity(body)
+            : (options.entity ?? firstId?.[0] ?? (body as { id?: string } | null)?.id);
+        expect(added[0]?.entity_id, `${action} ${url}: record`).toBe(expected);
+      }
+      return body;
     }
 
     // Sites.
@@ -453,10 +551,14 @@ describe('every admin change is audited (M2 "done when")', () => {
     });
     await expectAudited('site.archive', admin, 'POST', `/api/v1/sites/${site.id}/archive`);
     await expectAudited('site.restore', admin, 'POST', `/api/v1/sites/${site.id}/restore`);
-    await expectAudited('site.create', admin, 'POST', '/api/v1/sites/import', {
-      csv: 'code,name,time_zone\nIMPORTED,Imported,UTC',
-      dry_run: false,
-    });
+    await expectAudited(
+      'site.create',
+      admin,
+      'POST',
+      '/api/v1/sites/import',
+      { csv: 'code,name,time_zone\nIMPORTED,Imported,UTC', dry_run: false },
+      { entity: () => idOf('sites', 'code', 'IMPORTED') },
+    );
 
     // Lookups (by a manager: they may change them too).
     const lookup = await expectAudited<{ id: string }>(
@@ -527,6 +629,14 @@ describe('every admin change is audited (M2 "done when")', () => {
       version: 4,
       status: 'down',
     });
+    await expectAudited(
+      'asset.create',
+      manager,
+      'POST',
+      '/api/v1/assets/import',
+      { csv: 'site,code,name,kind\nALPHA,IMPORTED-HALL,Imported hall,location', dry_run: false },
+      { entity: () => idOf('assets', 'code', 'IMPORTED-HALL') },
+    );
 
     // Work orders (by a manager of site A).
     const wo = await expectAudited<{ id: string }>(
@@ -644,6 +754,33 @@ describe('every admin change is audited (M2 "done when")', () => {
       `/api/v1/sites/${siteA.id}/request-routes/${category.id}`,
       { user_ids: [manager.user.id] },
     );
+    // Recategorizing (now that work categories exist, requests need one, B-30).
+    const otherCategory = await insertLookup(t.db, { category: 'work_category' });
+    const toRecategorize = await expectAudited<{ id: string }>(
+      'work_request.create',
+      manager,
+      'POST',
+      '/api/v1/work-requests',
+      {
+        op_id: newId(),
+        site_id: siteA.id,
+        category_id: category.id,
+        description: 'Audited recategorize',
+      },
+    );
+    await expectAudited(
+      'work_request.recategorize',
+      manager,
+      'PATCH',
+      `/api/v1/work-requests/${toRecategorize.id}`,
+      { version: 1, category_id: otherCategory.id },
+    );
+
+    // Files: an upload not attached yet has no site (B-47).
+    await expectAudited('file.upload', manager, 'PUT', `/api/v1/files/${newId()}`, {
+      raw: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]),
+      type: 'image/jpeg',
+    });
 
     // Users.
     const user = await expectAudited<{ id: string; email: string }>(
@@ -675,10 +812,17 @@ describe('every admin change is audited (M2 "done when")', () => {
         password: 'temporary-pass-2',
       },
     );
-    await expectAudited('user.create', admin, 'POST', '/api/v1/users/import', {
-      csv: 'email,name,role,sites\nimported@example.test,Imported,requester,ALPHA',
-      dry_run: false,
-    });
+    await expectAudited(
+      'user.create',
+      admin,
+      'POST',
+      '/api/v1/users/import',
+      {
+        csv: 'email,name,role,sites\nimported@example.test,Imported,requester,ALPHA',
+        dry_run: false,
+      },
+      { entity: () => idOf('users', 'email', 'imported@example.test') },
+    );
 
     // API keys.
     const key = await expectAudited<{ api_key: { id: string } }>(
@@ -691,6 +835,7 @@ describe('every admin change is audited (M2 "done when")', () => {
         name: 'Audited key',
         site_ids: [siteA.id],
       },
+      { entity: (body) => body.api_key.id },
     );
     await expectAudited(
       'api_key.revoke',
@@ -726,12 +871,36 @@ describe('every admin change is audited (M2 "done when")', () => {
     await t.app.inject({ method: 'POST', url: '/api/v1/auth/logout', headers: selfHeaders });
     const known = new Set(before.map((e) => e.id));
     const added = (
-      await t.db.selectFrom('audit_events').select(['id', 'action']).orderBy('id').execute()
+      await t.db.selectFrom('audit_events').selectAll().orderBy('id').execute()
     ).filter((e) => !known.has(e.id));
     expect(added.map((e) => e.action)).toEqual([
       'auth.login',
       'user.password_change',
       'auth.logout',
     ]);
+    for (const event of added) {
+      expect(event, event.action).toMatchObject({
+        actor_type: 'user',
+        actor_id: self.id,
+        entity_type: 'user',
+        entity_id: self.id,
+        site_id: null,
+        occurred_at: NOW,
+      });
+    }
+    for (const key of [
+      'POST /api/v1/auth/login',
+      'POST /api/v1/auth/password',
+      'POST /api/v1/auth/logout',
+    ]) {
+      covered.add(key);
+    }
+
+    // Every mutating route is checked here or named in AUDITED_ELSEWHERE, never both.
+    const mutating = Object.keys(ACCESS).filter((key) => !key.startsWith('GET '));
+    const unchecked = mutating.filter((key) => !covered.has(key) && !(key in AUDITED_ELSEWHERE));
+    expect(unchecked, 'mutating routes without an audit check').toEqual([]);
+    expect(Object.keys(AUDITED_ELSEWHERE).filter((key) => covered.has(key))).toEqual([]);
+    expect(Object.keys(AUDITED_ELSEWHERE).filter((key) => !(key in ACCESS))).toEqual([]);
   });
 });
