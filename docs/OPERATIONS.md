@@ -2,7 +2,7 @@
 
 > **Draft.** This guide is completed in milestone M14 (install, TLS, upgrade, backup and restore,
 > full export, an existing PostgreSQL server, troubleshooting). For now it covers publishing the
-> request portal. Running ManQI locally and with Docker Compose is described in `README.md`.
+> request portal and real-time updates behind a reverse proxy. Running ManQI locally and with Docker Compose is described in `README.md`.
 
 ## Publishing the request portal
 
@@ -223,3 +223,25 @@ address ManQI sees.
   manager and, if needed, reprinting the labels with a new label secret are the answers
   (DECISIONS B-28). Reprinting also ends old status links (DECISIONS B-45).
 - **Reporting by email** is not part of release 1 (DECISIONS B-27).
+
+## Real-time updates behind a reverse proxy
+
+Open ManQI pages update by themselves when someone else changes a record (ARCHITECTURE §13,
+DECISIONS B-66). Each signed-in browser tab keeps one long request open to
+`/api/v1/events` (Server-Sent Events). A reverse proxy in front of the staff address
+(`MANQI_PUBLIC_URL`) must pass it through:
+
+- **No buffering.** ManQI sends `X-Accel-Buffering: no`, which nginx honours; Caddy and IIS
+  stream such responses by default. Response compression must not hold events back: leave
+  `text/event-stream` out of compression rules.
+- **Long read timeout.** ManQI sends a keep-alive line every 25 seconds, so a read timeout of at
+  least 60 seconds is enough (nginx's default `proxy_read_timeout` is 60 s). When the
+  connection drops anyway, the browser reconnects after 5 seconds and refetches what is on
+  screen, so nothing is missed.
+- **HTTP/2 to the browser** is recommended. Over HTTP/1.1 a browser opens at most six
+  connections per site, and each open ManQI tab holds one, so more than about five tabs of
+  ManQI in one browser can stall. A proxy that speaks HTTP/2 to browsers removes this limit.
+
+ManQI also keeps one extra PostgreSQL connection open (`application_name` `manqi-events`) that
+listens for changes. If it drops, for example while PostgreSQL restarts, ManQI reconnects by
+itself and every open page refetches its data.

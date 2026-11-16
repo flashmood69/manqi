@@ -145,6 +145,9 @@ export const PERMISSIONS = {
   'files.view': { ...EVERYONE_SITE, scope: 'global' },
   // Audit log: managers read events of their own sites.
   'audit.view': MANAGER_SITE,
+  // Real-time invalidation stream (ARCHITECTURE §13, DECISIONS B-66): every role opens it; each
+  // event is filtered by the view permission of the record it is about. Not a row of PRD §13.
+  'events.subscribe': { ...EVERYONE_SITE, scope: 'global' },
 } as const satisfies Record<string, Entry>;
 
 export type Action = keyof typeof PERMISSIONS;

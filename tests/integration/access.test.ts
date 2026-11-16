@@ -181,7 +181,13 @@ const ACCESS: Record<string, Access> = {
   // the record it is attached to; B-47). Upload audit: tests/integration/files.test.ts.
   'PUT /api/v1/files/:id': ALL,
   'GET /api/v1/files/:id': ALL,
+  // Real-time invalidation stream: every role; each event is filtered by the view permission
+  // of its record (B-66, tests/integration/live-events.test.ts).
+  'GET /api/v1/events': ALL,
 };
+
+/** Routes that answer with a stream that never ends: read only until the status is known. */
+const STREAMS = new Set(['GET /api/v1/events']);
 
 /** Calls a temporary-password user may still make (B-21). */
 const ALLOWED_WITH_TEMPORARY_PASSWORD = new Set([
@@ -216,10 +222,23 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
+type Called = { statusCode: number; body: string; json: () => { error: { code: string } } };
+
+/** A stream route: a 200 stream is closed at once; an error answer is read in full. */
+async function callStream(url: string, headers: Record<string, string>): Promise<Called> {
+  const res = await t.app.inject({ method: 'GET', url, headers, payloadAsStream: true });
+  const stream = res.stream();
+  let body = '';
+  if (res.statusCode === 200) stream.destroy();
+  else for await (const chunk of stream) body += chunk;
+  return { statusCode: res.statusCode, body, json: () => JSON.parse(body) };
+}
+
 /** A request for `key` ("METHOD /path/:id"), with a fresh id and an empty JSON body. */
-function call(key: string, headers: Record<string, string>) {
+function call(key: string, headers: Record<string, string>): Promise<Called> {
   const [method, path] = key.split(' ') as [string, string];
   const url = path.replace(':id', newId());
+  if (STREAMS.has(key)) return callStream(url, headers);
   return t.app.inject({
     method: method as 'GET' | 'POST' | 'PATCH' | 'PUT',
     url,

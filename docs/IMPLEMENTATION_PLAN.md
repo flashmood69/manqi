@@ -175,7 +175,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 **PRD:** MOB-06, INV-04 (notification). **Decisions:** A-10, B-11.
 
-- [ ] SSE hub (`/api/v1/events`) with site filtering; client hook that invalidates TanStack Query caches.
+- [x] SSE hub (`/api/v1/events`) with site filtering; client hook that invalidates TanStack Query caches. (DECISIONS B-66: events come from `audit()` via `pg_notify`, delivered on commit; filtered by site and the record's view permission; `useLiveEvents()` batches invalidations and resyncs after reconnects; e2e `tests/e2e/live-events.spec.ts`.)
 - [ ] `notifications` table + in-app bell/list + mark read.
 - [ ] Web Push: VAPID key generation at first start, subscribe/unsubscribe, service-worker push handler, per-event mute.
 - [ ] Wire events of B-11 (assignment, Critical, request submitted to routed users per B-30, request recategorized, low stock: one notification per crossing the `inventory.low_stock` job returns, B-64).

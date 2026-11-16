@@ -7,7 +7,7 @@ import { buildApp } from '../../src/server/app.ts';
 import { createDb } from '../../src/server/db/connection.ts';
 import { createSetupState } from '../../src/server/modules/setup/service.ts';
 import { AppError } from '../../src/shared/errors.ts';
-import { createTestDb } from '../helpers/testDatabase.ts';
+import { createTestDb, TEST_DATABASE_URL } from '../helpers/testDatabase.ts';
 
 type LogLine = Record<string, unknown> & { level: number; msg: string };
 
@@ -28,6 +28,7 @@ beforeAll(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'manqi-app-test-'));
   app = buildApp({
     db,
+    databaseUrl: TEST_DATABASE_URL,
     dataDir,
     webDir: path.join(dataDir, 'no-web-build'),
     scheduler: ticked,
@@ -100,6 +101,7 @@ describe('/health', () => {
   test('readiness is 503 when the scheduler has never ticked', async () => {
     const other = buildApp({
       db,
+      databaseUrl: TEST_DATABASE_URL,
       dataDir,
       webDir: dataDir,
       scheduler: { lastTickAt: () => null },
@@ -121,13 +123,12 @@ describe('/health', () => {
   });
 
   test('readiness is 503 when the database is unreachable, without leaking details', async () => {
-    const deadDb = createDb({
-      databaseUrl: 'postgres://manqi:pw@127.0.0.1:1/manqi',
-      onPoolError: () => {},
-    });
+    const deadUrl = 'postgres://manqi:pw@127.0.0.1:1/manqi';
+    const deadDb = createDb({ databaseUrl: deadUrl, onPoolError: () => {} });
     const own = captureLogs();
     const other = buildApp({
       db: deadDb,
+      databaseUrl: deadUrl,
       dataDir,
       webDir: dataDir,
       scheduler: ticked,
@@ -163,6 +164,7 @@ describe('/health', () => {
     const own = captureLogs();
     const other = buildApp({
       db,
+      databaseUrl: TEST_DATABASE_URL,
       dataDir: path.join(dataDir, 'does-not-exist'),
       webDir: dataDir,
       scheduler: ticked,

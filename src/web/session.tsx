@@ -6,6 +6,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useS
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { t } from '../shared/i18n/index.ts';
 import type { SessionUser } from '../shared/schemas/auth.ts';
+import { useLiveEvents } from './lib/live-events.ts';
 import { loginPath } from './lib/redirect.ts';
 
 type Session = { user: SessionUser; signOut: () => Promise<void> };
@@ -25,6 +26,12 @@ export async function fetchSessionUser(): Promise<SessionUser | null> {
   if (res.status === 401) return null;
   if (!res.ok) throw new Error(`GET /api/v1/auth/me: ${res.status}`);
   return ((await res.json()) as { user: SessionUser }).user;
+}
+
+/** Real-time updates for signed-in users only (ARCHITECTURE §13). */
+function LiveEvents() {
+  useLiveEvents();
+  return null;
 }
 
 type State =
@@ -92,6 +99,7 @@ export function RequireSession({
   if (state.user.is_password_temporary) return <Navigate to="/change-password" replace />;
   return (
     <SessionContext.Provider value={{ user: state.user, signOut }}>
+      <LiveEvents />
       {children}
     </SessionContext.Provider>
   );

@@ -1,11 +1,19 @@
 // Audit trail (PRD IAM-06, WO-10): every business mutation writes one `audit_events` row in the
 // same transaction as the change, so the record and its audit commit or roll back together.
 // Never put passwords, tokens or other secrets in `details`.
+//
+// Each row also notifies the real-time hub (ARCHITECTURE §13, DECISIONS B-66): PostgreSQL
+// delivers a NOTIFY only when the transaction commits, so a rolled-back change sends nothing
+// and no browser refetches before the change is visible. The payload is the entity type, id
+// and site, never the details.
 
-import type { Kysely, Transaction } from 'kysely';
+import { type Kysely, sql, type Transaction } from 'kysely';
 import { newId } from '../shared/ids.ts';
 import type { SessionUser } from '../shared/schemas/auth.ts';
 import type { Database } from './db/schema.ts';
+
+/** The PostgreSQL NOTIFY channel of changed records, listened to by `http/live-events.ts`. */
+export const CHANGES_CHANNEL = 'manqi_changes';
 
 export type AuditActor = { type: 'user' | 'api_key'; id: string } | { type: 'system' };
 
@@ -42,6 +50,13 @@ export async function audit(
       site_id: event.site_id ?? null,
       details: JSON.stringify(event.details ?? {}),
     })
+    // Same statement as the insert: one round trip, and identical payloads within one
+    // transaction are delivered once.
+    .returning(
+      sql<string>`pg_notify(${CHANGES_CHANNEL}, json_build_object('entity', entity_type, 'id', entity_id, 'site_id', site_id)::text)`.as(
+        'notified',
+      ),
+    )
     .execute();
 }
 

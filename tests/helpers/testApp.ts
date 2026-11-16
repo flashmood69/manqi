@@ -39,6 +39,7 @@ export type TestAppOptions = Partial<
     | 'publicUrl'
     | 'portalUrl'
     | 'trustProxy'
+    | 'liveEvents'
   >
 > & {
   /** Opens first-run setup with this token (default: setup closed). */
@@ -52,6 +53,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'manqi-test-'));
   const app = buildApp({
     db: database.db,
+    databaseUrl: database.url,
     dataDir,
     webDir: options.webDir ?? path.join(dataDir, 'no-web-build'),
     scheduler: options.scheduler ?? TICKED_SCHEDULER,
@@ -64,6 +66,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     trustProxy: options.trustProxy ?? [],
     setup: createSetupState(options.setupToken ?? null),
     ...(options.logStream ? { logStream: options.logStream } : {}),
+    ...(options.liveEvents ? { liveEvents: options.liveEvents } : {}),
   });
   // Before ready(): the feature plugins register their routes while the app loads.
   const { onRoute } = options;

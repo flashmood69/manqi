@@ -146,12 +146,8 @@ export type AuthenticateResult = {
   refreshed: boolean;
 };
 
-/** The user of a valid session, or null (unknown, expired, or the user is disabled). */
-export async function authenticate(
-  ctx: AuthContext,
-  token: string,
-): Promise<AuthenticateResult | null> {
-  const session = await ctx.db
+function validSession(ctx: AuthContext, token: string) {
+  return ctx.db
     .selectFrom('sessions')
     .innerJoin('users', 'users.id', 'sessions.user_id')
     .select(['sessions.id', 'sessions.user_id', 'sessions.last_seen_at'])
@@ -159,6 +155,26 @@ export async function authenticate(
     .where('sessions.expires_at', '>', ctx.now)
     .where('users.disabled_at', 'is', null)
     .executeTakeFirst();
+}
+
+/**
+ * Like authenticate(), but never moves the expiry: for long-lived connections (the event
+ * stream) that re-check their session and cannot send a refreshed cookie.
+ */
+export async function currentSessionUser(
+  ctx: AuthContext,
+  token: string,
+): Promise<SessionUser | null> {
+  const session = await validSession(ctx, token);
+  return session ? loadSessionUser(ctx.db, session.user_id) : null;
+}
+
+/** The user of a valid session, or null (unknown, expired, or the user is disabled). */
+export async function authenticate(
+  ctx: AuthContext,
+  token: string,
+): Promise<AuthenticateResult | null> {
+  const session = await validSession(ctx, token);
   if (!session) return null;
 
   const refreshed = ctx.now.getTime() - session.last_seen_at.getTime() > SESSION_REFRESH_MS;

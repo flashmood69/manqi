@@ -14,6 +14,7 @@ import { createLocalFileStore } from './files/store.ts';
 import { readSessionCookie, registerAuthentication } from './http/auth.ts';
 import { registerErrorHandling, sendError, sendNotFound } from './http/errors.ts';
 import { registerHealthRoutes, type SchedulerStatus } from './http/health.ts';
+import { createLiveEventHub } from './http/live-events.ts';
 import { isAllowedOrigin, securityHeaders } from './http/security.ts';
 import { isPageRequest, registerWebApp } from './http/web.ts';
 import { apiKeysRoutes } from './modules/api-keys/routes.ts';
@@ -21,6 +22,11 @@ import { assetTypesRoutes } from './modules/asset-types/routes.ts';
 import { assetsRoutes } from './modules/assets/routes.ts';
 import { auditRoutes } from './modules/audit/routes.ts';
 import { authRoutes } from './modules/auth/routes.ts';
+import {
+  DEFAULT_EVENTS_TIMINGS,
+  type EventsTimings,
+  eventsRoutes,
+} from './modules/events/routes.ts';
 import { filesRoutes } from './modules/files/routes.ts';
 import { inventoryRoutes } from './modules/inventory/routes.ts';
 import { lookupsRoutes } from './modules/lookups/routes.ts';
@@ -57,6 +63,8 @@ const REDACT_PATHS = [
 
 export type AppOptions = {
   db: Db;
+  /** The database of `db`; the real-time hub opens its own LISTEN connection to it. */
+  databaseUrl: string;
   dataDir: string;
   /** The built SPA (`npm run build:web` → dist/web). */
   webDir: string;
@@ -78,6 +86,8 @@ export type AppOptions = {
   trustProxy: readonly string[];
   /** First-run setup: holds the one-time token while no user exists (set by main.ts). */
   setup: SetupState;
+  /** Heartbeat and session re-check of event streams; tests shorten them. */
+  liveEvents?: Partial<EventsTimings>;
   /** Log destination; default stdout. Tests pass a collector. */
   logStream?: { write: (line: string) => void };
 };
@@ -156,6 +166,21 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(requestsRoutes, { prefix: '/api/v1', db: options.db });
   app.register(pmRoutes, { prefix: '/api/v1', db: options.db });
   app.register(inventoryRoutes, { prefix: '/api/v1', db: options.db });
+  // Real-time invalidation (ARCHITECTURE §13, B-66): listens once the app is ready; open
+  // streams end before the server closes, or close() would wait for them forever.
+  const hub = createLiveEventHub({
+    databaseUrl: options.databaseUrl,
+    log: app.log.child({ module: 'live-events' }),
+  });
+  app.addHook('onReady', () => hub.start());
+  app.addHook('preClose', () => hub.close());
+  app.register(eventsRoutes, {
+    prefix: '/api/v1',
+    db: options.db,
+    hub,
+    now: options.now,
+    timings: { ...DEFAULT_EVENTS_TIMINGS, ...options.liveEvents },
+  });
   // Uploaded files in MANQI_DATA_DIR/files (DECISIONS A-08, B-47).
   app.register(filesRoutes, {
     prefix: '/api/v1',

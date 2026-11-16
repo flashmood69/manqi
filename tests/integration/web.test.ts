@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { buildApp } from '../../src/server/app.ts';
 import { createSetupState } from '../../src/server/modules/setup/service.ts';
-import { createTestDb } from '../helpers/testDatabase.ts';
+import { createTestDb, TEST_DATABASE_URL } from '../helpers/testDatabase.ts';
 
 const db = createTestDb();
 const HTML = { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' };
@@ -24,6 +24,7 @@ beforeAll(async () => {
 
   const common = {
     db,
+    databaseUrl: TEST_DATABASE_URL,
     dataDir: tmp,
     scheduler: { lastTickAt: () => new Date() },
     logLevel: 'silent',

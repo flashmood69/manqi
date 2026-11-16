@@ -48,6 +48,7 @@ async function main(): Promise<void> {
   const setup = createSetupState();
   const server = buildApp({
     db,
+    databaseUrl: config.databaseUrl,
     dataDir: config.dataDir,
     webDir: WEB_DIR,
     scheduler,
