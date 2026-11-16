@@ -8,7 +8,8 @@ import { Link } from 'react-router';
 import { can } from '../../../shared/domain/permissions.ts';
 import { t } from '../../../shared/i18n/index.ts';
 import type { ListResponse } from '../../../shared/schemas/common.ts';
-import type { LowStockItem } from '../../../shared/schemas/inventory.ts';
+import type { StockItem } from '../../../shared/schemas/inventory.ts';
+import { ExportButtons } from '../../admin/ImportExport.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Label } from '../../components/ui/input.tsx';
 import {
@@ -36,7 +37,7 @@ export function LowStockPage() {
   const allowed = can(user, 'parts.view');
   const list = useQuery({
     queryKey: [...PARTS_KEY, path],
-    queryFn: () => api<ListResponse<LowStockItem>>(path),
+    queryFn: () => api<ListResponse<StockItem>>(path),
     enabled: allowed,
   });
 
@@ -78,6 +79,9 @@ export function LowStockPage() {
           </select>
         </div>
       )}
+      <div className="mt-4">
+        <ExportButtons path={siteId ? `/parts/low-stock?site_id=${siteId}` : '/parts/low-stock'} />
+      </div>
       {list.isError && (
         <p role="alert" className="mt-4 text-destructive">
           {t('common.load_error')}

@@ -3,7 +3,6 @@
 // sites are reported as not found.
 
 import type { FastifyInstance } from 'fastify';
-import { parseCsv } from '../../../shared/csv.ts';
 import { can } from '../../../shared/domain/permissions.ts';
 import { AppError } from '../../../shared/errors.ts';
 import type { AssetListItem } from '../../../shared/schemas/assets.ts';
@@ -21,7 +20,7 @@ import { importRequestSchema } from '../../../shared/schemas/import.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
 import { EXPORT_MAX_ROWS, fileStamp, sendExport } from '../../http/export.ts';
-import { runImport } from '../../import/framework.ts';
+import { headerColumns, runImport } from '../../import/framework.ts';
 import { IMPORT_BODY_LIMIT } from '../sites/routes.ts';
 import { assetCsv, assetsImporter, customFieldColumns } from './csv.ts';
 import { assetHistory } from './history.ts';
@@ -34,20 +33,6 @@ import {
   setAssetStatus,
   updateAsset,
 } from './service.ts';
-
-/**
- * The file's column names (lower-case). The import needs them because a left-out column keeps
- * stored values while an empty cell clears them; a file that does not parse has none (the
- * framework reports why).
- */
-function headerColumns(csv: string): Set<string> {
-  try {
-    const [header = []] = parseCsv(csv);
-    return new Set(header.map((h) => h.trim().toLowerCase()));
-  } catch {
-    return new Set();
-  }
-}
 
 export async function assetsRoutes(
   app: FastifyInstance,

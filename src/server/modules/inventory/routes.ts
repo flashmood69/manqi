@@ -6,23 +6,27 @@
 
 import type { FastifyInstance } from 'fastify';
 import { idParamsSchema } from '../../../shared/schemas/common.ts';
+import { importRequestSchema } from '../../../shared/schemas/import.ts';
 import {
   assetPartParamsSchema,
   createPartSchema,
   createStockMovementSchema,
-  lowStockQuerySchema,
   movementListQuerySchema,
   partListQuerySchema,
   partStockParamsSchema,
   setAssetPartSchema,
   setPartStockSchema,
+  stockListQuerySchema,
   updatePartSchema,
   woPartMovementSchema,
 } from '../../../shared/schemas/inventory.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
+import { EXPORT_MAX_ROWS, sendExport } from '../../http/export.ts';
+import { headerColumns, runImport } from '../../import/framework.ts';
+import { IMPORT_BODY_LIMIT } from '../sites/routes.ts';
 import { listAssetParts, setAssetPart } from './asset-parts.ts';
-import { listLowStock } from './low-stock.ts';
+import { partsImporter, STOCK_COLUMNS, stockImporter } from './csv.ts';
 import {
   createStockMovement,
   listPartMovements,
@@ -37,21 +41,90 @@ import {
   setPartStock,
   updatePart,
 } from './parts.ts';
+import { listStock } from './stock-list.ts';
 
 export async function inventoryRoutes(app: FastifyInstance, options: { db: Db }): Promise<void> {
   const { db } = options;
 
-  app.get('/parts', async (request) => {
+  app.get('/parts', async (request, reply) => {
     const user = authorize(request, 'parts_catalog.view');
     const query = partListQuerySchema.parse(request.query);
-    return listParts({ db, now: request.now, user }, query);
+    const ctx = { db, now: request.now, user };
+    if (!query.format) return listParts(ctx, query);
+    const { items } = await listParts(ctx, { ...query, limit: EXPORT_MAX_ROWS, offset: 0 });
+    // The CSV has exactly the import columns, so an export can be edited and imported again.
+    return sendExport(reply, {
+      now: request.now,
+      name: 'parts',
+      format: query.format,
+      items,
+      csv: { header: ['code', 'name', 'unit'], row: (p) => [p.code, p.name, p.unit_code] },
+    });
+  });
+
+  // CSV import of the catalog (PLT-04, B-26, B-65).
+  app.post('/parts/import', { bodyLimit: IMPORT_BODY_LIMIT }, async (request) => {
+    const user = authorize(request, 'parts_catalog.manage');
+    const body = importRequestSchema.parse(request.body);
+    const { report } = await runImport({ db, now: request.now, user }, partsImporter, body);
+    return report;
+  });
+
+  // Every stock row of the user's sites (B-65); its CSV is the stock import's columns.
+  app.get('/parts/stock', async (request, reply) => {
+    const user = authorize(request, 'parts.view');
+    const query = stockListQuerySchema.parse(request.query);
+    const ctx = { db, now: request.now, user };
+    if (!query.format) return listStock(ctx, query, { lowOnly: false });
+    const all = { ...query, limit: EXPORT_MAX_ROWS, offset: 0 };
+    const { items } = await listStock(ctx, all, { lowOnly: false });
+    return sendExport(reply, {
+      now: request.now,
+      name: 'stock',
+      format: query.format,
+      items,
+      csv: {
+        header: [...STOCK_COLUMNS],
+        row: (i) => [i.stock.site_code, i.code, i.stock.reorder_point, i.stock.on_hand],
+      },
+    });
+  });
+
+  // CSV import of stock: Admins any site, Managers rows of their own sites (B-65).
+  app.post('/parts/stock/import', { bodyLimit: IMPORT_BODY_LIMIT }, async (request) => {
+    const user = authorize(request, 'parts.manage');
+    const body = importRequestSchema.parse(request.body);
+    const importer = stockImporter(headerColumns(body.csv));
+    const { report } = await runImport({ db, now: request.now, user }, importer, body);
+    return report;
   });
 
   // Stock at or below its reorder point in the user's sites (B-64).
-  app.get('/parts/low-stock', async (request) => {
+  app.get('/parts/low-stock', async (request, reply) => {
     const user = authorize(request, 'parts.view');
-    const query = lowStockQuerySchema.parse(request.query);
-    return listLowStock({ db, now: request.now, user }, query);
+    const query = stockListQuerySchema.parse(request.query);
+    const ctx = { db, now: request.now, user };
+    if (!query.format) return listStock(ctx, query, { lowOnly: true });
+    const all = { ...query, limit: EXPORT_MAX_ROWS, offset: 0 };
+    const { items } = await listStock(ctx, all, { lowOnly: true });
+    return sendExport(reply, {
+      now: request.now,
+      name: 'low-stock',
+      format: query.format,
+      items,
+      csv: {
+        header: ['site', 'part', 'name', 'unit', 'on_hand', 'reorder_point', 'low_since'],
+        row: (i) => [
+          i.stock.site_code,
+          i.code,
+          i.name,
+          i.unit_code,
+          i.stock.on_hand,
+          i.stock.reorder_point,
+          i.stock.low_since,
+        ],
+      },
+    });
   });
 
   app.get('/parts/:id', async (request) => {

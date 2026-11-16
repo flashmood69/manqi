@@ -164,7 +164,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Parts catalog + search, asset links, stock per site, reorder point.
 - [x] Movements: receive, adjust (reason), consume and return from WO (idempotent by `op_id`; relative update of `on_hand` in the same transaction as the ledger row); negative-stock rule. (DECISIONS B-63: `POST /parts/:id/movements`, `POST /work-orders/:id/parts`; archived parts are used up but not received; `low_since` kept by every change; parallel consumption tested in `tests/integration/stock-movements.test.ts`.)
 - [x] `inventory.low_stock` job with once-per-crossing semantics; low-stock list. (DECISIONS B-64: migration `0015_low_stock` adds `notified_low_since`; `GET /parts/low-stock` and the `/parts/low-stock` page. The notification itself is wired in M8.)
-- [ ] CSV import/export of parts and stock.
+- [x] CSV import/export of parts and stock. (DECISIONS B-65: `POST /parts/import`, `POST /parts/stock/import` — counts become `adjust` movements with the reason "CSV import"; exports of the catalog, `GET /parts/stock` and the low-stock list.)
 
 **Done when:** concurrent consumption test (parallel requests) keeps `on_hand` = sum of ledger.
 **Human checkpoint:** storekeeper/planner checks a consume/return round trip.

@@ -2,13 +2,14 @@
 // B-61, B-62). Staff search it; Admins and Managers add parts. A site filter lists what a site
 // stocks. The server enforces every permission.
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { can } from '../../../shared/domain/permissions.ts';
 import { t } from '../../../shared/i18n/index.ts';
 import type { ListResponse } from '../../../shared/schemas/common.ts';
 import type { Part } from '../../../shared/schemas/inventory.ts';
+import { ExportButtons, ImportDialog } from '../../admin/ImportExport.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Input, Label } from '../../components/ui/input.tsx';
 import {
@@ -32,7 +33,9 @@ export function PartsPage() {
   const navigate = useNavigate();
   const sites = useSites();
   const [params, setParams] = useSearchParams();
+  const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState<'parts' | 'stock' | null>(null);
   const q = params.get('q') ?? '';
   const siteId = params.get('site_id') ?? '';
   const showArchived = params.get('archived') === 'true';
@@ -44,6 +47,11 @@ export function PartsPage() {
   if (q.trim()) query.set('q', q.trim());
   if (siteId) query.set('site_id', siteId);
   const path = `/parts?${query}`;
+  // Exports carry the whole filtered list, not one page.
+  const exportQuery = new URLSearchParams(query);
+  exportQuery.delete('limit');
+  const exportPath = `/parts?${exportQuery}`;
+  const stockPath = siteId ? `/parts/stock?site_id=${siteId}` : '/parts/stock';
   const parts = useQuery({
     queryKey: [...PARTS_KEY, path],
     queryFn: () => api<ListResponse<Part>>(path),
@@ -121,6 +129,44 @@ export function PartsPage() {
         />
         {t('common.show_archived')}
       </label>
+      <div className="mt-4 flex flex-wrap gap-x-8 gap-y-3">
+        <fieldset className="flex flex-wrap items-center gap-2">
+          <legend className="sr-only">{t('parts.catalog_files')}</legend>
+          <span aria-hidden="true" className="text-sm font-medium">
+            {t('parts.catalog_files')}
+          </span>
+          {can(user, 'parts_catalog.manage') && (
+            <Button variant="outline" size="sm" onClick={() => setImporting('parts')}>
+              {t('import.button')}
+            </Button>
+          )}
+          <ExportButtons path={exportPath} />
+        </fieldset>
+        {can(user, 'parts.view') && (
+          <fieldset className="flex flex-wrap items-center gap-2">
+            <legend className="sr-only">{t('parts.stock_files')}</legend>
+            <span aria-hidden="true" className="text-sm font-medium">
+              {t('parts.stock_files')}
+            </span>
+            {can(user, 'parts.manage') && (
+              <Button variant="outline" size="sm" onClick={() => setImporting('stock')}>
+                {t('import.button')}
+              </Button>
+            )}
+            <ExportButtons path={stockPath} />
+          </fieldset>
+        )}
+      </div>
+      {importing && (
+        <ImportDialog
+          what={importing === 'parts' ? t('import.what_parts') : t('import.what_stock')}
+          columns={importing === 'parts' ? t('import.parts_columns') : t('import.stock_columns')}
+          endpoint={importing === 'parts' ? '/parts/import' : '/parts/stock/import'}
+          templatePath={importing === 'parts' ? '/parts?include_archived=true' : stockPath}
+          onImported={() => void queryClient.invalidateQueries({ queryKey: PARTS_KEY })}
+          onClose={() => setImporting(null)}
+        />
+      )}
 
       {parts.isPending && <p className="mt-4 text-muted-foreground">{t('common.loading')}</p>}
       {parts.isError && (

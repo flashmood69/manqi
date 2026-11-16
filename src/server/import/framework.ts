@@ -54,6 +54,20 @@ export type Importer<Row, Extra, Result> = {
   ) => Promise<Result>;
 };
 
+/**
+ * The file's column names (lower-case). The import needs them because a left-out column keeps
+ * stored values while an empty cell clears them; a file that does not parse has none (the
+ * framework reports why).
+ */
+export function headerColumns(csv: string): Set<string> {
+  try {
+    const [header = []] = parseCsv(csv);
+    return new Set(header.map((h) => h.trim().toLowerCase()));
+  } catch {
+    return new Set();
+  }
+}
+
 /** The rows of the file as `{ column: text }`, or file-level errors. */
 export function readCsv(
   text: string,

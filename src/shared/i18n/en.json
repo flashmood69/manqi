@@ -481,6 +481,10 @@
   "import.what_sites": "sites",
   "import.what_users": "users",
   "import.what_assets": "assets",
+  "import.what_parts": "parts",
+  "import.what_stock": "stock",
+  "import.parts_columns": "Columns: code, name, unit (a unit code). An existing code updates that part. The unit of a part with stock movements cannot change.",
+  "import.stock_columns": "Columns: site and part (codes), reorder_point, on_hand. An existing site and part update that stock. A column left out keeps the stored values; an empty reorder_point clears it, an empty on_hand keeps the stock. A different on_hand is recorded as an adjustment with the reason \"CSV import\".",
   "assets.report_problem": "Report a problem",
   "requests.title": "Requests",
   "requests.my_title": "My requests",
@@ -822,5 +826,7 @@
   "parts.low_stock_empty": "Nothing is low. Every part is above its reorder point.",
   "parts.low_since": "Low since",
   "parts.all_my_sites": "All my sites",
-  "parts.show_more": "Show more"
+  "parts.show_more": "Show more",
+  "parts.catalog_files": "Catalog",
+  "parts.stock_files": "Stock"
 }

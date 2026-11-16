@@ -3,7 +3,13 @@
 
 import { z } from 'zod';
 import { hasQuantityPrecision, QUANTITY_MAX } from '../domain/inventory.ts';
-import { codeSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
+import {
+  codeSchema,
+  exportFormatSchema,
+  listQuerySchema,
+  textSchema,
+  versionSchema,
+} from './common.ts';
 
 /** Ledger movements: `quantity` is the signed change of `on_hand` (B-15). */
 export const STOCK_MOVEMENT_TYPES = ['receive', 'adjust', 'consume', 'return'] as const;
@@ -67,6 +73,7 @@ export type PartDetail = Part & { assets: LinkedAsset[] };
 export const partListQuerySchema = listQuerySchema(100, 500).extend({
   q: z.string().trim().max(100).optional(),
   site_id: z.uuid().optional(),
+  format: exportFormatSchema,
 });
 export type PartListQuery = z.infer<typeof partListQuerySchema>;
 
@@ -200,10 +207,11 @@ export const woPartMovementSchema = z
   .strict();
 export type WoPartMovement = z.infer<typeof woPartMovementSchema>;
 
-// /api/v1/parts/low-stock (INV-02, INV-04, B-64): stock at or below its reorder point.
+// /api/v1/parts/stock (B-65) and /api/v1/parts/low-stock (INV-02, INV-04, B-64): stock rows
+// of the user's sites; the low-stock list has only those at or below their reorder point.
 
-/** A part that is low in one site, with that site's stock. */
-export type LowStockItem = {
+/** A part's stock in one site. */
+export type StockItem = {
   part_id: string;
   code: string;
   name: string;
@@ -211,10 +219,12 @@ export type LowStockItem = {
   stock: PartStock;
 };
 
-/** `site_id` narrows to one site; ordered by site code, then part code. */
-export const lowStockQuerySchema = z.object({
+/**
+ * `site_id` narrows to one site; ordered by site code, then part code. Rows of archived parts
+ * and sites only with `include_archived` (never in the low-stock list).
+ */
+export const stockListQuerySchema = listQuerySchema(100, 500).extend({
   site_id: z.uuid().optional(),
-  limit: z.coerce.number().int().min(1).max(500).default(100),
-  offset: z.coerce.number().int().min(0).default(0),
+  format: exportFormatSchema,
 });
-export type LowStockQuery = z.infer<typeof lowStockQuerySchema>;
+export type StockListQuery = z.infer<typeof stockListQuerySchema>;

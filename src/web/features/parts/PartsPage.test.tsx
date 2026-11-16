@@ -4,10 +4,10 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { UserRole } from '../../../shared/domain/permissions.ts';
 import type {
   AssetPart,
-  LowStockItem,
   Part,
   PartDetail,
   PartStock,
+  StockItem,
   StockMovement,
 } from '../../../shared/schemas/inventory.ts';
 import { apiError, type FakeRequest, fakeServer, json, renderApp } from '../../testing.tsx';
@@ -73,7 +73,7 @@ function partsServer(
     onWrite?: (req: FakeRequest) => Response | undefined;
     assetParts?: AssetPart[];
     movements?: StockMovement[];
-    lowStock?: LowStockItem[];
+    lowStock?: StockItem[];
   } = {},
 ) {
   let assetParts = options.assetParts ?? [];
@@ -521,7 +521,7 @@ describe('stock movements on the part page', () => {
 });
 
 describe('low stock', () => {
-  const lowItem = (overrides: Partial<PartStock> = {}): LowStockItem => ({
+  const lowItem = (overrides: Partial<PartStock> = {}): StockItem => ({
     part_id: 'p1',
     code: 'BRG-6204',
     name: 'Bearing 6204',
@@ -571,5 +571,60 @@ describe('low stock', () => {
     fakeServer('requester', () => undefined, { siteIds: [SITE_A] });
     renderApp('/parts/low-stock');
     expect(await screen.findByText('You do not have access to this page.')).toBeTruthy();
+  });
+});
+
+describe('parts and stock files', () => {
+  test('staff export the filtered catalog and the stock; only managers import', async () => {
+    partsServer('technician', [part()]);
+    renderApp(`/parts?q=brg&site_id=${SITE_A}`);
+    const catalog = await screen.findByRole('group', { name: 'Catalog' });
+    expect(within(catalog).getByRole('link', { name: 'Export CSV' }).getAttribute('href')).toBe(
+      `/api/v1/parts?include_archived=false&q=brg&site_id=${SITE_A}&format=csv`,
+    );
+    const stockGroup = screen.getByRole('group', { name: 'Stock' });
+    expect(within(stockGroup).getByRole('link', { name: 'Export JSON' }).getAttribute('href')).toBe(
+      `/api/v1/parts/stock?site_id=${SITE_A}&format=json`,
+    );
+    expect(screen.queryByRole('button', { name: 'Import CSV' })).toBeNull();
+  });
+
+  test('a manager checks and imports a stock file', async () => {
+    const requests = partsServer('manager', [part()], {
+      onWrite: (req) =>
+        req.url === '/api/v1/parts/stock/import'
+          ? json({
+              dry_run: (req.body as { dry_run: boolean }).dry_run,
+              applied: !(req.body as { dry_run: boolean }).dry_run,
+              rows: 1,
+              errors: [],
+              plan: { create: 0, update: 1, unchanged: 0 },
+            })
+          : undefined,
+    });
+    renderApp('/parts');
+    const stockGroup = await screen.findByRole('group', { name: 'Stock' });
+    fireEvent.click(within(stockGroup).getByRole('button', { name: 'Import CSV' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Import stock from CSV' });
+    expect(within(dialog).getByText(/reason "CSV import"/)).toBeTruthy();
+    const file = new File(['site,part,on_hand\nALPHA,BRG-6204,4'], 'stock.csv', {
+      type: 'text/csv',
+    });
+    fireEvent.change(within(dialog).getByLabelText('CSV file'), { target: { files: [file] } });
+    const check = within(dialog).getByRole('button', { name: 'Check file' }) as HTMLButtonElement;
+    await waitFor(() => expect(check.disabled).toBe(false));
+    fireEvent.click(check);
+    expect(await within(dialog).findByText(/1 changed/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    expect(await within(dialog).findByRole('status')).toBeTruthy();
+    const posts = requests.filter((r) => r.url === '/api/v1/parts/stock/import');
+    expect(posts.map((r) => (r.body as { dry_run: boolean }).dry_run)).toEqual([true, false]);
+  });
+
+  test('the low-stock list exports what it shows', async () => {
+    partsServer('technician', []);
+    renderApp('/parts/low-stock');
+    const link = await screen.findByRole('link', { name: 'Export CSV' });
+    expect(link.getAttribute('href')).toBe('/api/v1/parts/low-stock?format=csv');
   });
 });

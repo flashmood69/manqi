@@ -116,6 +116,10 @@ const ACCESS: Record<string, Access> = {
   'GET /api/v1/parts/:id/movements': STAFF,
   // Low stock of the user's sites (B-64).
   'GET /api/v1/parts/low-stock': STAFF,
+  // CSV import (B-65): the catalog by Admins and Managers; stock rows of the sites they manage.
+  'POST /api/v1/parts/import': ADMIN_MANAGER,
+  'GET /api/v1/parts/stock': STAFF,
+  'POST /api/v1/parts/stock/import': ADMIN_MANAGER,
   'POST /api/v1/parts/:id/movements': ADMIN_MANAGER,
   'GET /api/v1/work-orders/:id/parts': STAFF,
   'POST /api/v1/work-orders/:id/parts': STAFF,
@@ -564,7 +568,7 @@ function routeKey(method: string, url: string): string | undefined {
 
 /** The id of the row of `table` whose `column` is `value` (records created by imports). */
 async function idOf(
-  table: 'sites' | 'users' | 'assets',
+  table: 'sites' | 'users' | 'assets' | 'parts',
   column: 'code' | 'email',
   value: string,
 ): Promise<string> {
@@ -918,6 +922,32 @@ describe('every change is audited (M2 "done when", M5 audit coverage review)', (
       `/api/v1/parts/${part.id}/movements`,
       { op_id: newId(), site_id: siteA.id, movement_type: 'adjust', quantity: -1, reason: 'Count' },
       { entity: (body) => body.movement.id },
+    );
+    await expectAudited(
+      'part.create',
+      manager,
+      'POST',
+      '/api/v1/parts/import',
+      { csv: `code,name,unit\nIMPORTED-PART,Imported part,${unit.code}`, dry_run: false },
+      { entity: () => idOf('parts', 'code', 'IMPORTED-PART') },
+    );
+    await expectAudited(
+      'part_stock.create',
+      manager,
+      'POST',
+      '/api/v1/parts/stock/import',
+      { csv: 'site,part,reorder_point\nALPHA,IMPORTED-PART,1', dry_run: false },
+      {
+        entity: async () =>
+          (
+            await t.db
+              .selectFrom('part_stock as s')
+              .innerJoin('parts as p', 'p.id', 's.part_id')
+              .select('s.id')
+              .where('p.code', '=', 'IMPORTED-PART')
+              .executeTakeFirstOrThrow()
+          ).id,
+      },
     );
 
     // Work orders (by a manager of site A).
