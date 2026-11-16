@@ -135,7 +135,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Asset history: chronological WOs, events and status changes on the asset page. (DECISIONS B-54: `GET /assets/:id/history`, `src/server/modules/assets/history.ts`, migration `0012_wo_asset_idx`.)
 - [x] Audit coverage review for all WO and asset mutations. (2026-11-16: every write to `work_orders`, `wo_events`, `wo_checklist_items`, `assets` and attached `files` audits in the same transaction, no-ops and retries write nothing; no defect found. The access net now checks actor, record, site and time of every event, covers the three routes it missed — recategorize, asset import, file upload — and fails for any new mutating route without an audit check.)
 
-**Done when:** e2e: execute → complete with photo, labor, codes → verify → appears in asset history; retries do not duplicate entries.
+**Done when:** e2e: execute → complete with photo, labor, codes → verify → appears in asset history; retries do not duplicate entries. (Covered by `tests/e2e/execution.spec.ts`, which also checks the photo is resized in the browser to 1600 px.)
 **Human checkpoint:** a technician tries a completion on a laptop/phone browser (connected).
 
 ---
