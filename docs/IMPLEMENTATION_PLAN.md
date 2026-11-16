@@ -151,7 +151,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] PM schedule UI (per asset and global list with next due); forecast of next 90 days. (DECISIONS B-59: `/api/v1/pm-schedules`, `/api/v1/pm-forecast`, `/pm` and the asset page panel.)
 - [x] PM compliance view per B-18 (period, site filter, due/completed/late/cancelled populations). (DECISIONS B-60: `shared/domain/kpi.ts` starts with the PM compliance rule; `/api/v1/pm-compliance`; `/pm?view=compliance`.)
 
-**Done when:** integration test runs the job twice for the same instant → one WO; time-travel tests across DST pass.
+**Done when:** integration test runs the job twice for the same instant → one WO; time-travel tests across DST pass. (Covered by `tests/integration/pm-generate.test.ts`; `tests/e2e/pm.spec.ts` adds the browser path: template and schedule → one generated WO → completed → next month in the forecast → on time in the compliance view.)
 **Human checkpoint:** planner validates generated work for a sample of real PM plans.
 
 ---
