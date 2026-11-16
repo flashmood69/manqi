@@ -8,8 +8,10 @@ import {
   fixedOccurrence,
   isBlockingStatus,
   maxLeadDays,
+  nextDueAfterEdit,
   type PmGenerationInput,
   type PmRule,
+  pmForecast,
   pmGeneration,
   siteToday,
 } from './pm.ts';
@@ -395,5 +397,95 @@ describe('pmGeneration: floating schedules', () => {
     expect(
       pmGeneration(input({ rule: monthly, last_closed_on: '2027-01-31', today: '2027-03-01' })),
     ).toMatchObject({ due_on: '2027-02-28' });
+  });
+});
+
+describe('nextDueAfterEdit', () => {
+  test('without generated work: the first due date', () => {
+    expect(nextDueAfterEdit(rule({ anchor_on: '2027-03-15' }), null)).toBe('2027-03-15');
+    expect(nextDueAfterEdit(rule({ recurrence: 'floating', anchor_on: '2027-03-15' }), null)).toBe(
+      '2027-03-15',
+    );
+  });
+
+  test('fixed: the first occurrence of the new rule after the last generated one', () => {
+    // Last generated Mar 31; now every 2 weeks from Jan 1.
+    const biweekly = rule({ interval_unit: 'weeks', interval_count: 2, anchor_on: '2026-01-01' });
+    expect(nextDueAfterEdit(biweekly, '2026-03-31')).toBe('2026-04-09');
+    // A new first due date after the last occurrence: that date.
+    expect(nextDueAfterEdit(rule({ anchor_on: '2026-06-15' }), '2026-03-31')).toBe('2026-06-15');
+    // On the grid: the next one, never the generated one again.
+    expect(nextDueAfterEdit(rule(), '2026-03-31')).toBe('2026-04-30');
+  });
+
+  test('floating with generated work: unchanged (the job counts from the closing day)', () => {
+    const floating = rule({ recurrence: 'floating', next_due_on: '2026-05-02' });
+    expect(nextDueAfterEdit(floating, '2026-05-02')).toBe('2026-05-02');
+  });
+});
+
+describe('pmForecast', () => {
+  test('fixed: the grid from next_due_on up to the end, inclusive', () => {
+    const monthly = rule({ next_due_on: '2026-02-28' });
+    expect(pmForecast(monthly, '2026-02-10', '2026-04-30', null)).toEqual([
+      { due_on: '2026-02-28', overdue: false, estimated: false },
+      { due_on: '2026-03-31', overdue: false, estimated: false },
+      { due_on: '2026-04-30', overdue: false, estimated: false },
+    ]);
+    expect(pmForecast(monthly, '2026-02-10', '2026-02-27', null)).toEqual([]);
+    // Due today is not overdue.
+    expect(pmForecast(monthly, '2026-02-28', '2026-03-01', null)).toEqual([
+      { due_on: '2026-02-28', overdue: false, estimated: false },
+    ]);
+  });
+
+  test('fixed: of the overdue occurrences only the latest, then the coming ones', () => {
+    expect(pmForecast(rule(), '2026-05-15', '2026-07-01', null)).toEqual([
+      { due_on: '2026-04-30', overdue: true, estimated: false },
+      { due_on: '2026-05-31', overdue: false, estimated: false },
+      { due_on: '2026-06-30', overdue: false, estimated: false },
+    ]);
+    // Overdue by less than one interval: next_due_on itself.
+    const late = rule({ next_due_on: '2026-02-28' });
+    expect(pmForecast(late, '2026-03-10', '2026-03-31', null)).toEqual([
+      { due_on: '2026-02-28', overdue: true, estimated: false },
+      { due_on: '2026-03-31', overdue: false, estimated: false },
+    ]);
+  });
+
+  test('floating without an open WO: next_due_on is certain, later ones estimated', () => {
+    const floating = rule({
+      recurrence: 'floating',
+      interval_unit: 'days',
+      interval_count: 30,
+      next_due_on: '2026-12-10',
+    });
+    expect(pmForecast(floating, '2026-11-16', '2027-02-14', null)).toEqual([
+      { due_on: '2026-12-10', overdue: false, estimated: false },
+      { due_on: '2027-01-09', overdue: false, estimated: true },
+      { due_on: '2027-02-08', overdue: false, estimated: true },
+    ]);
+    // Overdue: the projection counts from today.
+    expect(pmForecast(floating, '2026-12-20', '2027-01-25', null)).toEqual([
+      { due_on: '2026-12-10', overdue: true, estimated: false },
+      { due_on: '2027-01-19', overdue: false, estimated: true },
+    ]);
+    expect(pmForecast(floating, '2026-11-16', '2026-12-01', null)).toEqual([]);
+  });
+
+  test('floating with an open WO: projected from its due date, or from today when later', () => {
+    const floating = rule({
+      recurrence: 'floating',
+      interval_unit: 'weeks',
+      interval_count: 2,
+      next_due_on: '2026-11-20',
+    });
+    expect(pmForecast(floating, '2026-11-16', '2026-12-31', '2026-11-20')).toEqual([
+      { due_on: '2026-12-04', overdue: false, estimated: true },
+      { due_on: '2026-12-18', overdue: false, estimated: true },
+    ]);
+    expect(pmForecast(floating, '2026-12-01', '2026-12-20', '2026-11-20')).toEqual([
+      { due_on: '2026-12-15', overdue: false, estimated: true },
+    ]);
   });
 });

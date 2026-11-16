@@ -2,7 +2,9 @@
 // API types and request schemas.
 
 import { z } from 'zod';
+import { maxLeadDays } from '../domain/pm.ts';
 import { exportFormatSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
+import { WO_PRIORITIES, type WoPriority } from './work-orders.ts';
 
 /** Release 1 calendar PM; meter triggers come with M13. */
 export const PM_TRIGGER_TYPES = ['calendar'] as const;
@@ -82,3 +84,125 @@ export const updatePmTemplateSchema = z
     'change at least one field',
   );
 export type UpdatePmTemplate = z.infer<typeof updatePmTemplateSchema>;
+
+// /api/v1/pm-schedules and /api/v1/pm-forecast (PRD PM-01, PM-02, DECISIONS B-55, B-57–B-59).
+
+export type PmSchedule = {
+  id: string;
+  site_id: string;
+  asset_id: string;
+  asset_code: string;
+  asset_name: string;
+  /** Inactive assets (decommissioned or archived) get no new work (B-57). */
+  asset_active: boolean;
+  template_id: string;
+  template_name: string;
+  trigger_type: PmTriggerType;
+  recurrence: PmRecurrence;
+  interval_count: number;
+  interval_unit: PmIntervalUnit;
+  anchor_on: string;
+  /** Kept by the server and the pm.generate job; never sent by clients (B-58, B-59). */
+  next_due_on: string;
+  lead_days: number;
+  priority: WoPriority;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  /** The schedule's open, in-progress or on-hold work order, if any. */
+  open_wo: { id: string; number: number } | null;
+  version: number;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+const dateSchema = z.iso.date('must be a date YYYY-MM-DD');
+const intervalCountSchema = z.number().int().min(1).max(999);
+const leadDaysSchema = z.number().int().min(0).max(999);
+
+/** Lead days must stay below the shortest interval (B-57); checked when both are known. */
+function leadDaysFit(v: {
+  lead_days?: number;
+  interval_count?: number;
+  interval_unit?: PmIntervalUnit;
+}): boolean {
+  if (v.lead_days === undefined || v.interval_count === undefined || !v.interval_unit) {
+    return true;
+  }
+  return v.lead_days <= maxLeadDays(v.interval_count, v.interval_unit);
+}
+const LEAD_DAYS_MESSAGE = 'must be shorter than the interval (a month counts as 28 days)';
+
+export const pmScheduleListQuerySchema = listQuerySchema(100, 1000).extend({
+  site_id: z.uuid().optional(),
+  asset_id: z.uuid().optional(),
+  template_id: z.uuid().optional(),
+  q: z.string().trim().max(100).optional(),
+  format: exportFormatSchema,
+});
+export type PmScheduleListQuery = z.infer<typeof pmScheduleListQuerySchema>;
+
+/** The site follows from the asset; `next_due_on` starts at `anchor_on`. */
+export const createPmScheduleSchema = z
+  .object({
+    op_id: z.uuid(),
+    asset_id: z.uuid(),
+    template_id: z.uuid(),
+    recurrence: z.enum(PM_RECURRENCES),
+    interval_count: intervalCountSchema,
+    interval_unit: z.enum(PM_INTERVAL_UNITS),
+    anchor_on: dateSchema,
+    lead_days: leadDaysSchema.default(0),
+    priority: z.enum(WO_PRIORITIES).default('medium'),
+    assignee_id: z.uuid().nullable().default(null),
+  })
+  .strict()
+  .refine(leadDaysFit, { path: ['lead_days'], message: LEAD_DAYS_MESSAGE });
+export type CreatePmSchedule = z.infer<typeof createPmScheduleSchema>;
+
+/** The asset and site are fixed; the server re-checks lead days against the merged rule. */
+export const updatePmScheduleSchema = z
+  .object({
+    version: versionSchema,
+    template_id: z.uuid().optional(),
+    recurrence: z.enum(PM_RECURRENCES).optional(),
+    interval_count: intervalCountSchema.optional(),
+    interval_unit: z.enum(PM_INTERVAL_UNITS).optional(),
+    anchor_on: dateSchema.optional(),
+    lead_days: leadDaysSchema.optional(),
+    priority: z.enum(WO_PRIORITIES).optional(),
+    assignee_id: z.uuid().nullable().optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 1, 'change at least one field')
+  .refine(leadDaysFit, { path: ['lead_days'], message: LEAD_DAYS_MESSAGE });
+export type UpdatePmSchedule = z.infer<typeof updatePmScheduleSchema>;
+
+export const PM_FORECAST_MAX_ROWS = 2000;
+
+export const pmForecastQuerySchema = z.object({
+  site_id: z.uuid().optional(),
+  asset_id: z.uuid().optional(),
+  days: z.coerce.number().int().min(1).max(180).default(90),
+});
+export type PmForecastQuery = z.infer<typeof pmForecastQuerySchema>;
+
+export type PmForecastItem = {
+  due_on: string;
+  overdue: boolean;
+  estimated: boolean;
+  schedule_id: string;
+  site_id: string;
+  asset_id: string;
+  asset_code: string;
+  asset_name: string;
+  template_name: string;
+  estimated_minutes: number | null;
+  priority: WoPriority;
+  assignee_name: string | null;
+  /** The work order already generated for this occurrence (open, in progress or on hold). */
+  wo: { id: string; number: number } | null;
+};
+
+/** Occurrences by due date; `truncated` when more than PM_FORECAST_MAX_ROWS exist. */
+export type PmForecast = { items: PmForecastItem[]; truncated: boolean };

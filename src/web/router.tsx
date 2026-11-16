@@ -12,7 +12,8 @@ import { AppShell } from './components/AppShell.tsx';
 import { AssetDetailPage } from './features/assets/AssetDetailPage.tsx';
 import { AssetsPage } from './features/assets/AssetsPage.tsx';
 import { ScanPage } from './features/assets/ScanPage.tsx';
-import { PmPage, PmTemplatesPage } from './features/pm/PmTemplatesPage.tsx';
+import { PmPage } from './features/pm/PmPage.tsx';
+import { PmTemplatesPage } from './features/pm/PmTemplatesPage.tsx';
 import {
   PublicLabelPage,
   PublicRequestPage,

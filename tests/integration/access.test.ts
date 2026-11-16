@@ -13,6 +13,8 @@ import {
   insertAuditEvent,
   insertFile,
   insertLookup,
+  insertPmSchedule,
+  insertPmTemplate,
   insertSession,
   insertSite,
   insertUser,
@@ -65,6 +67,15 @@ const ACCESS: Record<string, Access> = {
   'PATCH /api/v1/pm-templates/:id': ADMIN_MANAGER,
   'POST /api/v1/pm-templates/:id/archive': ADMIN_MANAGER,
   'POST /api/v1/pm-templates/:id/restore': ADMIN_MANAGER,
+  // PM schedules and forecast: staff of the site read, its admins and managers change (§13 PM
+  // row, B-59).
+  'GET /api/v1/pm-schedules': STAFF,
+  'GET /api/v1/pm-schedules/:id': STAFF,
+  'POST /api/v1/pm-schedules': ADMIN_MANAGER,
+  'PATCH /api/v1/pm-schedules/:id': ADMIN_MANAGER,
+  'POST /api/v1/pm-schedules/:id/archive': ADMIN_MANAGER,
+  'POST /api/v1/pm-schedules/:id/restore': ADMIN_MANAGER,
+  'GET /api/v1/pm-forecast': STAFF,
   // Assets: everyone reads within their sites (requesters code and name only); admins and
   // managers of the site change them (§13 rows 3–4, B-33).
   'GET /api/v1/assets': ALL,
@@ -325,6 +336,51 @@ describe('foreign sites (IAM-02)', () => {
     expect(all).toContain('BRAVO-HALL');
   });
 
+  test('PM schedules, their export and the forecast never show another site', async () => {
+    const template = await insertPmTemplate(t.db, { name: 'Isolation check' });
+    const assetA = await insertAsset(t.db, { site_id: siteA.id, code: 'ALPHA-PUMP' });
+    const assetB = await insertAsset(t.db, { site_id: siteB.id, code: 'BRAVO-PUMP' });
+    const scheduleA = await insertPmSchedule(t.db, {
+      site_id: siteA.id,
+      asset_id: assetA.id,
+      template_id: template.id,
+    });
+    await insertPmSchedule(t.db, {
+      site_id: siteB.id,
+      asset_id: assetB.id,
+      template_id: template.id,
+    });
+    const urls = [
+      '/api/v1/pm-schedules',
+      `/api/v1/pm-schedules?site_id=${siteA.id}`,
+      `/api/v1/pm-schedules?asset_id=${assetA.id}`,
+      '/api/v1/pm-schedules?include_archived=true',
+      '/api/v1/pm-schedules?format=csv',
+      '/api/v1/pm-schedules?format=json',
+      '/api/v1/pm-forecast',
+      `/api/v1/pm-forecast?site_id=${siteA.id}`,
+    ];
+    for (const who of [ofB.manager, ofB.technician]) {
+      for (const url of urls) {
+        expect(await body(url, who), `${who.user.role} ${url}`).not.toContain('ALPHA-PUMP');
+      }
+      expect(await body('/api/v1/pm-schedules', who)).toContain('BRAVO-PUMP');
+      expect(await body('/api/v1/pm-forecast', who)).toContain('BRAVO-PUMP');
+      const one = await t.app.inject({
+        method: 'GET',
+        url: `/api/v1/pm-schedules/${scheduleA.id}`,
+        headers: who.headers,
+      });
+      expect(one.statusCode, who.user.role).toBe(404);
+    }
+    for (const url of ['/api/v1/pm-schedules', '/api/v1/pm-forecast']) {
+      expect(await body(url, noSites)).not.toMatch(/ALPHA-PUMP|BRAVO-PUMP/);
+      const all = await body(url, as.admin as SignedIn);
+      expect(all).toContain('ALPHA-PUMP');
+      expect(all).toContain('BRAVO-PUMP');
+    }
+  });
+
   test('the audit log and its exports never show another site', async () => {
     const urls = [
       '/api/v1/audit-events',
@@ -454,10 +510,16 @@ async function recordSite(entityType: string, entityId: string | null): Promise<
     case 'site':
       return entityId;
     case 'asset':
+    case 'pm_schedule':
     case 'work_order':
     case 'work_request': {
       const table = (
-        { asset: 'assets', work_order: 'work_orders', work_request: 'work_requests' } as const
+        {
+          asset: 'assets',
+          pm_schedule: 'pm_schedules',
+          work_order: 'work_orders',
+          work_request: 'work_requests',
+        } as const
       )[entityType];
       const row = await t.db
         .selectFrom(table)
@@ -672,6 +734,42 @@ describe('every change is audited (M2 "done when", M5 audit coverage review)', (
       '/api/v1/assets/import',
       { csv: 'site,code,name,kind\nALPHA,IMPORTED-HALL,Imported hall,location', dry_run: false },
       { entity: () => idOf('assets', 'code', 'IMPORTED-HALL') },
+    );
+
+    // PM schedules (by a manager of site A).
+    const schedule = await expectAudited<{ id: string }>(
+      'pm_schedule.create',
+      manager,
+      'POST',
+      '/api/v1/pm-schedules',
+      {
+        op_id: newId(),
+        asset_id: asset.id,
+        template_id: template.id,
+        recurrence: 'fixed',
+        interval_count: 1,
+        interval_unit: 'months',
+        anchor_on: '2026-12-01',
+      },
+    );
+    await expectAudited(
+      'pm_schedule.update',
+      manager,
+      'PATCH',
+      `/api/v1/pm-schedules/${schedule.id}`,
+      { version: 1, priority: 'high' },
+    );
+    await expectAudited(
+      'pm_schedule.archive',
+      manager,
+      'POST',
+      `/api/v1/pm-schedules/${schedule.id}/archive`,
+    );
+    await expectAudited(
+      'pm_schedule.restore',
+      manager,
+      'POST',
+      `/api/v1/pm-schedules/${schedule.id}/restore`,
     );
 
     // Work orders (by a manager of site A).

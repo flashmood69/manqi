@@ -148,7 +148,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Templates with checklist, estimated minutes. (DECISIONS B-56: `/api/v1/pm-templates`, global actions `pm_templates.manage`/`.view`, `/pm/templates` screen.)
 - [x] `shared/domain/pm.ts`: next-due calculation for fixed and floating calendar intervals (days/weeks/months, site time zone, DST, month-end) and lead days; "one open WO per schedule" rule; 100% tested including DST and missed runs. (DECISIONS B-57.)
 - [x] `pm.generate` job: idempotent WO generation copying checklist; assignee/priority from schedule. (DECISIONS B-58; `tests/integration/pm-generate.test.ts` covers the double run and DST time travel.)
-- [ ] PM schedule UI (per asset and global list with next due); forecast of next 90 days.
+- [x] PM schedule UI (per asset and global list with next due); forecast of next 90 days. (DECISIONS B-59: `/api/v1/pm-schedules`, `/api/v1/pm-forecast`, `/pm` and the asset page panel.)
 - [ ] PM compliance view per B-18 (period, site filter, due/completed/late/cancelled populations).
 
 **Done when:** integration test runs the job twice for the same instant → one WO; time-travel tests across DST pass.

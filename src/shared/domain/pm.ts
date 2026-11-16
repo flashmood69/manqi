@@ -252,3 +252,75 @@ export function pmGeneration(input: PmGenerationInput): PmGeneration {
     next_due_on: fixedOccurrence(rule, occurrenceIndexFrom(rule, addDays(due, 1))),
   };
 }
+
+// --- Editing and forecasting ------------------------------------------------------------
+
+/**
+ * A schedule's `next_due_on` after its first due date, interval or recurrence was edited
+ * (B-59). `lastDueKey` is the latest occurrence already generated, null when none was. Fixed:
+ * the first occurrence of the new rule after it. Floating: unchanged once work exists (the job
+ * counts from the closing day). Without generated work: the first due date.
+ */
+export function nextDueAfterEdit(rule: PmRule, lastDueKey: string | null): string {
+  if (lastDueKey === null) return rule.anchor_on;
+  if (rule.recurrence === 'floating') return rule.next_due_on;
+  return fixedOccurrence(rule, occurrenceIndexFrom(rule, addDays(lastDueKey, 1)));
+}
+
+export type PmForecastEntry = {
+  due_on: string;
+  /** Due before today and not generated yet; listed once, at its latest occurrence. */
+  overdue: boolean;
+  /** A floating occurrence projected as if the previous work were done on time. */
+  estimated: boolean;
+};
+
+/**
+ * The occurrences of a schedule not generated yet, up to `until` (B-59). A fixed schedule lists
+ * its grid from `next_due_on`; of the overdue occurrences only the latest (the one the job will
+ * generate, B-57). A floating schedule lists `next_due_on` (certain) when no WO is open, then
+ * projects each next occurrence one interval after the previous one is due, or after today
+ * when that is later. With an open WO (`openWoDueOn`), the projection starts from it.
+ */
+export function pmForecast(
+  rule: PmRule,
+  today: string,
+  until: string,
+  openWoDueOn: string | null,
+): PmForecastEntry[] {
+  const entries: PmForecastEntry[] = [];
+  if (rule.recurrence === 'floating') {
+    let from = openWoDueOn;
+    if (from === null) {
+      from = rule.next_due_on;
+      if (from <= until) entries.push({ due_on: from, overdue: from < today, estimated: false });
+    }
+    for (
+      let due = addInterval(from < today ? today : from, rule.interval_count, rule.interval_unit);
+      due <= until;
+      due = addInterval(due, rule.interval_count, rule.interval_unit)
+    ) {
+      entries.push({ due_on: due, overdue: false, estimated: true });
+    }
+    return entries;
+  }
+
+  let n: number;
+  if (rule.next_due_on < today) {
+    n = occurrenceIndexFrom(rule, today);
+    // Date strings compare in calendar order; next_due_on may lie off the grid (B-59).
+    let overdueOn = rule.next_due_on;
+    const latest = fixedOccurrence(rule, n - 1);
+    if (latest > overdueOn) overdueOn = latest;
+    entries.push({ due_on: overdueOn, overdue: true, estimated: false });
+  } else {
+    if (rule.next_due_on <= until) {
+      entries.push({ due_on: rule.next_due_on, overdue: false, estimated: false });
+    }
+    n = occurrenceIndexFrom(rule, addDays(rule.next_due_on, 1));
+  }
+  for (let due = fixedOccurrence(rule, n); due <= until; due = fixedOccurrence(rule, ++n)) {
+    entries.push({ due_on: due, overdue: false, estimated: false });
+  }
+  return entries;
+}

@@ -1,16 +1,31 @@
-// /api/v1/pm-templates (PRD PM-03, DECISIONS B-55, B-56). Templates are global: staff read
-// them, Admins and Managers change them (PRD §13 "PM templates and schedules").
+// /api/v1/pm-templates, /pm-schedules and /pm-forecast (PRD PM-01–03, PM-05; DECISIONS B-55–B-59).
+// Templates are global: staff read them, Admins and Managers change them. Schedules belong to a
+// site: its staff read them, its Admins and Managers change them (PRD §13 "PM templates and
+// schedules").
 
 import type { FastifyInstance } from 'fastify';
 import { idParamsSchema } from '../../../shared/schemas/common.ts';
 import {
+  createPmScheduleSchema,
   createPmTemplateSchema,
+  pmForecastQuerySchema,
+  pmScheduleListQuerySchema,
   pmTemplateListQuerySchema,
+  updatePmScheduleSchema,
   updatePmTemplateSchema,
 } from '../../../shared/schemas/pm.ts';
+import { woNumber } from '../../../shared/schemas/work-orders.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
 import { EXPORT_MAX_ROWS, sendExport } from '../../http/export.ts';
+import { getPmForecast } from './forecast.ts';
+import {
+  createPmSchedule,
+  getPmSchedule,
+  listPmSchedules,
+  setPmScheduleArchived,
+  updatePmSchedule,
+} from './schedules.ts';
 import {
   createPmTemplate,
   getPmTemplate,
@@ -77,5 +92,90 @@ export async function pmRoutes(app: FastifyInstance, options: { db: Db }): Promi
     const user = authorize(request, 'pm_templates.manage');
     const { id } = idParamsSchema.parse(request.params);
     return setPmTemplateArchived({ db, now: request.now, user }, id, false);
+  });
+
+  app.get('/pm-schedules', async (request, reply) => {
+    const user = authorize(request, 'pm.view');
+    const query = pmScheduleListQuerySchema.parse(request.query);
+    const ctx = { db, now: request.now, user };
+    if (!query.format) return listPmSchedules(ctx, query);
+    const { items } = await listPmSchedules(ctx, { ...query, limit: EXPORT_MAX_ROWS, offset: 0 });
+    return sendExport(reply, {
+      now: request.now,
+      name: 'pm-schedules',
+      format: query.format,
+      items,
+      csv: {
+        header: [
+          'asset',
+          'asset_name',
+          'template',
+          'recurrence',
+          'interval_count',
+          'interval_unit',
+          'anchor_on',
+          'next_due_on',
+          'lead_days',
+          'priority',
+          'assignee',
+          'open_work_order',
+          'archived',
+        ],
+        row: (p) => [
+          p.asset_code,
+          p.asset_name,
+          p.template_name,
+          p.recurrence,
+          p.interval_count,
+          p.interval_unit,
+          p.anchor_on,
+          p.next_due_on,
+          p.lead_days,
+          p.priority,
+          p.assignee_name,
+          p.open_wo ? woNumber(p.open_wo.number) : null,
+          p.archived_at !== null,
+        ],
+      },
+    });
+  });
+
+  app.get('/pm-schedules/:id', async (request) => {
+    const user = authorize(request, 'pm.view');
+    const { id } = idParamsSchema.parse(request.params);
+    return getPmSchedule({ db, now: request.now, user }, id);
+  });
+
+  app.post('/pm-schedules', async (request, reply) => {
+    const user = authorize(request, 'pm.manage');
+    const body = createPmScheduleSchema.parse(request.body);
+    const schedule = await createPmSchedule({ db, now: request.now, user }, body);
+    reply.status(201);
+    return schedule;
+  });
+
+  app.patch('/pm-schedules/:id', async (request) => {
+    const user = authorize(request, 'pm.manage');
+    const { id } = idParamsSchema.parse(request.params);
+    const body = updatePmScheduleSchema.parse(request.body);
+    return updatePmSchedule({ db, now: request.now, user }, id, body);
+  });
+
+  app.post('/pm-schedules/:id/archive', async (request) => {
+    const user = authorize(request, 'pm.manage');
+    const { id } = idParamsSchema.parse(request.params);
+    return setPmScheduleArchived({ db, now: request.now, user }, id, true);
+  });
+
+  app.post('/pm-schedules/:id/restore', async (request) => {
+    const user = authorize(request, 'pm.manage');
+    const { id } = idParamsSchema.parse(request.params);
+    return setPmScheduleArchived({ db, now: request.now, user }, id, false);
+  });
+
+  app.get('/pm-forecast', async (request) => {
+    const user = authorize(request, 'pm.view');
+    const query = pmForecastQuerySchema.parse(request.query);
+    return getPmForecast({ db, now: request.now, user }, query);
   });
 }

@@ -26,6 +26,8 @@ export const ERROR_STATUS = {
   NAME_TAKEN: 409,
   /** A PM template used by an active schedule cannot be archived (B-56). */
   TEMPLATE_IN_USE: 409,
+  /** A PM schedule whose template is archived cannot be restored (B-59). */
+  TEMPLATE_ARCHIVED: 409,
   /** An asset with children that are not archived cannot be archived (B-33). */
   HAS_ACTIVE_CHILDREN: 409,
   /** An asset under an archived parent cannot be restored (B-33). */

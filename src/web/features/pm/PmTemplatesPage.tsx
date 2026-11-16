@@ -410,27 +410,3 @@ export function PmTemplatesPage() {
     </section>
   );
 }
-
-/** The PM section's start page; the schedule list and forecast come with the next M6 tasks. */
-export function PmPage() {
-  const { user } = useSession();
-  return (
-    <section className="mx-auto max-w-3xl p-6">
-      <h1 className="text-2xl font-semibold">{t('nav.pm')}</h1>
-      {can(user, 'pm_templates.view') ? (
-        <ul className="mt-4 grid gap-3">
-          <li>
-            <Link to="/pm/templates" className="block rounded-md border p-4 hover:bg-muted">
-              <span className="font-medium">{t('pm_templates.title')}</span>
-              <span className="mt-1 block text-sm text-muted-foreground">
-                {t('pm_templates.body')}
-              </span>
-            </Link>
-          </li>
-        </ul>
-      ) : (
-        <p className="mt-4">{t('admin.not_allowed')}</p>
-      )}
-    </section>
-  );
-}

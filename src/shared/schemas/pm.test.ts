@@ -1,8 +1,12 @@
 import { expect, test } from 'vitest';
 import {
+  createPmScheduleSchema,
   createPmTemplateSchema,
   PM_TEMPLATE_MAX_STEPS,
+  pmForecastQuerySchema,
+  pmScheduleListQuerySchema,
   pmTemplateListQuerySchema,
+  updatePmScheduleSchema,
   updatePmTemplateSchema,
 } from './pm.ts';
 
@@ -120,4 +124,89 @@ test('list query: search and export format', () => {
     q: 'pump',
     format: 'json',
   });
+});
+
+const ASSET_ID = '019a8c7e-0000-7000-8000-0000000000e2';
+const TEMPLATE_ID = '019a8c7e-0000-7000-8000-0000000000e3';
+const SCHEDULE = {
+  op_id: OP_ID,
+  asset_id: ASSET_ID,
+  template_id: TEMPLATE_ID,
+  recurrence: 'fixed',
+  interval_count: 1,
+  interval_unit: 'months',
+  anchor_on: '2026-12-01',
+};
+
+test('schedule create: defaults; lead days must be shorter than the interval', () => {
+  expect(createPmScheduleSchema.parse(SCHEDULE)).toEqual({
+    ...SCHEDULE,
+    lead_days: 0,
+    priority: 'medium',
+    assignee_id: null,
+  });
+  expect(createPmScheduleSchema.safeParse({ ...SCHEDULE, lead_days: 27 }).success).toBe(true);
+  const tooLong = createPmScheduleSchema.safeParse({ ...SCHEDULE, lead_days: 28 });
+  expect(tooLong.error?.issues.map((i) => i.path.join('.'))).toEqual(['lead_days']);
+  const bad = createPmScheduleSchema.safeParse({
+    asset_id: 'x',
+    recurrence: 'once',
+    interval_count: 0,
+    interval_unit: 'years',
+    anchor_on: '2026-02-30',
+    priority: 'urgent',
+  });
+  expect(bad.error?.issues.map((i) => i.path.join('.')).sort()).toEqual([
+    'anchor_on',
+    'asset_id',
+    'interval_count',
+    'interval_unit',
+    'op_id',
+    'priority',
+    'recurrence',
+    'template_id',
+  ]);
+  // The next due date is the server's (B-59).
+  expect(createPmScheduleSchema.safeParse({ ...SCHEDULE, next_due_on: '2026-12-01' }).success).toBe(
+    false,
+  );
+});
+
+test('schedule update: version plus a change; asset and next due date cannot be sent', () => {
+  expect(updatePmScheduleSchema.parse({ version: 3, assignee_id: null })).toEqual({
+    version: 3,
+    assignee_id: null,
+  });
+  expect(updatePmScheduleSchema.safeParse({ version: 3 }).success).toBe(false);
+  for (const field of ['asset_id', 'next_due_on', 'site_id']) {
+    expect(updatePmScheduleSchema.safeParse({ version: 1, [field]: ASSET_ID }).success, field).toBe(
+      false,
+    );
+  }
+  // Lead days are checked here only when the interval is sent too; the server checks the rest.
+  expect(updatePmScheduleSchema.safeParse({ version: 1, lead_days: 40 }).success).toBe(true);
+  expect(
+    updatePmScheduleSchema.safeParse({
+      version: 1,
+      lead_days: 7,
+      interval_count: 1,
+      interval_unit: 'weeks',
+    }).success,
+  ).toBe(false);
+});
+
+test('schedule list and forecast queries', () => {
+  expect(pmScheduleListQuerySchema.parse({ site_id: ASSET_ID, q: ' pump ' })).toEqual({
+    include_archived: false,
+    limit: 100,
+    offset: 0,
+    site_id: ASSET_ID,
+    q: 'pump',
+  });
+  expect(pmForecastQuerySchema.parse({})).toEqual({ days: 90 });
+  expect(pmForecastQuerySchema.parse({ days: '30', asset_id: ASSET_ID })).toEqual({
+    days: 30,
+    asset_id: ASSET_ID,
+  });
+  expect(pmForecastQuerySchema.safeParse({ days: '181' }).success).toBe(false);
 });
