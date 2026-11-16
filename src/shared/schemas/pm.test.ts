@@ -3,6 +3,8 @@ import {
   createPmScheduleSchema,
   createPmTemplateSchema,
   PM_TEMPLATE_MAX_STEPS,
+  pmComplianceItemsQuerySchema,
+  pmComplianceQuerySchema,
   pmForecastQuerySchema,
   pmScheduleListQuerySchema,
   pmTemplateListQuerySchema,
@@ -209,4 +211,50 @@ test('schedule list and forecast queries', () => {
     asset_id: ASSET_ID,
   });
   expect(pmForecastQuerySchema.safeParse({ days: '181' }).success).toBe(false);
+});
+
+test('compliance period: from ≤ to, at most 366 days; items add a population and paging', () => {
+  expect(pmComplianceQuerySchema.parse({ from: '2026-10-01', to: '2026-10-31' })).toEqual({
+    from: '2026-10-01',
+    to: '2026-10-31',
+  });
+  expect(pmComplianceQuerySchema.safeParse({ from: '2026-01-01', to: '2027-01-01' }).success).toBe(
+    true,
+  );
+  for (const bad of [
+    { from: '2026-01-01', to: '2027-01-02' },
+    { from: '2026-10-31', to: '2026-10-01' },
+  ]) {
+    const result = pmComplianceQuerySchema.safeParse(bad);
+    expect(result.error?.issues.map((i) => i.path.join('.'))).toEqual(['to']);
+  }
+  expect(pmComplianceQuerySchema.safeParse({ from: '2026-10-01' }).success).toBe(false);
+  expect(
+    pmComplianceItemsQuerySchema.parse({
+      from: '2026-10-01',
+      to: '2026-10-31',
+      compliance: 'late',
+      format: 'csv',
+    }),
+  ).toEqual({
+    from: '2026-10-01',
+    to: '2026-10-31',
+    compliance: 'late',
+    format: 'csv',
+    limit: 200,
+    offset: 0,
+  });
+  expect(
+    pmComplianceItemsQuerySchema.safeParse({ from: '2026-10-31', to: '2026-10-01' }).success,
+  ).toBe(false);
+  expect(
+    pmComplianceItemsQuerySchema.safeParse({ from: '2026-01-01', to: '2027-06-01' }).success,
+  ).toBe(false);
+  expect(
+    pmComplianceItemsQuerySchema.safeParse({
+      from: '2026-10-01',
+      to: '2026-10-31',
+      compliance: 'missed',
+    }).success,
+  ).toBe(false);
 });

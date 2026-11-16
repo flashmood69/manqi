@@ -1,6 +1,7 @@
-// Preventive maintenance (PRD PM-01, PM-02, PM-05; DECISIONS B-59): the schedules of the user's
-// sites with their next due date, and the forecast of the next 90 days grouped by week. Staff
-// read; Admins and Managers of a site add and change its schedules.
+// Preventive maintenance (PRD PM-01, PM-02, PM-04, PM-05; DECISIONS B-59, B-60): the schedules
+// of the user's sites with their next due date, the forecast of the next 90 days grouped by
+// week, and (for Admins and Managers) PM compliance. Staff read; Admins and Managers of a site
+// add and change its schedules.
 
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -19,6 +20,7 @@ import { formatDay, formatNumber } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
 import { SELECT_CLASS, useSites } from '../assets/common.tsx';
 import { PM_KEY } from './common.tsx';
+import { PmCompliance } from './PmCompliance.tsx';
 import { PmScheduleDialog } from './PmScheduleDialog.tsx';
 import { PmScheduleTable } from './PmScheduleTable.tsx';
 
@@ -168,7 +170,10 @@ export function PmPage() {
   const [params, setParams] = useSearchParams();
   const [adding, setAdding] = useState(false);
   const sites = useSites();
-  const view = params.get('view') === 'forecast' ? 'forecast' : 'schedules';
+  const mayReport = can(user, 'reports.view');
+  const requested = params.get('view');
+  const view =
+    requested === 'forecast' || (requested === 'compliance' && mayReport) ? requested : 'schedules';
   const siteId = params.get('site_id') ?? '';
   const activeSites = (sites.data?.items ?? []).filter((s) => s.archived_at === null);
 
@@ -213,6 +218,15 @@ export function PmPage() {
           >
             {t('pm.forecast')}
           </Button>
+          {mayReport && (
+            <Button
+              variant={view === 'compliance' ? 'default' : 'outline'}
+              aria-pressed={view === 'compliance'}
+              onClick={() => update({ view: 'compliance' })}
+            >
+              {t('pm.compliance')}
+            </Button>
+          )}
         </fieldset>
         {activeSites.length > 1 && (
           <div className="grid gap-2">
@@ -233,7 +247,18 @@ export function PmPage() {
           </div>
         )}
       </div>
-      {view === 'schedules' ? <Schedules siteId={siteId} /> : <Forecast siteId={siteId} />}
+      {view === 'schedules' && <Schedules siteId={siteId} />}
+      {view === 'forecast' && <Forecast siteId={siteId} />}
+      {view === 'compliance' && (
+        <PmCompliance
+          siteId={siteId}
+          timeZone={
+            activeSites.find((s) => s.id === siteId)?.time_zone ??
+            activeSites[0]?.time_zone ??
+            'UTC'
+          }
+        />
+      )}
       {adding && <PmScheduleDialog schedule={null} asset={null} onClose={() => setAdding(false)} />}
     </section>
   );

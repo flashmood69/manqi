@@ -26,3 +26,10 @@ export function formatDay(day: string): string {
 export function formatNumber(value: number): string {
   return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 6 }).format(value);
 }
+
+/** A ratio from 0 to 1 as a whole percentage, e.g. 0.5 → "50%". */
+export function formatPercent(ratio: number): string {
+  return new Intl.NumberFormat(LOCALE, { style: 'percent', maximumFractionDigits: 0 }).format(
+    ratio,
+  );
+}

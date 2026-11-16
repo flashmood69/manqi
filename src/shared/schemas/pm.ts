@@ -2,9 +2,14 @@
 // API types and request schemas.
 
 import { z } from 'zod';
-import { maxLeadDays } from '../domain/pm.ts';
+import {
+  PM_COMPLIANCE_STATUSES,
+  type PmComplianceCounts,
+  type PmComplianceStatus,
+} from '../domain/kpi.ts';
+import { addDays, maxLeadDays } from '../domain/pm.ts';
 import { exportFormatSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
-import { WO_PRIORITIES, type WoPriority } from './work-orders.ts';
+import { WO_PRIORITIES, type WoPriority, type WoStatus } from './work-orders.ts';
 
 /** Release 1 calendar PM; meter triggers come with M13. */
 export const PM_TRIGGER_TYPES = ['calendar'] as const;
@@ -206,3 +211,71 @@ export type PmForecastItem = {
 
 /** Occurrences by due date; `truncated` when more than PM_FORECAST_MAX_ROWS exist. */
 export type PmForecast = { items: PmForecastItem[]; truncated: boolean };
+
+// /api/v1/pm-compliance (PRD PM-04, DECISIONS B-18, B-60).
+
+export const PM_COMPLIANCE_MAX_DAYS = 366;
+
+/** A period of whole site days, `from` and `to` included, at most 366 days. */
+export const pmComplianceQuerySchema = z
+  .object({
+    from: dateSchema,
+    to: dateSchema,
+    site_id: z.uuid().optional(),
+  })
+  .refine((v) => v.from <= v.to, { path: ['to'], message: 'must not be before from' })
+  .refine((v) => v.from > v.to || v.to < addDays(v.from, PM_COMPLIANCE_MAX_DAYS), {
+    path: ['to'],
+    message: `must be at most ${PM_COMPLIANCE_MAX_DAYS} days after from`,
+  });
+export type PmComplianceQuery = z.infer<typeof pmComplianceQuerySchema>;
+
+export const pmComplianceItemsQuerySchema = z
+  .object({
+    from: dateSchema,
+    to: dateSchema,
+    site_id: z.uuid().optional(),
+    compliance: z.enum(PM_COMPLIANCE_STATUSES).optional(),
+    limit: z.coerce.number().int().min(1).max(1000).default(200),
+    offset: z.coerce.number().int().min(0).default(0),
+    format: exportFormatSchema,
+  })
+  .refine((v) => v.from <= v.to, { path: ['to'], message: 'must not be before from' })
+  .refine((v) => v.from > v.to || v.to < addDays(v.from, PM_COMPLIANCE_MAX_DAYS), {
+    path: ['to'],
+    message: `must be at most ${PM_COMPLIANCE_MAX_DAYS} days after from`,
+  });
+export type PmComplianceItemsQuery = z.infer<typeof pmComplianceItemsQuerySchema>;
+
+export type PmComplianceSite = PmComplianceCounts & {
+  site_id: string;
+  site_code: string;
+  site_name: string;
+};
+
+export type PmComplianceReport = {
+  from: string;
+  to: string;
+  /** The grace days used for the deadline (B-18). */
+  grace_days: number;
+  totals: PmComplianceCounts;
+  /** Sites with PM work due in the period, by code. */
+  sites: PmComplianceSite[];
+};
+
+export type PmComplianceItem = {
+  wo_id: string;
+  number: number;
+  site_id: string;
+  site_code: string;
+  asset_code: string | null;
+  asset_name: string | null;
+  title: string;
+  status: WoStatus;
+  due_on: string;
+  /** due_on + grace days: completing by this day is on time. */
+  deadline_on: string;
+  /** The site day of the first completion; null if never completed. */
+  completed_on: string | null;
+  compliance: PmComplianceStatus;
+};
