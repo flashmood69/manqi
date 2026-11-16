@@ -33,12 +33,14 @@ import { lookupsRoutes } from './modules/lookups/routes.ts';
 import { notificationsRoutes } from './modules/notifications/routes.ts';
 import { pmRoutes } from './modules/pm/routes.ts';
 import { portalRoutes } from './modules/portal/routes.ts';
+import { pushRoutes } from './modules/push/routes.ts';
 import { requestsRoutes } from './modules/requests/routes.ts';
 import { setupRoutes } from './modules/setup/routes.ts';
 import type { SetupState } from './modules/setup/service.ts';
 import { sitesRoutes } from './modules/sites/routes.ts';
 import { usersRoutes } from './modules/users/routes.ts';
 import { workOrdersRoutes } from './modules/workorders/routes.ts';
+import type { PushSender } from './push/sender.ts';
 
 /**
  * Log fields that may hold credentials (ARCHITECTURE §9: logs never contain passwords,
@@ -87,6 +89,11 @@ export type AppOptions = {
   trustProxy: readonly string[];
   /** First-run setup: holds the one-time token while no user exists (set by main.ts). */
   setup: SetupState;
+  /**
+   * Web Push (B-68): the sender the hub wakes when a notification commits, and whether push is
+   * on (MANQI_PUSH_CONTACT). Unset: push off, nothing is sent.
+   */
+  push?: { sender: PushSender; enabled: boolean };
   /** Heartbeat and session re-check of event streams; tests shorten them. */
   liveEvents?: Partial<EventsTimings>;
   /** Log destination; default stdout. Tests pass a collector. */
@@ -168,14 +175,26 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(pmRoutes, { prefix: '/api/v1', db: options.db });
   app.register(inventoryRoutes, { prefix: '/api/v1', db: options.db });
   app.register(notificationsRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(pushRoutes, {
+    prefix: '/api/v1',
+    db: options.db,
+    enabled: options.push?.enabled ?? false,
+  });
   // Real-time invalidation (ARCHITECTURE §13, B-66): listens once the app is ready; open
   // streams end before the server closes, or close() would wait for them forever.
+  const pushLog = app.log.child({ module: 'push' });
   const hub = createLiveEventHub({
     databaseUrl: options.databaseUrl,
     log: app.log.child({ module: 'live-events' }),
+    onChange: (change) => {
+      if (change.event.type === 'notification.changed') options.push?.sender.kick(pushLog);
+    },
   });
   app.addHook('onReady', () => hub.start());
   app.addHook('preClose', () => hub.close());
+  app.addHook('onClose', async () => {
+    await options.push?.sender.idle();
+  });
   app.register(eventsRoutes, {
     prefix: '/api/v1',
     db: options.db,

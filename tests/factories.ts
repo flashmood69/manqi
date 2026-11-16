@@ -20,6 +20,8 @@ import type {
   PartsTable,
   PmSchedulesTable,
   PmTemplatesTable,
+  PushMutesTable,
+  PushSubscriptionsTable,
   RequestRoutesTable,
   SessionsTable,
   SettingsTable,
@@ -502,6 +504,48 @@ export async function insertNotification(
       read_at: null,
       ...values,
     })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+/**
+ * A push subscription of a session (FCM endpoint, valid-looking keys). The session must exist;
+ * its user is read from it unless given.
+ */
+export async function insertPushSubscription(
+  db: Db,
+  values: Pick<Insertable<PushSubscriptionsTable>, 'session_id'> &
+    Partial<Insertable<PushSubscriptionsTable>>,
+): Promise<Selectable<PushSubscriptionsTable>> {
+  const session = await db
+    .selectFrom('sessions')
+    .select('user_id')
+    .where('id', '=', values.session_id)
+    .executeTakeFirst();
+  return db
+    .insertInto('push_subscriptions')
+    .values({
+      id: newId(),
+      user_id: session?.user_id ?? newId(),
+      endpoint: `https://fcm.googleapis.com/fcm/send/${newId()}`,
+      p256dh:
+        'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',
+      auth: 'tBHItJI5svbpez7KI4CCXg',
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertPushMute(
+  db: Db,
+  values: Pick<Insertable<PushMutesTable>, 'user_id'> & Partial<Insertable<PushMutesTable>>,
+): Promise<Selectable<PushMutesTable>> {
+  return db
+    .insertInto('push_mutes')
+    .values({ kind: 'low_stock', created_at: FACTORY_NOW, ...values })
     .returningAll()
     .executeTakeFirstOrThrow();
 }

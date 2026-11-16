@@ -12,6 +12,7 @@ import { api } from '../../lib/api.ts';
 import { formatInstant } from '../../lib/format.ts';
 import { cn } from '../../lib/utils.ts';
 import { NOTIFICATIONS_KEY, notificationPath, notificationText } from './common.tsx';
+import { PushSettingsSection } from './PushSettings.tsx';
 
 const PAGE = 50;
 
@@ -140,6 +141,7 @@ export function NotificationsPage() {
           {t('notifications.show_more')}
         </Button>
       )}
+      <PushSettingsSection />
     </section>
   );
 }

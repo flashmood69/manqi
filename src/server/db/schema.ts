@@ -55,6 +55,8 @@ export type Database = {
   asset_parts: AssetPartsTable;
   stock_movements: StockMovementsTable;
   notifications: NotificationsTable;
+  push_subscriptions: PushSubscriptionsTable;
+  push_mutes: PushMutesTable;
 };
 
 export type SettingsTable = {
@@ -492,4 +494,24 @@ export type NotificationsTable = {
   params: ColumnType<NotificationParams, string | undefined, string>;
   created_at: WithDefault<Date>;
   read_at: Date | null;
+  /** Set when the push sender handled it (sent, muted, read or too old); B-68. */
+  pushed_at: WithDefault<Date | null>;
+};
+
+export type PushSubscriptionsTable = {
+  id: Generated<string>;
+  user_id: string;
+  /** Deleted with its session (B-68). */
+  session_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+};
+
+export type PushMutesTable = {
+  user_id: string;
+  kind: NotificationKind;
+  created_at: WithDefault<Date>;
 };

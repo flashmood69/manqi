@@ -39,6 +39,7 @@ describe('parseConfig defaults', () => {
         username: null,
         password: null,
       },
+      pushContact: null,
       autoMigrate: true,
       logLevel: 'info',
     });
@@ -166,6 +167,31 @@ describe('MANQI_TRUST_PROXY (DECISIONS B-27)', () => {
       ).toEqual([
         'MANQI_TRUST_PROXY must be a comma-separated list of IP addresses or CIDR ranges, e.g. 10.0.0.5,192.168.1.0/24',
       ]);
+    }
+  });
+});
+
+describe('MANQI_PUSH_CONTACT', () => {
+  test('defaults to an https MANQI_PUBLIC_URL, else push is off', () => {
+    expect(parse({ MANQI_PUBLIC_URL: 'https://manqi.example.com/' }).config.pushContact).toBe(
+      'https://manqi.example.com',
+    );
+    expect(parse({ MANQI_PUBLIC_URL: 'http://manqi.internal' }).config.pushContact).toBeNull();
+  });
+
+  test('accepts a mailto: address or an https URL', () => {
+    for (const contact of ['mailto:it@example.com', 'https://example.com/contact']) {
+      expect(parse({ MANQI_PUSH_CONTACT: contact }).config.pushContact).toBe(contact);
+    }
+  });
+
+  test('rejects anything else', () => {
+    for (const contact of ['it@example.com', 'mailto:nobody', 'http://example.com', 'ftp://x']) {
+      expect(errorOf({ MANQI_DATABASE_URL: DB_URL, MANQI_PUSH_CONTACT: contact }).problems).toEqual(
+        [
+          'MANQI_PUSH_CONTACT must be a mailto: address or an https:// URL, e.g. mailto:maintenance-it@example.com',
+        ],
+      );
     }
   });
 });

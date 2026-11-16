@@ -17,6 +17,8 @@ declare module 'fastify' {
     user: SessionUser | null;
     /** The raw session token of a valid session (for logout). */
     sessionToken: string | null;
+    /** The id of that session. */
+    sessionId: string | null;
   }
 }
 
@@ -80,6 +82,7 @@ export function registerAuthentication(
   app.decorateRequest('now', null as unknown as Date);
   app.decorateRequest('user', null);
   app.decorateRequest('sessionToken', null);
+  app.decorateRequest('sessionId', null);
 
   app.addHook('onRequest', async (request) => {
     request.now = options.now();
@@ -93,6 +96,7 @@ export function registerAuthentication(
     if (!result) return;
     request.user = result.user;
     request.sessionToken = token;
+    request.sessionId = result.sessionId;
     if (result.refreshed) setSessionCookie(reply, token, options.cookie);
     if (
       result.user.is_password_temporary &&

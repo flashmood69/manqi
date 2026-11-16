@@ -21,6 +21,7 @@ beforeAll(async () => {
   await writeFile(path.join(webDir, 'index.html'), INDEX);
   await writeFile(path.join(webDir, 'assets', 'index-abc123.js'), 'console.log(1)');
   await writeFile(path.join(webDir, 'robots.txt'), 'User-agent: *');
+  await writeFile(path.join(webDir, 'sw.js'), '(function(){})();');
 
   const common = {
     db,
@@ -73,6 +74,13 @@ describe('serving the built SPA', () => {
   test('other static files are served without long caching', async () => {
     const res = await app.inject({ method: 'GET', url: '/robots.txt' });
     expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-cache');
+  });
+
+  test('the service worker is served as a script and never cached (B-68)', async () => {
+    const res = await app.inject({ method: 'GET', url: '/sw.js', headers: { accept: '*/*' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^text\/javascript|^application\/javascript/);
     expect(res.headers['cache-control']).toBe('no-cache');
   });
 

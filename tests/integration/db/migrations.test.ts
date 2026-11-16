@@ -32,6 +32,8 @@ import {
   insertPartStock,
   insertPmSchedule,
   insertPmTemplate,
+  insertPushMute,
+  insertPushSubscription,
   insertRequestRoute,
   insertSession,
   insertSite,
@@ -67,6 +69,7 @@ const ALL_MIGRATIONS = [
   '0014_inventory',
   '0015_low_stock',
   '0016_notifications',
+  '0017_push',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -111,6 +114,8 @@ describe('0001_platform', () => {
       'parts',
       'pm_schedules',
       'pm_templates',
+      'push_mutes',
+      'push_subscriptions',
       'request_routes',
       'sessions',
       'settings',
@@ -151,6 +156,7 @@ describe('0001_platform', () => {
       'lookups_category_code_key',
       'lookups_list_idx',
       'lookups_op_id_key',
+      'notifications_push_idx',
       'notifications_unread_idx',
       'notifications_user_idx',
       'part_stock_low_idx',
@@ -165,6 +171,9 @@ describe('0001_platform', () => {
       'pm_schedules_site_idx',
       'pm_templates_name_key',
       'pm_templates_op_id_key',
+      'push_subscriptions_endpoint_key',
+      'push_subscriptions_session_idx',
+      'push_subscriptions_user_idx',
       'request_routes_user_idx',
       'sessions_expires_idx',
       'sessions_token_hash_key',
@@ -1951,5 +1960,73 @@ describe('0016_notifications', () => {
       const err = await failure(insertNotification(fresh.db, { user_id: user.id, ...overrides }));
       expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
     }
+  });
+});
+
+describe('0017_push', () => {
+  const UNKNOWN_ID = '019a8c7e-0000-7000-8000-0000000000f9';
+
+  /** Awaits `insert` and returns the error it throws, or null. */
+  async function failure(insert: Promise<unknown>): Promise<unknown> {
+    return insert.then(
+      () => null,
+      (e: unknown) => e,
+    );
+  }
+
+  test('push_subscriptions: https endpoint, unique; base64url keys; deleted with the session', async () => {
+    const user = await insertUser(fresh.db);
+    const session = await insertSession(fresh.db, { user_id: user.id });
+    const sub = await insertPushSubscription(fresh.db, { session_id: session.id });
+    expect(sub.user_id).toBe(user.id);
+
+    const checks: [Record<string, unknown>, string][] = [
+      [{ endpoint: 'http://fcm.googleapis.com/x' }, 'push_subscriptions_endpoint_check'],
+      [{ p256dh: 'not base64!' }, 'push_subscriptions_keys_check'],
+      [{ auth: '' }, 'push_subscriptions_keys_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(
+        insertPushSubscription(fresh.db, { session_id: session.id, ...overrides }),
+      );
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+    const duplicate = await failure(
+      insertPushSubscription(fresh.db, { session_id: session.id, endpoint: sub.endpoint }),
+    );
+    expect(isUniqueViolation(duplicate, 'push_subscriptions_endpoint_key')).toBe(true);
+    const unknown = await failure(insertPushSubscription(fresh.db, { session_id: UNKNOWN_ID }));
+    expect(isForeignKeyViolation(unknown)).toBe(true);
+
+    await fresh.db.deleteFrom('sessions').where('id', '=', session.id).execute();
+    const left = await fresh.db
+      .selectFrom('push_subscriptions')
+      .select('id')
+      .where('id', '=', sub.id)
+      .execute();
+    expect(left).toEqual([]);
+  });
+
+  test('push_mutes: one row per user and known kind', async () => {
+    const user = await insertUser(fresh.db);
+    await insertPushMute(fresh.db, { user_id: user.id, kind: 'low_stock' });
+    const again = await failure(insertPushMute(fresh.db, { user_id: user.id, kind: 'low_stock' }));
+    expect(isUniqueViolation(again)).toBe(true);
+    const unknownKind = await failure(
+      insertPushMute(fresh.db, { user_id: user.id, kind: 'x' as 'low_stock' }),
+    );
+    expect(isCheckViolation(unknownKind, 'push_mutes_kind_check')).toBe(true);
+    const unknownUser = await failure(insertPushMute(fresh.db, { user_id: UNKNOWN_ID }));
+    expect(isForeignKeyViolation(unknownUser, 'push_mutes_user_id_fkey')).toBe(true);
+  });
+
+  test('notifications.pushed_at starts empty for new rows; the push index is partial', async () => {
+    const user = await insertUser(fresh.db);
+    const row = await insertNotification(fresh.db, { user_id: user.id });
+    expect(row.pushed_at).toBeNull();
+    const { rows } = await sql<{ indexdef: string }>`
+      select indexdef from pg_indexes where indexname = 'notifications_push_idx'
+    `.execute(fresh.db);
+    expect(rows[0]?.indexdef).toContain('WHERE (pushed_at IS NULL)');
   });
 });

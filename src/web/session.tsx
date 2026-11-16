@@ -8,6 +8,7 @@ import { t } from '../shared/i18n/index.ts';
 import type { SessionUser } from '../shared/schemas/auth.ts';
 import { useLiveEvents } from './lib/live-events.ts';
 import { loginPath } from './lib/redirect.ts';
+import { dropPushAtSignOut, relinkPush } from './push/client.ts';
 
 type Session = { user: SessionUser; signOut: () => Promise<void> };
 
@@ -28,9 +29,15 @@ export async function fetchSessionUser(): Promise<SessionUser | null> {
   return ((await res.json()) as { user: SessionUser }).user;
 }
 
-/** Real-time updates for signed-in users only (ARCHITECTURE §13). */
-function LiveEvents() {
+/**
+ * Real-time updates for signed-in users only (ARCHITECTURE §13), and this browser's push
+ * subscription linked to the new session if this user turned push on here (B-68).
+ */
+function LiveEvents({ userId }: { userId: string }) {
   useLiveEvents();
+  useEffect(() => {
+    void relinkPush(userId);
+  }, [userId]);
   return null;
 }
 
@@ -72,6 +79,8 @@ export function RequireSession({
   }, []);
 
   const signOut = useCallback(async () => {
+    // The next user of this device must not get this user's push notifications (B-68).
+    await dropPushAtSignOut();
     // Even if the request fails, the user asked to leave: show the sign-in page.
     await fetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => undefined);
     navigate('/login', { replace: true });
@@ -99,7 +108,7 @@ export function RequireSession({
   if (state.user.is_password_temporary) return <Navigate to="/change-password" replace />;
   return (
     <SessionContext.Provider value={{ user: state.user, signOut }}>
-      <LiveEvents />
+      <LiveEvents userId={state.user.id} />
       {children}
     </SessionContext.Provider>
   );

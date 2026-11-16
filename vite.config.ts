@@ -1,13 +1,34 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+
+/**
+ * In development, serves the service worker at /sw.js from src/web/sw.ts as an ES module
+ * (registered with `type: 'module'`, which Chromium and Safari support). The production build
+ * makes a classic script instead (vite.sw.config.ts, DECISIONS B-68).
+ */
+function serviceWorkerInDev(): Plugin {
+  return {
+    name: 'manqi-service-worker-dev',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/sw.js', async (_req, res) => {
+        const result = await server.transformRequest('/src/web/sw.ts');
+        res.setHeader('content-type', 'text/javascript');
+        res.setHeader('cache-control', 'no-cache');
+        res.end(result?.code ?? '');
+      });
+    },
+  };
+}
 
 // The SPA is built into dist/web and served by the ManQI server (ARCHITECTURE §3.4).
 // In development (`npm run dev`) Vite serves it on :5173 and forwards API calls to the server.
 const serverPort = process.env.MANQI_PORT || '3000';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), serviceWorkerInDev()],
   build: {
     outDir: 'dist/web',
     emptyOutDir: true,

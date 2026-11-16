@@ -12,6 +12,7 @@ import { E2E_PASSWORD } from './users.ts';
 test('the bell counts, the list opens a notification and marks it read', async ({
   page,
   browser,
+  browserName,
 }, testInfo) => {
   // Unique per project and run: the e2e database survives local re-runs.
   const run = `${testInfo.project.name
@@ -71,6 +72,18 @@ test('the bell counts, the list opens a notification and marks it read', async (
     const stream = nina.waitForResponse((res) => res.url().endsWith('/api/v1/events'));
     await nina.goto('/notifications');
     await expect(nina.getByText('No unread notifications.')).toBeVisible();
+    await expect(nina.getByRole('heading', { name: 'Push on this device' })).toBeVisible();
+    if (browserName === 'chromium') {
+      // The built service worker (/sw.js) registers and becomes active in a real browser. The
+      // push states themselves are covered by component tests: headless Chromium always
+      // reports notifications as denied.
+      const script = await nina.evaluate(async () => {
+        await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        const registration = await navigator.serviceWorker.ready;
+        return registration.active?.scriptURL ?? null;
+      });
+      expect(script).toMatch(/\/sw\.js$/);
+    }
     await stream;
 
     // The next M8 task sends these from the services; here one is written directly.

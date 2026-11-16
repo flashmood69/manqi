@@ -142,6 +142,8 @@ export async function createSession(ctx: AuthContext, userId: string): Promise<L
 
 export type AuthenticateResult = {
   user: SessionUser;
+  /** The session's id (push subscriptions belong to it, B-68). */
+  sessionId: string;
   /** True when the expiry was pushed forward; the caller sends the cookie again. */
   refreshed: boolean;
 };
@@ -185,7 +187,7 @@ export async function authenticate(
       .where('id', '=', session.id)
       .execute();
   }
-  return { user: await loadSessionUser(ctx.db, session.user_id), refreshed };
+  return { user: await loadSessionUser(ctx.db, session.user_id), sessionId: session.id, refreshed };
 }
 
 /** Ends the session of this token, if any, and audits the sign-out of its user. */

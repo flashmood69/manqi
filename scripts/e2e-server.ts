@@ -29,6 +29,9 @@ Object.assign(process.env, {
   // request-portal test send its own X-Forwarded-For, so the per-address limit of 5 reports
   // an hour (DECISIONS B-05) is per test, not per machine (tests/e2e/requests.spec.ts).
   MANQI_TRUST_PROXY: '127.0.0.1,::1',
+  // Push switched on, so the push settings render; the tests never subscribe a browser, so
+  // nothing is sent to a real push service (DECISIONS B-68).
+  MANQI_PUSH_CONTACT: 'mailto:e2e@example.test',
   MANQI_DATA_DIR: await mkdtemp(path.join(os.tmpdir(), 'manqi-e2e-')),
   MANQI_MQTT_MODE: 'off',
   MANQI_AUTO_MIGRATE: 'true',

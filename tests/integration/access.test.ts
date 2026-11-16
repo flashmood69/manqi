@@ -188,6 +188,11 @@ const ACCESS: Record<string, Access> = {
   'GET /api/v1/notifications': ALL,
   'POST /api/v1/notifications/:id/read': ALL,
   'POST /api/v1/notifications/read-all': ALL,
+  // Web Push for oneself (B-68): every role.
+  'GET /api/v1/push': ALL,
+  'PUT /api/v1/push/subscription': ALL,
+  'POST /api/v1/push/unsubscribe': ALL,
+  'PUT /api/v1/push/mutes': ALL,
 };
 
 /** Routes that answer with a stream that never ends: read only until the status is known. */
@@ -580,6 +585,11 @@ const AUDITED_ELSEWHERE: Record<string, string> = {
   // these write no audit event.
   'POST /api/v1/notifications/:id/read': 'no audit: personal read state',
   'POST /api/v1/notifications/read-all': 'no audit: personal read state',
+  // Personal push preferences, not business changes (B-68): push.test.ts checks that these
+  // write no audit event.
+  'PUT /api/v1/push/subscription': 'no audit: personal push preference',
+  'POST /api/v1/push/unsubscribe': 'no audit: personal push preference',
+  'PUT /api/v1/push/mutes': 'no audit: personal push preference',
 };
 
 /** The ACCESS key ("METHOD /path/:param") of a request, or undefined. */

@@ -42,6 +42,12 @@ export type Config = {
     username: string | null;
     password: string | null;
   };
+  /**
+   * The contact push services see in ManQI's VAPID signature (DECISIONS B-68): a `mailto:` or
+   * `https:` URL. MANQI_PUSH_CONTACT, else MANQI_PUBLIC_URL when it is https; null turns Web
+   * Push off (the in-app list still works).
+   */
+  pushContact: string | null;
   autoMigrate: boolean;
   logLevel: LogLevel;
 };
@@ -114,6 +120,13 @@ const envSchema = z.object({
     .refine(
       (v) => v.split(',').every((entry) => isAddressOrCidr(entry.trim())),
       'must be a comma-separated list of IP addresses or CIDR ranges, e.g. 10.0.0.5,192.168.1.0/24',
+    )
+    .optional(),
+  MANQI_PUSH_CONTACT: z
+    .string()
+    .refine(
+      (v) => hasProtocol(v, ['https:']) || /^mailto:[^@\s]+@[^@\s]+$/.test(v),
+      'must be a mailto: address or an https:// URL, e.g. mailto:maintenance-it@example.com',
     )
     .optional(),
   MANQI_TLS_CERT_FILE: z.string().optional(),
@@ -215,6 +228,7 @@ export function parseConfig(env: Record<string, string | undefined>, cwd: string
         username: e.MANQI_MQTT_USERNAME ?? null,
         password: e.MANQI_MQTT_PASSWORD ?? null,
       },
+      pushContact: e.MANQI_PUSH_CONTACT ?? (publicUrl.startsWith('https://') ? publicUrl : null),
       autoMigrate: e.MANQI_AUTO_MIGRATE,
       logLevel: e.MANQI_LOG_LEVEL,
     },

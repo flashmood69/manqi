@@ -177,7 +177,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 - [x] SSE hub (`/api/v1/events`) with site filtering; client hook that invalidates TanStack Query caches. (DECISIONS B-66: events come from `audit()` via `pg_notify`, delivered on commit; filtered by site and the record's view permission; `useLiveEvents()` batches invalidations and resyncs after reconnects; e2e `tests/e2e/live-events.spec.ts`.)
 - [x] `notifications` table + in-app bell/list + mark read. (DECISIONS B-67: migration `0016_notifications`; `notify()` for the next task; own notifications of the user's current sites; read state not audited; live bell via `notification.changed` to the recipient only.)
-- [ ] Web Push: VAPID key generation at first start, subscribe/unsubscribe, service-worker push handler, per-event mute.
+- [x] Web Push: VAPID key generation at first start, subscribe/unsubscribe, service-worker push handler, per-event mute. (DECISIONS B-68: migration `0017_push`; subscriptions tied to the session; only known push-service endpoints; sent at most once, woken by the hub plus the `notifications.push` job; service worker built without `vite-plugin-pwa`, Open B-69 before M10; `MANQI_PUSH_CONTACT`.)
 - [ ] Wire events of B-11 (assignment, Critical, request submitted to routed users per B-30, request recategorized, low stock: one notification per crossing the `inventory.low_stock` job returns, B-64).
 
 **Done when:** e2e: manager assigns → technician session receives SSE update and an in-app notification.

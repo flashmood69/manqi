@@ -97,6 +97,8 @@ const RETRY_MAX_MS = 30_000;
 export function createLiveEventHub(options: {
   databaseUrl: string;
   log: FastifyBaseLogger;
+  /** Called with every change after the streams got it (the Web Push sender, B-68). */
+  onChange?: (change: Change) => void;
 }): LiveEventHub {
   const { log } = options;
   const subscribers = new Set<LiveSubscriber>();
@@ -138,7 +140,9 @@ export function createLiveEventHub(options: {
     });
     next.on('notification', (message) => {
       const change = changeFromPayload(message.payload);
-      if (change) broadcast(change);
+      if (!change) return;
+      broadcast(change);
+      options.onChange?.(change);
     });
     // Stays attached: an unhandled 'error' would crash the process.
     next.on('error', (err) => {

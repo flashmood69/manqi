@@ -2,7 +2,7 @@
 
 > **Draft.** This guide is completed in milestone M14 (install, TLS, upgrade, backup and restore,
 > full export, an existing PostgreSQL server, troubleshooting). For now it covers publishing the
-> request portal and real-time updates behind a reverse proxy. Running ManQI locally and with Docker Compose is described in `README.md`.
+> request portal, real-time updates behind a reverse proxy and push notifications. Running ManQI locally and with Docker Compose is described in `README.md`.
 
 ## Publishing the request portal
 
@@ -245,3 +245,28 @@ DECISIONS B-66). Each signed-in browser tab keeps one long request open to
 ManQI also keeps one extra PostgreSQL connection open (`application_name` `manqi-events`) that
 listens for changes. If it drops, for example while PostgreSQL restarts, ManQI reconnects by
 itself and every open page refetches its data.
+
+## Push notifications
+
+ManQI can send notifications (work assigned, Critical work, new requests, low stock, …) to
+phones and computers as Web Push (DECISIONS B-11, B-68). Every user turns it on per device under
+*Notifications → Push on this device* and chooses which events to push. The in-app list always
+shows everything, so push is a convenience, never the only channel.
+
+- **Turn it on for the server.** Push services require a contact for the sender: set
+  `MANQI_PUSH_CONTACT` to a `mailto:` address of the team that runs ManQI (or an https page).
+  With an https `MANQI_PUBLIC_URL` it is used by default. Without either, push is off and the
+  start-up log says so.
+- **HTTPS is required** for push in browsers (except on `localhost` during development).
+- **Outgoing connections.** ManQI's server must reach the browsers' push services over HTTPS
+  (port 443): `fcm.googleapis.com` (Chrome, Android), `*.push.services.mozilla.com` (Firefox),
+  `*.push.apple.com` (Safari, iPhone, iPad) and `*.notify.windows.com` (Edge). ManQI sends to
+  no other address.
+- **iPhone and iPad** receive push only when ManQI is added to the home screen (iOS 16.4 or
+  newer). That needs the app manifest of milestone M10; until then, iOS users rely on the
+  in-app list.
+- **Shared devices.** Push belongs to the session that turned it on: signing out stops it on
+  that device, and the next user gets only their own notifications after turning push on.
+- **Keys.** ManQI creates its push keys at first start and keeps them in the database (setting
+  `push.vapid`). Restoring a backup keeps them; deleting them would make every device turn push
+  on again.

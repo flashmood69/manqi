@@ -12,6 +12,8 @@ import { migrateToLatest, pendingMigrations } from './db/migrate.ts';
 import { JOBS } from './jobs/index.ts';
 import { createScheduler } from './jobs/scheduler.ts';
 import { createSetupState, hasUsers, newSetupToken } from './modules/setup/service.ts';
+import { createPushSender, pushJob } from './push/sender.ts';
+import { vapidKeys } from './push/vapid.ts';
 import { qrSecret } from './qr/secret.ts';
 
 /** Built by `npm run build:web`; part of the install, not of the data directory. */
@@ -42,8 +44,10 @@ async function main(): Promise<void> {
     databaseUrl: config.databaseUrl,
     onPoolError: (err) => app?.log.error({ err }, 'Idle database connection failed'),
   });
+  // Web Push (B-68): woken by the real-time hub, and the notifications.push job as a fallback.
+  const push = createPushSender({ db, contact: config.pushContact, now: () => new Date() });
   // The one place that reads the real clock for the scheduler; jobs get it as ctx.now.
-  const scheduler = createScheduler({ db, jobs: JOBS, now: () => new Date() });
+  const scheduler = createScheduler({ db, jobs: [...JOBS, pushJob(push)], now: () => new Date() });
   // Opened after migrations if the database has no users yet.
   const setup = createSetupState();
   const server = buildApp({
@@ -60,6 +64,7 @@ async function main(): Promise<void> {
     portalUrl: config.portalUrl,
     trustProxy: config.trustProxy,
     setup,
+    push: { sender: push, enabled: config.pushContact !== null },
   });
   app = server;
   for (const warning of warnings) server.log.warn(warning);
@@ -78,8 +83,14 @@ async function main(): Promise<void> {
     }
   }
 
-  // The QR label secret is created at first start (DECISIONS B-28).
+  // The QR label secret and the VAPID keys are created at first start (DECISIONS B-28, B-68).
   await qrSecret(db, new Date());
+  await vapidKeys(db, new Date());
+  if (config.pushContact === null) {
+    server.log.info(
+      'Web Push is off: set MANQI_PUSH_CONTACT (or an https MANQI_PUBLIC_URL). In-app notifications still work.',
+    );
+  }
 
   if (!(await hasUsers(db))) {
     setup.token = newSetupToken();
