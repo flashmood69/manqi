@@ -148,6 +148,8 @@ export const PERMISSIONS = {
   // Real-time invalidation stream (ARCHITECTURE §13, DECISIONS B-66): every role opens it; each
   // event is filtered by the view permission of the record it is about. Not a row of PRD §13.
   'events.subscribe': { ...EVERYONE_SITE, scope: 'global' },
+  // In-app notifications (B-11, B-67): every role reads and marks its own. Not a row of PRD §13.
+  'notifications.view_own': { ...EVERYONE_SITE, scope: 'global' },
 } as const satisfies Record<string, Entry>;
 
 export type Action = keyof typeof PERMISSIONS;

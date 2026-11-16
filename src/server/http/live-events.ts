@@ -3,6 +3,8 @@
 // on its own connection (not one of the pool) and passes each change to the open event streams
 // whose user may view that record. If the listening connection drops, events may be lost: the
 // hub reconnects with backoff and then sends `resync`, so browsers refetch everything.
+// Notifications are the one change meant for a single user: their NOTIFY names the recipient
+// (notifications/service.ts), and only that user's streams get it.
 
 import type { FastifyBaseLogger } from 'fastify';
 import pg from 'pg';
@@ -33,20 +35,28 @@ const VIEW_ACTION: Record<LiveEntity, Action> = {
   stock_movement: 'parts.view',
   user: 'users.manage',
   api_key: 'api_keys.manage',
+  notification: 'notifications.view_own',
 };
 
-/** Whether `user` may receive `event`. `resync` goes to everyone. */
-export function mayReceive(user: PermissionUser, event: LiveEvent): boolean {
+/** A change from PostgreSQL: the event for browsers and, for notifications, its one recipient. */
+export type Change = { event: LiveEvent; recipient: string | null };
+
+/** Whether `user` may receive the change. `resync` goes to everyone. */
+export function mayReceive(user: PermissionUser, { event, recipient }: Change): boolean {
   if (event.type === 'resync') return true;
+  if (recipient !== null && recipient !== user.id) return false;
   const entity = event.type.slice(0, -'.changed'.length) as LiveEntity;
   const action = VIEW_ACTION[entity];
   if (PERMISSIONS[action].scope === 'global') return can(user, action);
   return can(user, action, { site_id: event.site_id });
 }
 
-/** The event for a NOTIFY payload, or null for entity types that are not sent to browsers. */
-export function eventFromPayload(payload: string | undefined): LiveEvent | null {
-  let change: { entity?: unknown; id?: unknown; site_id?: unknown };
+/**
+ * The change of a NOTIFY payload, or null for entity types that are not sent to browsers. A
+ * notification must name its recipient, who is not passed on to the browser.
+ */
+export function changeFromPayload(payload: string | undefined): Change | null {
+  let change: { entity?: unknown; id?: unknown; site_id?: unknown; user_id?: unknown };
   try {
     change = JSON.parse(payload ?? '');
   } catch {
@@ -57,7 +67,11 @@ export function eventFromPayload(payload: string | undefined): LiveEvent | null 
     id: change.id ?? null,
     site_id: change.site_id ?? null,
   });
-  return parsed.success && parsed.data.type !== 'resync' ? parsed.data : null;
+  if (!parsed.success || parsed.data.type === 'resync') return null;
+  if (parsed.data.type !== 'notification.changed') return { event: parsed.data, recipient: null };
+  const recipient = liveEventSchema.shape.id.safeParse(change.user_id);
+  if (!recipient.success || recipient.data === null) return null;
+  return { event: parsed.data, recipient: recipient.data };
 }
 
 export type LiveSubscriber = {
@@ -92,9 +106,9 @@ export function createLiveEventHub(options: {
   let retryMs = RETRY_FIRST_MS;
   let retryTimer: NodeJS.Timeout | undefined;
 
-  function broadcast(event: LiveEvent): void {
+  function broadcast(change: Change): void {
     for (const subscriber of subscribers) {
-      if (mayReceive(subscriber.user, event)) subscriber.send(event);
+      if (mayReceive(subscriber.user, change)) subscriber.send(change.event);
     }
   }
 
@@ -123,8 +137,8 @@ export function createLiveEventHub(options: {
       application_name: 'manqi-events',
     });
     next.on('notification', (message) => {
-      const event = eventFromPayload(message.payload);
-      if (event) broadcast(event);
+      const change = changeFromPayload(message.payload);
+      if (change) broadcast(change);
     });
     // Stays attached: an unhandled 'error' would crash the process.
     next.on('error', (err) => {
@@ -148,7 +162,7 @@ export function createLiveEventHub(options: {
     retryMs = RETRY_FIRST_MS;
     if (connectedBefore) {
       log.info('Real-time listener reconnected; clients resync');
-      broadcast({ type: 'resync', id: null, site_id: null });
+      broadcast({ event: { type: 'resync', id: null, site_id: null }, recipient: null });
     }
     connectedBefore = true;
   }

@@ -27,6 +27,7 @@ export const INVALIDATES: Record<Exclude<LiveEventType, 'resync'>, readonly Quer
   'stock_movement.changed': [['parts']],
   'user.changed': [['users']],
   'api_key.changed': [['api-keys']],
+  'notification.changed': [['notifications']],
 };
 
 /** How long events are collected before the stale queries are refetched. */

@@ -33,6 +33,7 @@ const EXPECTED: Record<Action, { global: boolean; cells: [Cell, Cell, Cell] }> =
   'sites.view': { global: false, cells: ['y', 'y', 'y'] },
   'lookups.view': { global: true, cells: ['y', 'y', 'y'] },
   'events.subscribe': { global: true, cells: ['y', 'y', 'y'] },
+  'notifications.view_own': { global: true, cells: ['y', 'y', 'y'] },
   'asset_types.view': { global: true, cells: ['y', 'y', 'y'] },
   'asset_types.manage': { global: true, cells: ['y', '-', '-'] },
   'lookups.manage': { global: true, cells: ['y', '-', '-'] },

@@ -19,6 +19,8 @@ export const LIVE_ENTITIES = [
   'stock_movement',
   'user',
   'api_key',
+  // Sent only to the notification's recipient (B-67).
+  'notification',
 ] as const;
 export type LiveEntity = (typeof LIVE_ENTITIES)[number];
 
@@ -36,6 +38,7 @@ export const LIVE_EVENT_TYPES = [
   'stock_movement.changed',
   'user.changed',
   'api_key.changed',
+  'notification.changed',
   'resync',
 ] as const satisfies readonly (`${LiveEntity}.changed` | 'resync')[];
 export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];

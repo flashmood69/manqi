@@ -30,6 +30,7 @@ import {
 import { filesRoutes } from './modules/files/routes.ts';
 import { inventoryRoutes } from './modules/inventory/routes.ts';
 import { lookupsRoutes } from './modules/lookups/routes.ts';
+import { notificationsRoutes } from './modules/notifications/routes.ts';
 import { pmRoutes } from './modules/pm/routes.ts';
 import { portalRoutes } from './modules/portal/routes.ts';
 import { requestsRoutes } from './modules/requests/routes.ts';
@@ -166,6 +167,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(requestsRoutes, { prefix: '/api/v1', db: options.db });
   app.register(pmRoutes, { prefix: '/api/v1', db: options.db });
   app.register(inventoryRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(notificationsRoutes, { prefix: '/api/v1', db: options.db });
   // Real-time invalidation (ARCHITECTURE §13, B-66): listens once the app is ready; open
   // streams end before the server closes, or close() would wait for them forever.
   const hub = createLiveEventHub({

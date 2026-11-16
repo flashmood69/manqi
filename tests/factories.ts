@@ -15,6 +15,7 @@ import type {
   FilesTable,
   JobStateTable,
   LookupsTable,
+  NotificationsTable,
   PartStockTable,
   PartsTable,
   PmSchedulesTable,
@@ -477,6 +478,28 @@ export async function insertStockMovement(
       wo_id: null,
       occurred_at: FACTORY_NOW,
       created_at: FACTORY_NOW,
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+/** An unread notification about a work order; the user must exist. */
+export async function insertNotification(
+  db: Db,
+  values: Pick<Insertable<NotificationsTable>, 'user_id'> & Partial<Insertable<NotificationsTable>>,
+): Promise<Selectable<NotificationsTable>> {
+  return db
+    .insertInto('notifications')
+    .values({
+      id: newId(),
+      site_id: null,
+      kind: 'wo_assigned',
+      entity_type: 'work_order',
+      entity_id: newId(),
+      params: JSON.stringify({ number: 'WO-000001', title: 'Pump leaking' }),
+      created_at: FACTORY_NOW,
+      read_at: null,
       ...values,
     })
     .returningAll()

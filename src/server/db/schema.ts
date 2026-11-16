@@ -10,6 +10,11 @@ import type { FileMimeType } from '../../shared/files.ts';
 import type { AssetKind, AssetStatus } from '../../shared/schemas/assets.ts';
 import type { StockMovementType } from '../../shared/schemas/inventory.ts';
 import type { LookupCategory } from '../../shared/schemas/lookups.ts';
+import type {
+  NotificationEntity,
+  NotificationKind,
+  NotificationParams,
+} from '../../shared/schemas/notifications.ts';
 import type { PmIntervalUnit, PmRecurrence, PmTriggerType } from '../../shared/schemas/pm.ts';
 import type { RequestSource, RequestStatus } from '../../shared/schemas/requests.ts';
 import type {
@@ -49,6 +54,7 @@ export type Database = {
   part_stock: PartStockTable;
   asset_parts: AssetPartsTable;
   stock_movements: StockMovementsTable;
+  notifications: NotificationsTable;
 };
 
 export type SettingsTable = {
@@ -473,4 +479,17 @@ export type StockMovementsTable = {
   user_id: string;
   occurred_at: Date;
   created_at: WithDefault<Date>;
+};
+
+export type NotificationsTable = {
+  id: string;
+  /** The recipient. */
+  user_id: string;
+  site_id: string | null;
+  kind: NotificationKind;
+  entity_type: NotificationEntity;
+  entity_id: string;
+  params: ColumnType<NotificationParams, string | undefined, string>;
+  created_at: WithDefault<Date>;
+  read_at: Date | null;
 };

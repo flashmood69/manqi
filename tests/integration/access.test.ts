@@ -184,6 +184,10 @@ const ACCESS: Record<string, Access> = {
   // Real-time invalidation stream: every role; each event is filtered by the view permission
   // of its record (B-66, tests/integration/live-events.test.ts).
   'GET /api/v1/events': ALL,
+  // Notifications: every role reads and marks its own (B-67).
+  'GET /api/v1/notifications': ALL,
+  'POST /api/v1/notifications/:id/read': ALL,
+  'POST /api/v1/notifications/read-all': ALL,
 };
 
 /** Routes that answer with a stream that never ends: read only until the status is known. */
@@ -572,6 +576,10 @@ const AUDITED_ELSEWHERE: Record<string, string> = {
     'portal.test.ts: work_request.create by the system (via label/form)',
   // Not a change: a search that answers with codes and names (B-45).
   'POST /api/v1/public/assets/search': 'reads only',
+  // Personal read state, not a business change (B-67): notifications.test.ts checks that
+  // these write no audit event.
+  'POST /api/v1/notifications/:id/read': 'no audit: personal read state',
+  'POST /api/v1/notifications/read-all': 'no audit: personal read state',
 };
 
 /** The ACCESS key ("METHOD /path/:param") of a request, or undefined. */

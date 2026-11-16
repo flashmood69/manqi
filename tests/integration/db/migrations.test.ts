@@ -27,6 +27,7 @@ import {
   insertChecklistItem,
   insertFile,
   insertLookup,
+  insertNotification,
   insertPart,
   insertPartStock,
   insertPmSchedule,
@@ -65,6 +66,7 @@ const ALL_MIGRATIONS = [
   '0013_pm',
   '0014_inventory',
   '0015_low_stock',
+  '0016_notifications',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -104,6 +106,7 @@ describe('0001_platform', () => {
       'files',
       'job_state',
       'lookups',
+      'notifications',
       'part_stock',
       'parts',
       'pm_schedules',
@@ -148,6 +151,8 @@ describe('0001_platform', () => {
       'lookups_category_code_key',
       'lookups_list_idx',
       'lookups_op_id_key',
+      'notifications_unread_idx',
+      'notifications_user_idx',
       'part_stock_low_idx',
       'part_stock_part_site_key',
       'part_stock_site_idx',
@@ -1891,5 +1896,60 @@ describe('0015_low_stock', () => {
       select indexdef from pg_indexes where indexname = 'part_stock_low_idx'
     `.execute(fresh.db);
     expect(rows[0]?.indexdef).toContain('WHERE (low_since IS NOT NULL)');
+  });
+});
+
+describe('0016_notifications', () => {
+  const UNKNOWN_ID = '019a8c7e-0000-7000-8000-0000000000fa';
+
+  /** Awaits `insert` and returns the error it throws, or null. */
+  async function failure(insert: Promise<unknown>): Promise<unknown> {
+    return insert.then(
+      () => null,
+      (e: unknown) => e,
+    );
+  }
+
+  test('notifications: defaults; known kinds and entity types; params is an object', async () => {
+    const user = await insertUser(fresh.db);
+    const site = await insertSite(fresh.db);
+    const row = await insertNotification(fresh.db, { user_id: user.id, site_id: site.id });
+    expect(row).toMatchObject({
+      kind: 'wo_assigned',
+      entity_type: 'work_order',
+      params: { number: 'WO-000001', title: 'Pump leaking' },
+      read_at: null,
+    });
+    const minimal = await fresh.db
+      .insertInto('notifications')
+      .values({
+        id: newId(),
+        user_id: user.id,
+        kind: 'low_stock',
+        entity_type: 'part',
+        entity_id: newId(),
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    expect(minimal.params).toEqual({});
+    expect(minimal.site_id).toBeNull();
+
+    const checks: [Record<string, unknown>, string][] = [
+      [{ kind: 'wo_done' }, 'notifications_kind_check'],
+      [{ entity_type: 'asset' }, 'notifications_entity_type_check'],
+      [{ params: JSON.stringify([1]) }, 'notifications_params_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(insertNotification(fresh.db, { user_id: user.id, ...overrides }));
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+    const fks: [Record<string, unknown>, string][] = [
+      [{ user_id: UNKNOWN_ID }, 'notifications_user_id_fkey'],
+      [{ site_id: UNKNOWN_ID }, 'notifications_site_id_fkey'],
+    ];
+    for (const [overrides, constraint] of fks) {
+      const err = await failure(insertNotification(fresh.db, { user_id: user.id, ...overrides }));
+      expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
+    }
   });
 });

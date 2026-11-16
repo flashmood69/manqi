@@ -1,43 +1,71 @@
 import { expect, test } from 'vitest';
 import type { PermissionUser } from '../../shared/domain/permissions.ts';
 import { LIVE_ENTITIES, type LiveEvent } from '../../shared/schemas/events.ts';
-import { eventFromPayload, mayReceive } from './live-events.ts';
+import { type Change, changeFromPayload, mayReceive } from './live-events.ts';
 
 const SITE_A = '019a8c7e-0000-7000-8000-00000000000a';
 const SITE_B = '019a8c7e-0000-7000-8000-00000000000b';
 const ID = '019a8c7e-0000-7000-8000-0000000000e1';
+const ME = '019a8c7e-0000-7000-8000-0000000000f1';
+const SOMEONE_ELSE = '019a8c7e-0000-7000-8000-0000000000f2';
 
 function user(role: PermissionUser['role'], siteIds: string[] = [SITE_A]): PermissionUser {
-  return { id: '019a8c7e-0000-7000-8000-0000000000f1', role, site_ids: siteIds };
+  return { id: ME, role, site_ids: siteIds };
 }
 
-function changed(entity: string, siteId: string | null): LiveEvent {
-  return { type: `${entity}.changed`, id: ID, site_id: siteId } as LiveEvent;
+function changed(entity: string, siteId: string | null, recipient: string | null = null): Change {
+  return {
+    event: { type: `${entity}.changed`, id: ID, site_id: siteId } as LiveEvent,
+    recipient,
+  };
 }
 
-test('payloads of sent entity types become events; others and garbage are dropped', () => {
-  expect(
-    eventFromPayload(JSON.stringify({ entity: 'work_order', id: ID, site_id: SITE_A })),
-  ).toEqual({ type: 'work_order.changed', id: ID, site_id: SITE_A });
-  expect(eventFromPayload(JSON.stringify({ entity: 'lookup', id: ID, site_id: null }))).toEqual({
-    type: 'lookup.changed',
-    id: ID,
-    site_id: null,
+function payload(value: Record<string, unknown>): string {
+  return JSON.stringify(value);
+}
+
+test('payloads of sent entity types become changes; others and garbage are dropped', () => {
+  expect(changeFromPayload(payload({ entity: 'work_order', id: ID, site_id: SITE_A }))).toEqual({
+    event: { type: 'work_order.changed', id: ID, site_id: SITE_A },
+    recipient: null,
   });
-  expect(eventFromPayload(JSON.stringify({ entity: 'lookup', id: ID }))?.site_id).toBeNull();
+  expect(changeFromPayload(payload({ entity: 'lookup', id: ID, site_id: null }))).toEqual({
+    event: { type: 'lookup.changed', id: ID, site_id: null },
+    recipient: null,
+  });
+  expect(changeFromPayload(payload({ entity: 'lookup', id: ID }))?.event.site_id).toBeNull();
   for (const entity of ['setting', 'file', 'test', 'resync', undefined]) {
-    expect(eventFromPayload(JSON.stringify({ entity, id: ID })), String(entity)).toBeNull();
+    expect(changeFromPayload(payload({ entity, id: ID })), String(entity)).toBeNull();
   }
-  expect(eventFromPayload(JSON.stringify({ entity: 'work_order', id: 'nope' }))).toBeNull();
-  expect(eventFromPayload('{not json')).toBeNull();
-  expect(eventFromPayload(undefined)).toBeNull();
+  expect(changeFromPayload(payload({ entity: 'work_order', id: 'nope' }))).toBeNull();
+  expect(changeFromPayload('{not json')).toBeNull();
+  expect(changeFromPayload(undefined)).toBeNull();
+});
+
+test('a notification names its recipient, who is not part of the event', () => {
+  expect(changeFromPayload(payload({ entity: 'notification', id: ID, user_id: ME }))).toEqual({
+    event: { type: 'notification.changed', id: ID, site_id: null },
+    recipient: ME,
+  });
+  // "All read" has no single notification.
+  expect(changeFromPayload(payload({ entity: 'notification', id: null, user_id: ME }))).toEqual({
+    event: { type: 'notification.changed', id: null, site_id: null },
+    recipient: ME,
+  });
+  for (const userId of [undefined, null, 'nope']) {
+    expect(changeFromPayload(payload({ entity: 'notification', id: ID, user_id: userId }))).toBe(
+      null,
+    );
+  }
 });
 
 test('every entity type has an event type and a view permission', () => {
   for (const entity of LIVE_ENTITIES) {
-    const event = eventFromPayload(JSON.stringify({ entity, id: ID, site_id: SITE_A }));
-    expect(event?.type).toBe(`${entity}.changed`);
-    expect(mayReceive(user('admin', []), event as LiveEvent)).toBe(true);
+    const change = changeFromPayload(
+      payload({ entity, id: ID, site_id: SITE_A, user_id: ME }),
+    ) as Change;
+    expect(change.event.type).toBe(`${entity}.changed`);
+    expect(mayReceive(user('admin', []), change)).toBe(true);
   }
 });
 
@@ -63,6 +91,11 @@ test('global records go by role; users and API keys to admins only; resync to ev
   expect(mayReceive(user('manager'), changed('user', null))).toBe(false);
   expect(mayReceive(user('manager'), changed('api_key', null))).toBe(false);
   expect(mayReceive(user('admin', []), changed('user', null))).toBe(true);
-  const resync: LiveEvent = { type: 'resync', id: null, site_id: null };
+  const resync: Change = { event: { type: 'resync', id: null, site_id: null }, recipient: null };
   expect(mayReceive(user('requester', []), resync)).toBe(true);
+});
+
+test('notifications go to their recipient only, admins included', () => {
+  expect(mayReceive(user('requester', []), changed('notification', null, ME))).toBe(true);
+  expect(mayReceive(user('admin', []), changed('notification', null, SOMEONE_ELSE))).toBe(false);
 });

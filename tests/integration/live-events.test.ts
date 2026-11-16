@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { audit } from '../../src/server/audit.ts';
+import { notify } from '../../src/server/modules/notifications/service.ts';
 import { newId } from '../../src/shared/ids.ts';
 import type { LiveEvent } from '../../src/shared/schemas/events.ts';
 import { insertSite, insertUserSite } from '../factories.ts';
@@ -230,6 +231,58 @@ describe('GET /api/v1/events', () => {
     });
     expect(res.statusCode).toBe(204);
     await vi.waitFor(() => expect(stream.ended()).toBe(true), WAIT);
+  });
+
+  test('a notification reaches only its recipient; reading it too', async () => {
+    const [ofTechnician, ofAdmin, ofManager] = await Promise.all([
+      open(technicianA),
+      open(admin),
+      open(managerA),
+    ]);
+    const woId = newId();
+    await notify(t.db, NOW, {
+      user_ids: [technicianA.user.id],
+      kind: 'wo_assigned',
+      site_id: siteA.id,
+      entity_type: 'work_order',
+      entity_id: woId,
+      params: { number: 'WO-000001', title: 'Pump leaking' },
+    });
+    const [created] = await t.db
+      .selectFrom('notifications')
+      .select('id')
+      .where('entity_id', '=', woId)
+      .execute();
+    const id = (created as { id: string }).id;
+    await received(ofTechnician, id);
+    const event = { type: 'notification.changed', id, site_id: null };
+    expect(ofTechnician.events).toContainEqual(event);
+
+    const read = await t.app.inject({
+      method: 'POST',
+      url: `/api/v1/notifications/${id}/read`,
+      headers: technicianA.headers,
+      payload: {},
+    });
+    expect(read.statusCode).toBe(200);
+    await vi.waitFor(
+      () => expect(ofTechnician.events.filter((e) => e.id === id)).toHaveLength(2),
+      WAIT,
+    );
+    const readAll = await t.app.inject({
+      method: 'POST',
+      url: '/api/v1/notifications/read-all',
+      headers: technicianA.headers,
+      payload: {},
+    });
+    expect(readAll.json()).toEqual({ marked: 0 });
+
+    const last = await sentinel();
+    for (const stream of [ofAdmin, ofManager]) {
+      await received(stream, last);
+      expect(stream.events.map((e) => e.type)).not.toContain('notification.changed');
+    }
+    for (const stream of [ofTechnician, ofAdmin, ofManager]) stream.close();
   });
 
   test('after the database listener reconnects, every stream gets resync', async () => {
