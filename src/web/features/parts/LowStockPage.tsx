@@ -1,6 +1,6 @@
 // Low stock (PRD INV-02, INV-04; DECISIONS B-64): the parts at or below their reorder point
 // in the user's sites, by site and part code, with how much is on hand and since when. A site
-// filter narrows the list. Notifications for new crossings come with M8.
+// filter narrows the list. Each new crossing also notifies the site managers (B-70).
 
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';

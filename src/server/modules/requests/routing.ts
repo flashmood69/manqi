@@ -221,6 +221,21 @@ export async function setRoute(
   });
 }
 
+/** Who a request of `siteId` and `categoryId` goes to (B-30): `routeRequest()` on the stored routes. */
+export async function requestRecipients(
+  db: Db,
+  siteId: string,
+  categoryId: string | null,
+): Promise<string[]> {
+  const routes = await loadRoutes(db, [siteId]);
+  const users = await loadRouteUsers(
+    db,
+    routes.map((r) => r.user_id),
+    [siteId],
+  );
+  return routeRequest({ site_id: siteId, category_id: categoryId }, routes, users).user_ids;
+}
+
 /**
  * The (site, category) pairs whose requests are routed to the user (B-30 "Routed to me"):
  * evaluated with `routeRequest()` for every site the user reviews and every work category,

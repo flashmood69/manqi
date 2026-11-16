@@ -23,6 +23,7 @@ import { audit, userActor } from '../../audit.ts';
 import type { Db } from '../../db/connection.ts';
 import { siteScope } from '../../http/authorize.ts';
 import { checkCategory, insertWorkOrder, toWorkOrder } from '../workorders/service.ts';
+import { notifyRequestRecategorized, notifyRequestSubmitted } from './notify.ts';
 import { routedPairs } from './routing.ts';
 
 export type RequestsContext = { db: Db; now: Date; user: SessionUser };
@@ -191,6 +192,10 @@ export async function createRequest(
         },
       },
     );
+    await notifyRequestSubmitted(trx, ctx.now, {
+      request: { ...row, category_id: input.category_id, description: input.description },
+      actorId: ctx.user.id,
+    });
     return loadRequest(trx, row.id);
   });
 }
@@ -319,6 +324,11 @@ export async function recategorizeRequest(
         details: { changes: { category_id: { from: current.category_id, to: input.category_id } } },
       },
     );
+    await notifyRequestRecategorized(trx, ctx.now, {
+      request: { ...current, category_id: input.category_id },
+      beforeCategoryId: current.category_id,
+      actorId: ctx.user.id,
+    });
     return loadRequest(trx, id);
   });
 }

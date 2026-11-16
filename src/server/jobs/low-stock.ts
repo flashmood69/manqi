@@ -7,15 +7,16 @@
 // recovers and becomes low again starts a new crossing. Archived parts and sites are skipped;
 // they are handled if they become active again while still low.
 //
-// The notification itself (site managers, B-11) needs the `notifications` table of M8, which
-// inserts them in this transaction for the returned rows.
+// Each crossing notifies the site's enabled managers (B-11, B-70) in the same transaction, so
+// a crossing is marked handled exactly when its notifications exist.
 
 import { sql } from 'kysely';
+import { notify, siteManagerIds } from '../modules/notifications/service.ts';
 import type { Job, JobContext } from './scheduler.ts';
 
-export async function runLowStock({ db, log }: JobContext): Promise<void> {
-  const crossings = await db.transaction().execute(async (trx) =>
-    trx
+export async function runLowStock({ db, now, log }: JobContext): Promise<void> {
+  const crossings = await db.transaction().execute(async (trx) => {
+    const marked = await trx
       .updateTable('part_stock as s')
       .set((eb) => ({ notified_low_since: eb.ref('s.low_since') }))
       .where('s.low_since', 'is not', null)
@@ -36,9 +37,39 @@ export async function runLowStock({ db, log }: JobContext): Promise<void> {
             .where('st.archived_at', 'is', null),
         ),
       )
-      .returning(['s.id', 's.part_id', 's.site_id', 's.low_since'])
-      .execute(),
-  );
+      .returning(['s.id', 's.part_id', 's.site_id', 's.on_hand', 's.reorder_point'])
+      .execute();
+    for (const crossing of marked) {
+      const [part, site, managers] = await Promise.all([
+        trx
+          .selectFrom('parts')
+          .select('code')
+          .where('id', '=', crossing.part_id)
+          .executeTakeFirstOrThrow(),
+        trx
+          .selectFrom('sites')
+          .select('name')
+          .where('id', '=', crossing.site_id)
+          .executeTakeFirstOrThrow(),
+        siteManagerIds(trx, crossing.site_id),
+      ]);
+      await notify(trx, now, {
+        user_ids: managers,
+        kind: 'low_stock',
+        site_id: crossing.site_id,
+        entity_type: 'part',
+        entity_id: crossing.part_id,
+        params: {
+          part: part.code,
+          site: site.name,
+          on_hand: crossing.on_hand,
+          // Set whenever stock is low (B-63).
+          reorder_point: crossing.reorder_point as number,
+        },
+      });
+    }
+    return marked;
+  });
   if (crossings.length > 0) {
     log.info({ crossings: crossings.length }, 'New low-stock crossings handled');
   }

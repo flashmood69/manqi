@@ -1,5 +1,6 @@
-// Real-time invalidation (ARCHITECTURE §13, DECISIONS A-10, B-66): a manager assigns a work
-// order and the technician's open "My work" page shows it without a reload.
+// M8 "Done when" (IMPLEMENTATION_PLAN.md; ARCHITECTURE §13, DECISIONS A-10, B-11, B-66, B-70):
+// a manager assigns a work order and the technician's open "My work" page shows it, with an
+// in-app notification, without a reload.
 
 import { type Browser, expect, type Page, type TestInfo, test } from '@playwright/test';
 import { createDb } from '../../src/server/db/connection.ts';
@@ -54,7 +55,7 @@ async function signedInPage(browser: Browser, testInfo: TestInfo, email: string)
   return context.newPage();
 }
 
-test('a work order assigned by a manager appears on the technician’s open My work page', async ({
+test('a work order assigned by a manager appears on the technician’s open page, with a notification', async ({
   page,
   browser,
 }, testInfo) => {
@@ -103,6 +104,12 @@ test('a work order assigned by a manager appears on the technician’s open My w
     });
     expect(assigned.status(), await assigned.text()).toBe(200);
     await expect(tim.getByText(`Grease bearings ${run}`)).toBeVisible();
+    // The assignment notification reaches the bell by the same stream.
+    await expect(tim.getByRole('link', { name: 'Notifications: 1 unread' }).first()).toBeVisible();
+    await tim.getByRole('link', { name: 'Notifications: 1 unread' }).first().click();
+    await expect(
+      tim.getByRole('button', { name: new RegExp(`was assigned to you: Grease bearings ${run}`) }),
+    ).toBeVisible();
   } finally {
     await mia.context().close();
     await tim.context().close();

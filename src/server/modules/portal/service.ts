@@ -26,6 +26,7 @@ import { likeContains } from '../../db/sql.ts';
 import { qrSecret } from '../../qr/secret.ts';
 import { verifyLabelToken } from '../../qr/token.ts';
 import { verifyPassword } from '../auth/service.ts';
+import { notifyRequestSubmitted } from '../requests/notify.ts';
 import { checkRequestCategory } from '../requests/service.ts';
 
 export type PortalContext = { db: Db; now: Date; publicUrl: string; portalUrl: string };
@@ -283,6 +284,16 @@ export async function createPortalRequest(
         },
       },
     );
+    await notifyRequestSubmitted(trx, ctx.now, {
+      request: {
+        id: row.id,
+        site_id: siteId,
+        number: row.number,
+        category_id: input.category_id,
+        description: input.description,
+      },
+      actorId: null,
+    });
     return { number: row.number, status_url: statusUrl(ctx, token) };
   });
 }

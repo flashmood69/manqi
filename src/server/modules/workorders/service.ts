@@ -31,6 +31,7 @@ import {
 import { audit, userActor } from '../../audit.ts';
 import type { Db } from '../../db/connection.ts';
 import type { WorkOrdersTable } from '../../db/schema.ts';
+import { notifyWorkOrder } from './notify.ts';
 
 export type WorkOrdersContext = { db: Db; now: Date; user: SessionUser };
 
@@ -239,6 +240,7 @@ export async function insertWorkOrder(
       },
     },
   );
+  await notifyWorkOrder(trx, ctx.now, { before: null, after: row, actorId: ctx.user.id });
   return row;
 }
 
@@ -402,6 +404,7 @@ export async function updateWorkOrder(
         details: { changes },
       },
     );
+    await notifyWorkOrder(trx, ctx.now, { before: current, after: row, actorId: ctx.user.id });
     return toWorkOrder(row);
   });
 }

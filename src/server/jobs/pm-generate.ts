@@ -19,6 +19,7 @@ import { newId } from '../../shared/ids.ts';
 import type { PmTemplateStep } from '../../shared/schemas/pm.ts';
 import { audit } from '../audit.ts';
 import type { Db } from '../db/connection.ts';
+import { notifyWorkOrder } from '../modules/workorders/notify.ts';
 import type { Job, JobContext } from './scheduler.ts';
 
 /**
@@ -229,6 +230,8 @@ async function generateFor(db: Db, now: Date, scheduleId: string): Promise<boole
         },
       },
     );
+    // The schedule's assignee, and for Critical PM the site's managers (B-11, B-70).
+    await notifyWorkOrder(trx, now, { before: null, after: wo, actorId: null });
     return true;
   });
 }

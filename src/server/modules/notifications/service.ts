@@ -71,6 +71,19 @@ export async function notify(
     .execute();
 }
 
+/** The enabled Managers of a site (not Admins: they have no sites, B-44). */
+export async function siteManagerIds(db: Db, siteId: string): Promise<string[]> {
+  const rows = await db
+    .selectFrom('users as u')
+    .innerJoin('user_sites as us', 'us.user_id', 'u.id')
+    .select('u.id')
+    .where('us.site_id', '=', siteId)
+    .where('u.role', '=', 'manager')
+    .where('u.disabled_at', 'is', null)
+    .execute();
+  return rows.map((r) => r.id);
+}
+
 /** The user's notifications in their current sites (any site for Admins). */
 function visibleQuery(ctx: NotificationsContext) {
   const scope = siteScope(ctx.user);
