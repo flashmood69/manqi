@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { heartbeatJob } from '../../src/server/jobs/heartbeat.ts';
+import { JOBS } from '../../src/server/jobs/index.ts';
 import {
   createScheduler,
   type Job,
@@ -306,17 +306,8 @@ describe('start / stop', () => {
   });
 });
 
-describe('system.heartbeat', () => {
-  test('is a 5-minute job that runs and logs at debug level', async () => {
-    expect(heartbeatJob.name).toBe('system.heartbeat');
-    expect(heartbeatJob.intervalMs).toBe(5 * MINUTE);
-    const { lines, log } = captureLog();
-    await createScheduler({ db: fresh.db, jobs: [heartbeatJob], now: fakeClock().now }).tick(log);
-    expect((await jobState('system.heartbeat'))?.last_status).toBe('succeeded');
-    expect(lines).toContainEqual({
-      level: 'debug',
-      obj: { job: 'system.heartbeat' },
-      msg: 'Scheduler heartbeat',
-    });
+describe('registered jobs', () => {
+  test('the scheduler runs pm.generate every minute (the M1 heartbeat demo job is gone)', () => {
+    expect(JOBS.map((j) => [j.name, j.intervalMs])).toEqual([['pm.generate', MINUTE]]);
   });
 });

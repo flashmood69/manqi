@@ -181,7 +181,13 @@ export type PmGenerationInput = {
 };
 
 export type PmGeneration =
-  | { generate: false; reason: 'asset_inactive' | 'open_wo' | 'not_yet' }
+  | { generate: false; reason: 'asset_inactive' | 'open_wo' }
+  | {
+      generate: false;
+      reason: 'not_yet';
+      /** The next occurrence: for a floating schedule, counted from `last_closed_on`. */
+      next_due_on: string;
+    }
   | {
       generate: true;
       /** The occurrence: the WO's due date. */
@@ -213,12 +219,16 @@ export function pmGeneration(input: PmGenerationInput): PmGeneration {
       input.last_closed_on === null
         ? rule.next_due_on
         : addInterval(input.last_closed_on, rule.interval_count, rule.interval_unit);
-    if (today < addDays(due, -rule.lead_days)) return { generate: false, reason: 'not_yet' };
+    if (today < addDays(due, -rule.lead_days)) {
+      return { generate: false, reason: 'not_yet', next_due_on: due };
+    }
     return { generate: true, due_on: due, due_key: due, skipped: [], next_due_on: due };
   }
 
   const candidate = rule.next_due_on;
-  if (today < addDays(candidate, -rule.lead_days)) return { generate: false, reason: 'not_yet' };
+  if (today < addDays(candidate, -rule.lead_days)) {
+    return { generate: false, reason: 'not_yet', next_due_on: candidate };
+  }
   let due = candidate;
   const skipped: string[] = [];
   // Overdue: generate the latest occurrence due by today and skip the ones before it. Before

@@ -315,13 +315,13 @@ describe('start-up (main.ts)', () => {
       server.logs.some((l) => JSON.stringify(l).includes(secret.setting_value as string)),
     ).toBe(false);
 
-    // The scheduler started and ran its demo job.
+    // The scheduler started and ran its first job.
     await expect
       .poll(async () => {
         const row = await fresh.db
           .selectFrom('job_state')
           .select('last_status')
-          .where('job_name', '=', 'system.heartbeat')
+          .where('job_name', '=', 'pm.generate')
           .executeTakeFirst();
         return row?.last_status;
       })

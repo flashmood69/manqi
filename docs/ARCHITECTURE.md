@@ -320,11 +320,11 @@ The snapshot is replaced as a whole in IndexedDB. Technician screens always read
 - Before running, a job is claimed with one atomic `INSERT … ON CONFLICT DO UPDATE … WHERE last_started_at <= now − interval` that also sets `last_status = 'running'`. A job therefore never runs twice, even when ticks overlap or a second process is started by mistake. A job left `running` by a crash runs again when next due.
 - Afterwards `last_finished_at` and `last_status` (`succeeded` or `failed`, with `last_error` shortened to 2,000 characters) are written; the full error is logged. A failing job does not stop the others, and an error outside a job (e.g. database down) is logged and retried on the next tick.
 - The scheduler starts after the HTTP server listens and stops first on shutdown, waiting for a running tick.
-- M1 registers one demo job, `system.heartbeat` (every 5 min, only logs at debug level), to be removed when the first real periodic job exists.
+- M1 registered a demo job, `system.heartbeat`; M6 removed it when `pm.generate` became the first real job.
 
 | Job | Interval | Notes |
 |---|---|---|
-| `pm.generate` | 1 min | Calendar and meter PM. Idempotent via unique `(pm_schedule_id, due_key)` on `work_orders`. At most one open WO per schedule. |
+| `pm.generate` | 1 min | Calendar and meter PM (`src/server/jobs/pm-generate.ts`, rules in `shared/domain/pm.ts`, DECISIONS B-57, B-58). One transaction per schedule with the schedule row locked; idempotent via unique `(pm_schedule_id, due_key)` on `work_orders` (`ON CONFLICT DO NOTHING`). At most one open WO per schedule. A failing schedule is logged by id and does not stop the others; the run then ends `failed`. |
 | `telemetry.rollup` | 5 min | Recomputes the current and previous hour/day buckets with one `INSERT … SELECT … GROUP BY date_trunc(…) ON CONFLICT DO UPDATE` per period. |
 | `telemetry.retention` | daily | Deletes raw readings older than the retention window, in chunks. |
 | `inventory.low_stock` | 15 min | Notifies once per crossing below the reorder point (`low_since`). |

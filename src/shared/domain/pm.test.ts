@@ -206,6 +206,7 @@ describe('pmGeneration: fixed schedules', () => {
     expect(pmGeneration(input({ rule: r, today: '2026-11-23' }))).toEqual({
       generate: false,
       reason: 'not_yet',
+      next_due_on: '2026-12-01',
     });
     // Inside the lead days, before the anchor: the anchor itself.
     expect(pmGeneration(input({ rule: r, today: '2026-11-24' }))).toEqual({
@@ -357,6 +358,7 @@ describe('pmGeneration: floating schedules', () => {
     expect(pmGeneration(input({ rule: floating, today: '2026-11-16' }))).toEqual({
       generate: false,
       reason: 'not_yet',
+      next_due_on: '2026-11-20',
     });
     expect(pmGeneration(input({ rule: floating, today: '2026-11-17' }))).toEqual({
       generate: true,
@@ -370,7 +372,7 @@ describe('pmGeneration: floating schedules', () => {
   test('then interval after the day the previous work order was closed', () => {
     expect(
       pmGeneration(input({ rule: floating, last_closed_on: '2026-11-25', today: '2026-12-21' })),
-    ).toEqual({ generate: false, reason: 'not_yet' });
+    ).toEqual({ generate: false, reason: 'not_yet', next_due_on: '2026-12-25' });
     expect(
       pmGeneration(input({ rule: floating, last_closed_on: '2026-11-25', today: '2026-12-22' })),
     ).toEqual({

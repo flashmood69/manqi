@@ -600,3 +600,15 @@ Settles the rules B-55 left to the next-due task (`src/shared/domain/pm.ts`, `pm
 - **Missed occurrences are not stacked:** when several occurrences of a fixed schedule are already due — the job did not run, or the previous WO stayed open past the next occurrence — only the latest occurrence due by today is generated; the older ones are reported as `skipped` (the job records them in the generation's audit event). They have no work order, so the PM compliance KPI (B-18) does not count them; the audit log keeps them traceable. A floating schedule has one occurrence at a time and generates it late when overdue.
 - **Inactive assets:** decommissioned or archived assets get no new PM work (closes the M6 question of B-34). Their schedules stay and resume when the asset is back in service; occurrences passed meanwhile are skipped by the rule above.
 - **`next_due_on`:** for fixed schedules, the next occurrence not yet generated (after a generation, the occurrence after the generated one); for floating schedules, the occurrence last generated until its WO is closed.
+
+### B-58 Generated PM work orders — Proposed (2026-11-16)
+
+Settles what the `pm.generate` job (ARCHITECTURE §12) writes when B-57 says an occurrence is due (`src/server/jobs/pm-generate.ts`).
+
+- **The work order:** preventive, the schedule's site and asset, no creator (system) and no work category (B-30). Title, description and estimated minutes come from the template; priority and assignee from the schedule. `due_on` **and `planned_start_on`** are the occurrence, so PM work shows on the week calendar (B-03) and the planner can move it. It carries `pm_schedule_id`, `pm_template_id` and `due_key` (B-55). The template's checklist is copied into `wo_checklist_items` in order, with its required flags.
+- **Assignee no longer valid:** when the schedule's assignee is no longer an enabled technician of the site (disabled, role changed, site removed), the WO is generated unassigned and the audit event says `assignee_dropped: true`.
+- **Audit:** one `work_order.create` event per generated WO with actor `system`: the usual WO fields plus `pm_schedule_id`, `pm_template_id`, `due_key`, `skipped` (B-57) and `checklist_steps`.
+- **`next_due_on` is system bookkeeping:** the job updates it (after a generation, and for a floating schedule once its WO is closed: closing day + interval) without bumping the schedule's `version` and without an audit event, so it never conflicts with a manager's edit. The schedule edit API (next M6 task) must not overwrite it with a stale value.
+- **Not generated:** archived schedules, schedules of archived sites, and those of inactive assets (B-57).
+- **Failures:** each schedule runs in its own transaction. One that fails is rolled back, logged with its id only, and does not stop the others; the run then ends `failed` in `job_state` and is retried on the next run.
+- **The M1 demo job `system.heartbeat` is removed** (ARCHITECTURE §12); `pm.generate` is the scheduler's first real job.
