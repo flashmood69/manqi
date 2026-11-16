@@ -3,12 +3,14 @@
 
 import http from 'node:http';
 import https from 'node:https';
+import path from 'node:path';
 import fastifyCookie from '@fastify/cookie';
 import fastifyRateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { AppError } from '../shared/errors.ts';
 import type { LogLevel } from './config.ts';
 import type { Db } from './db/connection.ts';
+import { createLocalFileStore } from './files/store.ts';
 import { readSessionCookie, registerAuthentication } from './http/auth.ts';
 import { registerErrorHandling, sendError, sendNotFound } from './http/errors.ts';
 import { registerHealthRoutes, type SchedulerStatus } from './http/health.ts';
@@ -19,6 +21,7 @@ import { assetTypesRoutes } from './modules/asset-types/routes.ts';
 import { assetsRoutes } from './modules/assets/routes.ts';
 import { auditRoutes } from './modules/audit/routes.ts';
 import { authRoutes } from './modules/auth/routes.ts';
+import { filesRoutes } from './modules/files/routes.ts';
 import { lookupsRoutes } from './modules/lookups/routes.ts';
 import { portalRoutes } from './modules/portal/routes.ts';
 import { requestsRoutes } from './modules/requests/routes.ts';
@@ -149,6 +152,12 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(apiKeysRoutes, { prefix: '/api/v1', db: options.db });
   app.register(workOrdersRoutes, { prefix: '/api/v1', db: options.db });
   app.register(requestsRoutes, { prefix: '/api/v1', db: options.db });
+  // Uploaded files in MANQI_DATA_DIR/files (DECISIONS A-08, B-47).
+  app.register(filesRoutes, {
+    prefix: '/api/v1',
+    db: options.db,
+    files: createLocalFileStore(path.join(options.dataDir, 'files')),
+  });
   // The request portal: the only API routes that answer without a session (B-27).
   app.register(portalRoutes, {
     prefix: '/api/v1',

@@ -57,6 +57,8 @@ const EXPECTED: Record<Action, { global: boolean; cells: [Cell, Cell, Cell] }> =
   'dashboard.view': { global: false, cells: ['y', 'y', '-'] },
   'reports.view': { global: false, cells: ['y', '-', '-'] },
   'workload.view': { global: false, cells: ['y', 'own', '-'] },
+  'files.upload': { global: true, cells: ['y', 'y', 'y'] },
+  'files.view': { global: true, cells: ['y', 'y', 'y'] },
   'audit.view': { global: false, cells: ['y', '-', '-'] },
 };
 

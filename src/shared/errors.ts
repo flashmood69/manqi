@@ -46,6 +46,8 @@ export const ERROR_STATUS = {
   REQUEST_DECIDED: 409,
   /** The site PIN for portal reports without a label is missing or wrong (B-05). */
   PORTAL_PIN_WRONG: 403,
+  /** A file with this id exists with other content or from another user (B-47). */
+  FILE_ID_TAKEN: 409,
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
   /** A CSV import has invalid rows; nothing was written. `details.report` lists them. */

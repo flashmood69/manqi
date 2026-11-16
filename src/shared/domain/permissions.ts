@@ -130,6 +130,11 @@ export const PERMISSIONS = {
   'dashboard.view': STAFF_SITE,
   'reports.view': MANAGER_SITE,
   'workload.view': { ...STAFF_SITE, technician: 'own' },
+  // Files (B-47): every role uploads a file not yet attached to anything and downloads files
+  // through the per-file check (uploader, or the viewers of the record it is attached to).
+  // Not rows of PRD §13; the record a file is attached to carries the real permission.
+  'files.upload': { ...EVERYONE_SITE, scope: 'global' },
+  'files.view': { ...EVERYONE_SITE, scope: 'global' },
   // Audit log: managers read events of their own sites.
   'audit.view': MANAGER_SITE,
 } as const satisfies Record<string, Entry>;

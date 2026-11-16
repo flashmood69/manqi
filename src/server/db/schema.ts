@@ -6,6 +6,7 @@
 
 import type { ColumnType, Generated } from 'kysely';
 import type { UserRole } from '../../shared/domain/permissions.ts';
+import type { FileMimeType } from '../../shared/files.ts';
 import type { AssetKind, AssetStatus } from '../../shared/schemas/assets.ts';
 import type { LookupCategory } from '../../shared/schemas/lookups.ts';
 import type { RequestSource, RequestStatus } from '../../shared/schemas/requests.ts';
@@ -72,8 +73,6 @@ export type AuditEventsTable = {
   site_id: string | null;
   details: ColumnType<Record<string, unknown>, string | undefined, string>;
 };
-
-export type FileMimeType = 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
 
 export type FilesTable = {
   id: string;

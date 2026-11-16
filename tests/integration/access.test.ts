@@ -121,6 +121,10 @@ const ACCESS: Record<string, Access> = {
   'GET /api/v1/public/requests/:token': 'public',
   // Audit log: admins all, managers their own sites (§13 last row, B-24).
   'GET /api/v1/audit-events': ADMIN_MANAGER,
+  // Files: every role uploads; downloads are checked per file (uploader, or the viewers of
+  // the record it is attached to; B-47). Upload audit: tests/integration/files.test.ts.
+  'PUT /api/v1/files/:id': ALL,
+  'GET /api/v1/files/:id': ALL,
 };
 
 /** Calls a temporary-password user may still make (B-21). */
