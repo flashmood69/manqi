@@ -565,3 +565,14 @@ Implements AST-05 and the history panel promised by B-34 and B-35 (`src/server/m
 - **Index:** migration `0012_wo_asset_idx` adds `work_orders(asset_id)` — the composite foreign key does not index it, and at the reference workload (200,000 work orders) the history would otherwise scan the table.
 - **Screen:** *Maintenance history* on the asset page (staff only): date in the site's time zone, who ("System" for system actions), "WO-000007 Replace seal: completed" (the number links to the work order), "Status Operational → Down", "Asset archived", and the note underneath; 50 entries at a time with *Show more*; "No history yet." when empty.
 
+
+### B-55 PM templates and schedules records — Proposed (2026-11-16)
+
+Settles the records of PM-01–03 that ARCHITECTURE §7 leaves open (migration `0013_pm`).
+
+- **Templates are global**, like asset types and lookups (A-24): one task library for all sites, edited by Admins and Managers and viewed by Technicians (PRD §13 "PM templates and schedules"). A template's `name` is unique (archived templates included) and becomes the title of generated work; its `description` is copied to the WO's description.
+- **Checklist as JSON:** a template's steps are one `jsonb` array of `{ label, is_required }`, validated by the shared zod schema and copied into `wo_checklist_items` when work is generated. Editing the steps edits the template (`version`); already generated work keeps its own copy. There is no child table for template steps.
+- **Schedules** belong to one asset and its site. Calendar recurrence is `interval_count` × `interval_unit` (days/weeks/months) from `anchor_on` (the first occurrence): `fixed` occurrences are anchor + n × interval, `floating` ones count from the completion of the previous work. `next_due_on` is the next occurrence; work is generated `lead_days` before it. `priority` and `assignee_id` go to generated work. The exact rules (month-end, DST, missed runs) are the next-due task of M6.
+- **Meter triggers come in M13:** `trigger_type` only allows `calendar` for now; M13 adds `meter` and its columns.
+- **Traceability (PM-02):** generated work stores `pm_schedule_id`, `pm_template_id` (the template it was made from, even if the schedule's template changes later) and `due_key` (the occurrence; the due date `YYYY-MM-DD` for calendar PM). All three are set together, only on preventive work; manual preventive work has none. The unique `(pm_schedule_id, due_key)` makes generation idempotent (ARCHITECTURE §12).
+- **Not in the schema:** "at most one open WO per schedule" is a rule of `shared/domain/pm.ts`, not an index, until that task settles which statuses count as open.

@@ -14,6 +14,7 @@ import * as m0009 from './0009_labor_checklist_results.ts';
 import * as m0010 from './0010_failure_codes.ts';
 import * as m0011 from './0011_parent_wo.ts';
 import * as m0012 from './0012_wo_asset_idx.ts';
+import * as m0013 from './0013_pm.ts';
 
 export const migrations: Record<string, Migration> = {
   '0001_platform': m0001,
@@ -28,4 +29,5 @@ export const migrations: Record<string, Migration> = {
   '0010_failure_codes': m0010,
   '0011_parent_wo': m0011,
   '0012_wo_asset_idx': m0012,
+  '0013_pm': m0013,
 };

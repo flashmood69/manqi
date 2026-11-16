@@ -6,7 +6,12 @@ import {
   isUniqueViolation,
 } from '../../../src/server/db/errors.ts';
 import { migrateToLatest, pendingMigrations } from '../../../src/server/db/migrate.ts';
-import type { WorkOrdersTable, WorkRequestsTable } from '../../../src/server/db/schema.ts';
+import type {
+  PmSchedulesTable,
+  PmTemplatesTable,
+  WorkOrdersTable,
+  WorkRequestsTable,
+} from '../../../src/server/db/schema.ts';
 import { newId } from '../../../src/shared/ids.ts';
 import {
   FACTORY_NOW,
@@ -18,6 +23,8 @@ import {
   insertChecklistItem,
   insertFile,
   insertLookup,
+  insertPmSchedule,
+  insertPmTemplate,
   insertRequestRoute,
   insertSession,
   insertSite,
@@ -48,6 +55,7 @@ const ALL_MIGRATIONS = [
   '0010_failure_codes',
   '0011_parent_wo',
   '0012_wo_asset_idx',
+  '0013_pm',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -86,6 +94,8 @@ describe('0001_platform', () => {
       'files',
       'job_state',
       'lookups',
+      'pm_schedules',
+      'pm_templates',
       'request_routes',
       'sessions',
       'settings',
@@ -124,6 +134,13 @@ describe('0001_platform', () => {
       'lookups_category_code_key',
       'lookups_list_idx',
       'lookups_op_id_key',
+      'pm_schedules_asset_idx',
+      'pm_schedules_due_idx',
+      'pm_schedules_id_site_key',
+      'pm_schedules_op_id_key',
+      'pm_schedules_site_idx',
+      'pm_templates_name_key',
+      'pm_templates_op_id_key',
       'request_routes_user_idx',
       'sessions_expires_idx',
       'sessions_token_hash_key',
@@ -146,6 +163,7 @@ describe('0001_platform', () => {
       'work_orders_number_key',
       'work_orders_op_id_key',
       'work_orders_parent_idx',
+      'work_orders_pm_due_key',
       'work_orders_request_id_key',
       'work_orders_site_planned_idx',
       'work_orders_site_status_idx',
@@ -1390,5 +1408,230 @@ describe('0011_parent_wo', () => {
       (e: unknown) => e,
     );
     expect(isForeignKeyViolation(err, 'work_orders_parent_fkey')).toBe(true);
+  });
+});
+
+describe('0013_pm', () => {
+  const UNKNOWN_ID = '019a8c7e-0000-7000-8000-0000000000fc';
+
+  /** Awaits `insert` and returns the error it throws, or null. */
+  async function failure(insert: Promise<unknown>): Promise<unknown> {
+    return insert.then(
+      () => null,
+      (e: unknown) => e,
+    );
+  }
+
+  test('pm_templates: defaults; checklist is an array; name and op_id unique', async () => {
+    const template = await insertPmTemplate(fresh.db);
+    expect(template).toMatchObject({
+      description: '',
+      checklist: [],
+      estimated_minutes: null,
+      version: 1,
+      archived_at: null,
+      op_id: null,
+    });
+    const steps = [
+      { label: 'Check the seal', is_required: true },
+      { label: 'Grease the bearing', is_required: false },
+    ];
+    const withSteps = await insertPmTemplate(fresh.db, {
+      checklist: JSON.stringify(steps),
+      estimated_minutes: 45,
+    });
+    expect(withSteps).toMatchObject({ checklist: steps, estimated_minutes: 45 });
+
+    const checks: [Partial<Insertable<PmTemplatesTable>>, string][] = [
+      [{ name: '' }, 'pm_templates_name_check'],
+      [{ checklist: JSON.stringify({ label: 'x' }) }, 'pm_templates_checklist_check'],
+      [{ estimated_minutes: -1 }, 'pm_templates_estimated_minutes_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(insertPmTemplate(fresh.db, overrides));
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+
+    // Names stay unique across archived templates too.
+    const opId = newId();
+    const archived = await insertPmTemplate(fresh.db, { op_id: opId, archived_at: FACTORY_NOW });
+    const uniques: [Partial<Insertable<PmTemplatesTable>>, string][] = [
+      [{ name: template.name }, 'pm_templates_name_key'],
+      [{ name: archived.name }, 'pm_templates_name_key'],
+      [{ op_id: opId }, 'pm_templates_op_id_key'],
+    ];
+    for (const [overrides, constraint] of uniques) {
+      const err = await failure(insertPmTemplate(fresh.db, overrides));
+      expect(isUniqueViolation(err, constraint), constraint).toBe(true);
+    }
+  });
+
+  test('pm_schedules: defaults; known values; references exist', async () => {
+    const site = await insertSite(fresh.db);
+    const asset = await insertAsset(fresh.db, { site_id: site.id });
+    const template = await insertPmTemplate(fresh.db);
+    const tech = await insertUser(fresh.db, { role: 'technician' });
+    const refs = { site_id: site.id, asset_id: asset.id, template_id: template.id };
+    expect(await insertPmSchedule(fresh.db, refs)).toMatchObject({
+      trigger_type: 'calendar',
+      recurrence: 'fixed',
+      interval_count: 1,
+      interval_unit: 'months',
+      anchor_on: '2026-12-01',
+      next_due_on: '2026-12-01',
+      lead_days: 0,
+      priority: 'medium',
+      assignee_id: null,
+      version: 1,
+      archived_at: null,
+      op_id: null,
+    });
+    expect(
+      await insertPmSchedule(fresh.db, {
+        ...refs,
+        recurrence: 'floating',
+        interval_count: 2,
+        interval_unit: 'weeks',
+        lead_days: 3,
+        priority: 'high',
+        assignee_id: tech.id,
+      }),
+    ).toMatchObject({
+      recurrence: 'floating',
+      interval_count: 2,
+      interval_unit: 'weeks',
+      lead_days: 3,
+      priority: 'high',
+      assignee_id: tech.id,
+    });
+    expect(
+      (await insertPmSchedule(fresh.db, { ...refs, interval_unit: 'days' })).interval_unit,
+    ).toBe('days');
+
+    const checks: [Partial<Insertable<PmSchedulesTable>>, string][] = [
+      [{ trigger_type: 'meter' as never }, 'pm_schedules_trigger_type_check'],
+      [{ recurrence: 'once' as never }, 'pm_schedules_recurrence_check'],
+      [{ interval_count: 0 }, 'pm_schedules_interval_count_check'],
+      [{ interval_unit: 'years' as never }, 'pm_schedules_interval_unit_check'],
+      [{ lead_days: -1 }, 'pm_schedules_lead_days_check'],
+      [{ priority: 'urgent' as never }, 'pm_schedules_priority_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(insertPmSchedule(fresh.db, { ...refs, ...overrides }));
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+
+    const opId = newId();
+    await insertPmSchedule(fresh.db, { ...refs, op_id: opId });
+    expect(
+      isUniqueViolation(
+        await failure(insertPmSchedule(fresh.db, { ...refs, op_id: opId })),
+        'pm_schedules_op_id_key',
+      ),
+    ).toBe(true);
+
+    const fks: [Partial<Insertable<PmSchedulesTable>>, string][] = [
+      [{ site_id: UNKNOWN_ID }, 'pm_schedules_site_id_fkey'],
+      [{ template_id: UNKNOWN_ID }, 'pm_schedules_template_id_fkey'],
+      [{ assignee_id: UNKNOWN_ID }, 'pm_schedules_assignee_id_fkey'],
+      [{ asset_id: UNKNOWN_ID }, 'pm_schedules_asset_fkey'],
+    ];
+    for (const [overrides, constraint] of fks) {
+      const err = await failure(insertPmSchedule(fresh.db, { ...refs, ...overrides }));
+      expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
+    }
+  });
+
+  test('pm_schedules: the asset must be in the same site', async () => {
+    const site = await insertSite(fresh.db);
+    const other = await insertSite(fresh.db);
+    const asset = await insertAsset(fresh.db, { site_id: other.id });
+    const template = await insertPmTemplate(fresh.db);
+    const err = await failure(
+      insertPmSchedule(fresh.db, {
+        site_id: site.id,
+        asset_id: asset.id,
+        template_id: template.id,
+      }),
+    );
+    expect(isForeignKeyViolation(err, 'pm_schedules_asset_fkey')).toBe(true);
+  });
+
+  test('work_orders: generated PM work is unique per schedule and due key', async () => {
+    const site = await insertSite(fresh.db);
+    const asset = await insertAsset(fresh.db, { site_id: site.id });
+    const template = await insertPmTemplate(fresh.db);
+    const schedule = await insertPmSchedule(fresh.db, {
+      site_id: site.id,
+      asset_id: asset.id,
+      template_id: template.id,
+    });
+    const pm = {
+      site_id: site.id,
+      asset_id: asset.id,
+      kind: 'preventive' as const,
+      pm_schedule_id: schedule.id,
+      pm_template_id: template.id,
+    };
+    expect(await insertWorkOrder(fresh.db, { ...pm, due_key: '2026-12-01' })).toMatchObject({
+      pm_schedule_id: schedule.id,
+      pm_template_id: template.id,
+      due_key: '2026-12-01',
+    });
+    expect((await insertWorkOrder(fresh.db, { ...pm, due_key: '2027-01-01' })).due_key).toBe(
+      '2027-01-01',
+    );
+    expect(
+      isUniqueViolation(
+        await failure(insertWorkOrder(fresh.db, { ...pm, due_key: '2026-12-01' })),
+        'work_orders_pm_due_key',
+      ),
+    ).toBe(true);
+    // Manual work, preventive or not, has none of the PM columns.
+    expect(await insertWorkOrder(fresh.db, { site_id: site.id, kind: 'preventive' })).toMatchObject(
+      { pm_schedule_id: null, pm_template_id: null, due_key: null },
+    );
+  });
+
+  test('work_orders: PM columns together, on preventive work, of the same site', async () => {
+    const site = await insertSite(fresh.db);
+    const other = await insertSite(fresh.db);
+    const asset = await insertAsset(fresh.db, { site_id: site.id });
+    const template = await insertPmTemplate(fresh.db);
+    const schedule = await insertPmSchedule(fresh.db, {
+      site_id: site.id,
+      asset_id: asset.id,
+      template_id: template.id,
+    });
+    const full = {
+      kind: 'preventive' as const,
+      pm_schedule_id: schedule.id,
+      pm_template_id: template.id,
+      due_key: '2026-12-01',
+    };
+    const checks: Partial<Insertable<WorkOrdersTable>>[] = [
+      { ...full, kind: 'corrective' },
+      { ...full, due_key: null },
+      { ...full, pm_template_id: null },
+      { ...full, pm_schedule_id: null },
+      { ...full, due_key: '' },
+      { kind: 'preventive', due_key: '2026-12-01' },
+    ];
+    for (const overrides of checks) {
+      const err = await failure(insertWorkOrder(fresh.db, { site_id: site.id, ...overrides }));
+      expect(isCheckViolation(err, 'work_orders_pm_check'), JSON.stringify(overrides)).toBe(true);
+    }
+
+    const fks: [Partial<Insertable<WorkOrdersTable>>, string][] = [
+      [{ site_id: other.id }, 'work_orders_pm_schedule_fkey'],
+      [{ pm_schedule_id: UNKNOWN_ID }, 'work_orders_pm_schedule_fkey'],
+      [{ pm_template_id: UNKNOWN_ID }, 'work_orders_pm_template_id_fkey'],
+    ];
+    for (const [overrides, constraint] of fks) {
+      const err = await failure(
+        insertWorkOrder(fresh.db, { site_id: site.id, ...full, ...overrides }),
+      );
+      expect(isForeignKeyViolation(err, constraint), constraint).toBe(true);
+    }
   });
 });

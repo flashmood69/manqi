@@ -9,6 +9,7 @@ import type { UserRole } from '../../shared/domain/permissions.ts';
 import type { FileMimeType } from '../../shared/files.ts';
 import type { AssetKind, AssetStatus } from '../../shared/schemas/assets.ts';
 import type { LookupCategory } from '../../shared/schemas/lookups.ts';
+import type { PmIntervalUnit, PmRecurrence, PmTriggerType } from '../../shared/schemas/pm.ts';
 import type { RequestSource, RequestStatus } from '../../shared/schemas/requests.ts';
 import type {
   ChecklistResult,
@@ -41,6 +42,8 @@ export type Database = {
   work_orders: WorkOrdersTable;
   wo_checklist_items: WoChecklistItemsTable;
   wo_events: WoEventsTable;
+  pm_templates: PmTemplatesTable;
+  pm_schedules: PmSchedulesTable;
 };
 
 export type SettingsTable = {
@@ -314,6 +317,11 @@ export type WorkOrdersTable = {
   failure_remedy_id: WithDefault<string | null>;
   /** The closed WO this one follows up, in the same site (0011, B-53). */
   parent_wo_id: WithDefault<string | null>;
+  /** Generated PM work (0013, B-55): its schedule (same site), template and occurrence
+   * (`due_key`, the due date for calendar PM). All three or none; unique per schedule. */
+  pm_schedule_id: WithDefault<string | null>;
+  pm_template_id: WithDefault<string | null>;
+  due_key: WithDefault<string | null>;
   version: WithDefault<number>;
   created_at: WithDefault<Date>;
   updated_at: WithDefault<Date>;
@@ -359,4 +367,45 @@ export type WoEventsTable = {
   value: WithDefault<number | null>;
   occurred_at: Date;
   created_at: WithDefault<Date>;
+};
+
+/** Reusable PM task content, global like asset types (0013, B-55). */
+export type PmTemplatesTable = {
+  id: string;
+  op_id: WithDefault<string | null>;
+  /** Unique, archived rows included; the title of generated work. */
+  name: string;
+  description: WithDefault<string>;
+  /** JSON array of `{ label, is_required }`, validated by the shared zod schema; written as JSON text. */
+  checklist: ColumnType<unknown[], string | undefined, string>;
+  estimated_minutes: number | null;
+  version: WithDefault<number>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+  archived_at: Date | null;
+};
+
+/** A recurring PM of one asset (0013, B-55). */
+export type PmSchedulesTable = {
+  id: string;
+  op_id: WithDefault<string | null>;
+  site_id: string;
+  /** Same site as the schedule (composite foreign key). */
+  asset_id: string;
+  template_id: string;
+  trigger_type: WithDefault<PmTriggerType>;
+  recurrence: PmRecurrence;
+  interval_count: number;
+  interval_unit: PmIntervalUnit;
+  /** `YYYY-MM-DD`: the first occurrence. */
+  anchor_on: string;
+  /** `YYYY-MM-DD`. */
+  next_due_on: string;
+  lead_days: WithDefault<number>;
+  priority: WithDefault<WoPriority>;
+  assignee_id: string | null;
+  version: WithDefault<number>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+  archived_at: Date | null;
 };

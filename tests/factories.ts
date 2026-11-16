@@ -14,6 +14,8 @@ import type {
   FilesTable,
   JobStateTable,
   LookupsTable,
+  PmSchedulesTable,
+  PmTemplatesTable,
   RequestRoutesTable,
   SessionsTable,
   SettingsTable,
@@ -356,6 +358,46 @@ export async function insertWoEvent(
       body: note ? `Note ${unique()}` : null,
       occurred_at: FACTORY_NOW,
       created_at: FACTORY_NOW,
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertPmTemplate(
+  db: Db,
+  overrides: Partial<Insertable<PmTemplatesTable>> = {},
+): Promise<Selectable<PmTemplatesTable>> {
+  return db
+    .insertInto('pm_templates')
+    .values({
+      id: newId(),
+      name: `Template ${unique()}`,
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...overrides,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+/** A fixed monthly calendar schedule from 2026-12-01 by default. */
+export async function insertPmSchedule(
+  db: Db,
+  values: Pick<Insertable<PmSchedulesTable>, 'site_id' | 'asset_id' | 'template_id'> &
+    Partial<Insertable<PmSchedulesTable>>,
+): Promise<Selectable<PmSchedulesTable>> {
+  return db
+    .insertInto('pm_schedules')
+    .values({
+      id: newId(),
+      recurrence: 'fixed',
+      interval_count: 1,
+      interval_unit: 'months',
+      anchor_on: '2026-12-01',
+      next_due_on: '2026-12-01',
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
       ...values,
     })
     .returningAll()
