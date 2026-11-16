@@ -47,6 +47,8 @@ const EXPECTED: Record<Action, { global: boolean; cells: [Cell, Cell, Cell] }> =
   'work_orders.plan': { global: false, cells: ['y', '-', '-'] },
   'work_orders.execute': { global: false, cells: ['y', 'assigned', '-'] },
   'work_orders.verify': { global: false, cells: ['y', '-', '-'] },
+  'pm_templates.manage': { global: true, cells: ['y', '-', '-'] },
+  'pm_templates.view': { global: true, cells: ['y', 'y', '-'] },
   'pm.manage': { global: false, cells: ['y', '-', '-'] },
   'pm.view': { global: false, cells: ['y', 'y', '-'] },
   'parts.manage': { global: false, cells: ['y', '-', '-'] },

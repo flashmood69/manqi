@@ -119,6 +119,9 @@ export const PERMISSIONS = {
   'work_orders.execute': { ...STAFF_SITE, technician: 'assigned' },
   'work_orders.verify': MANAGER_SITE,
   // PM, parts, sensors: manage vs view. Consuming parts is part of work_orders.execute.
+  // PM templates are global (B-55, B-56): Admins and Managers edit them, staff read them.
+  'pm_templates.manage': { ...ADMIN_ONLY, manager: 'allow' },
+  'pm_templates.view': { ...STAFF_SITE, scope: 'global' },
   'pm.manage': MANAGER_SITE,
   'pm.view': STAFF_SITE,
   'parts.manage': MANAGER_SITE,

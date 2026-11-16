@@ -23,6 +23,7 @@ import { auditRoutes } from './modules/audit/routes.ts';
 import { authRoutes } from './modules/auth/routes.ts';
 import { filesRoutes } from './modules/files/routes.ts';
 import { lookupsRoutes } from './modules/lookups/routes.ts';
+import { pmRoutes } from './modules/pm/routes.ts';
 import { portalRoutes } from './modules/portal/routes.ts';
 import { requestsRoutes } from './modules/requests/routes.ts';
 import { setupRoutes } from './modules/setup/routes.ts';
@@ -152,6 +153,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(apiKeysRoutes, { prefix: '/api/v1', db: options.db });
   app.register(workOrdersRoutes, { prefix: '/api/v1', db: options.db });
   app.register(requestsRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(pmRoutes, { prefix: '/api/v1', db: options.db });
   // Uploaded files in MANQI_DATA_DIR/files (DECISIONS A-08, B-47).
   app.register(filesRoutes, {
     prefix: '/api/v1',

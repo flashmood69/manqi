@@ -145,7 +145,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 **PRD:** PM-01 (calendar), PM-02–04.
 
 - [x] Migration: `pm_templates`, `pm_schedules`; unique `(pm_schedule_id, due_key)` on `work_orders`.
-- [ ] Templates with checklist, estimated minutes.
+- [x] Templates with checklist, estimated minutes. (DECISIONS B-56: `/api/v1/pm-templates`, global actions `pm_templates.manage`/`.view`, `/pm/templates` screen.)
 - [ ] `shared/domain/pm.ts`: next-due calculation for fixed and floating calendar intervals (days/weeks/months, site time zone, DST, month-end) and lead days; "one open WO per schedule" rule; 100% tested including DST and missed runs.
 - [ ] `pm.generate` job: idempotent WO generation copying checklist; assignee/priority from schedule.
 - [ ] PM schedule UI (per asset and global list with next due); forecast of next 90 days.

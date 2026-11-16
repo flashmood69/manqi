@@ -576,3 +576,15 @@ Settles the records of PM-01–03 that ARCHITECTURE §7 leaves open (migration `
 - **Meter triggers come in M13:** `trigger_type` only allows `calendar` for now; M13 adds `meter` and its columns.
 - **Traceability (PM-02):** generated work stores `pm_schedule_id`, `pm_template_id` (the template it was made from, even if the schedule's template changes later) and `due_key` (the occurrence; the due date `YYYY-MM-DD` for calendar PM). All three are set together, only on preventive work; manual preventive work has none. The unique `(pm_schedule_id, due_key)` makes generation idempotent (ARCHITECTURE §12).
 - **Not in the schema:** "at most one open WO per schedule" is a rule of `shared/domain/pm.ts`, not an index, until that task settles which statuses count as open.
+
+### B-56 PM templates in practice — Proposed (2026-11-16)
+
+Implements PM-03 on top of B-55 (`src/server/modules/pm`, `src/web/features/pm`).
+
+- **API:** `GET /pm-templates` (search by name, `include_archived`, ordered by name; CSV/JSON export with `name, description, estimated_minutes, checklist` (JSON), `archived`), `GET /pm-templates/:id`, `POST /pm-templates` (`op_id`; a retry returns the template it created), `PATCH /pm-templates/:id` (`version`), `POST /pm-templates/:id/archive` and `/restore` (repeating changes nothing).
+- **Permissions:** two global matrix actions, because templates have no site: `pm_templates.manage` (Admins and Managers of any site) and `pm_templates.view` (Admins, Managers, Technicians). Requesters have neither (PRD §13 "PM templates and schedules": ✓ ✓ view –). Schedules keep the site-scoped `pm.manage` / `pm.view`.
+- **Limits (technical guards, not product rules):** name 1–200 characters, description up to 4,000, at most 100 checklist steps of 1–500 characters each (the work-order step limit), estimated minutes 0–60,000 (the work-order limit) or empty.
+- **Editing:** sending `checklist` replaces every step; steps can be removed, unlike work-order steps (B-42), because generated work keeps its own copy (B-55). A name used by another template, archived ones included, is `409 NAME_TAKEN`.
+- **Archiving** a template that an active (not archived) schedule uses is refused with `409 TEMPLATE_IN_USE` (`details.schedule_count`): the schedule would keep generating work from it. Archive the schedules or give them another template first.
+- **Audit:** `pm_template.create` (all fields), `pm_template.update` (changed fields only; an edit that changes nothing writes nothing), `pm_template.archive`, `pm_template.restore`.
+- **Screen:** *Preventive maintenance › PM templates* (`/pm/templates`, linked from the `/pm` start page until the schedule list of the next tasks replaces it): list with step count, estimated minutes and status; *Show archived*; export; a dialog with name, description, estimated minutes and the checklist editor (add, move up/down, remove, "Required to complete"). Technicians open the same dialog read-only. The PM navigation entry is shown to staff only.

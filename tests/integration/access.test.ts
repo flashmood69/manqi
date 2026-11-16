@@ -58,6 +58,13 @@ const ACCESS: Record<string, Access> = {
   'PATCH /api/v1/asset-types/:id': ADMIN_MANAGER,
   'POST /api/v1/asset-types/:id/archive': ADMIN_MANAGER,
   'POST /api/v1/asset-types/:id/restore': ADMIN_MANAGER,
+  // PM templates: global; staff read, admins and managers change them (§13 PM row, B-56).
+  'GET /api/v1/pm-templates': STAFF,
+  'GET /api/v1/pm-templates/:id': STAFF,
+  'POST /api/v1/pm-templates': ADMIN_MANAGER,
+  'PATCH /api/v1/pm-templates/:id': ADMIN_MANAGER,
+  'POST /api/v1/pm-templates/:id/archive': ADMIN_MANAGER,
+  'POST /api/v1/pm-templates/:id/restore': ADMIN_MANAGER,
   // Assets: everyone reads within their sites (requesters code and name only); admins and
   // managers of the site change them (§13 rows 3–4, B-33).
   'GET /api/v1/assets': ALL,
@@ -461,6 +468,7 @@ async function recordSite(entityType: string, entityId: string | null): Promise<
     }
     case 'lookup':
     case 'asset_type':
+    case 'pm_template':
     case 'user':
     case 'api_key':
     case 'file':
@@ -603,6 +611,34 @@ describe('every change is audited (M2 "done when", M5 audit coverage review)', (
       manager,
       'POST',
       `/api/v1/asset-types/${type.id}/restore`,
+    );
+
+    // PM templates (by a manager).
+    const template = await expectAudited<{ id: string }>(
+      'pm_template.create',
+      manager,
+      'POST',
+      '/api/v1/pm-templates',
+      { op_id: newId(), name: 'Audited template' },
+    );
+    await expectAudited(
+      'pm_template.update',
+      manager,
+      'PATCH',
+      `/api/v1/pm-templates/${template.id}`,
+      { version: 1, name: 'Audited template 2' },
+    );
+    await expectAudited(
+      'pm_template.archive',
+      manager,
+      'POST',
+      `/api/v1/pm-templates/${template.id}/archive`,
+    );
+    await expectAudited(
+      'pm_template.restore',
+      manager,
+      'POST',
+      `/api/v1/pm-templates/${template.id}/restore`,
     );
 
     // Assets (by a manager of site A).

@@ -56,7 +56,13 @@ const assets: Section = {
   milestone: 'M3',
   anyOf: ['assets.view'],
 };
-const pm: Section = { path: '/pm', label: 'nav.pm', icon: CalendarClock, milestone: 'M6' };
+const pm: Section = {
+  path: '/pm',
+  label: 'nav.pm',
+  icon: CalendarClock,
+  milestone: 'M6',
+  anyOf: ['pm_templates.view', 'pm.view'],
+};
 const parts: Section = { path: '/parts', label: 'nav.parts', icon: Package, milestone: 'M7' };
 const alerts: Section = { path: '/alerts', label: 'nav.alerts', icon: BellRing, milestone: 'M13' };
 const reports: Section = {

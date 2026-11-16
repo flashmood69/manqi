@@ -12,6 +12,7 @@ import { AppShell } from './components/AppShell.tsx';
 import { AssetDetailPage } from './features/assets/AssetDetailPage.tsx';
 import { AssetsPage } from './features/assets/AssetsPage.tsx';
 import { ScanPage } from './features/assets/ScanPage.tsx';
+import { PmPage, PmTemplatesPage } from './features/pm/PmTemplatesPage.tsx';
 import {
   PublicLabelPage,
   PublicRequestPage,
@@ -36,6 +37,7 @@ const PAGES: Record<string, RouteObject['element']> = {
   '/work-orders': <WorkOrdersPage />,
   '/my-work': <MyWorkPage />,
   '/admin': <AdminPage />,
+  '/pm': <PmPage />,
 };
 
 export const routes: RouteObject[] = [
@@ -74,6 +76,7 @@ export const routes: RouteObject[] = [
           })),
           { path: '/assets/:id', element: <AssetDetailPage /> },
           { path: '/work-orders/:id', element: <WorkOrderDetailPage /> },
+          { path: '/pm/templates', element: <PmTemplatesPage /> },
           { path: '/requests/new', element: <NewRequestPage /> },
           { path: '/requests/:id', element: <RequestDetailPage /> },
           { path: '/admin/users', element: <UsersPage /> },
