@@ -48,6 +48,7 @@ export async function workOrdersRoutes(app: FastifyInstance, options: { db: Db }
     return sendExport(reply, {
       now: request.now,
       name: 'work-orders',
+      context: { db, user, title: 'Work orders', query },
       format: query.format,
       items,
       csv: await workOrderCsv(db),

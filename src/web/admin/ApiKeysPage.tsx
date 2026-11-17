@@ -23,6 +23,7 @@ import {
 import { api } from '../lib/api.ts';
 import { useSession } from '../session.tsx';
 import { saveErrorMessage } from './errors.ts';
+import { ExportButtons } from './ImportExport.tsx';
 
 const KEYS_KEY = ['api-keys'] as const;
 
@@ -250,6 +251,9 @@ export function ApiKeysPage() {
         />
         {t('api_keys.show_revoked')}
       </label>
+      <div className="mt-4">
+        <ExportButtons path={`/api-keys?include_revoked=${showRevoked}`} />
+      </div>
 
       {keys.isPending && <p className="mt-6 text-muted-foreground">{t('common.loading')}</p>}
       {keys.isError && (

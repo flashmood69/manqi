@@ -24,6 +24,7 @@ export async function lookupsRoutes(app: FastifyInstance, options: { db: Db }): 
     return sendExport(reply, {
       now: request.now,
       name: 'lookups',
+      context: { db, user, title: 'Lookups', query },
       format: query.format,
       items,
       csv: {

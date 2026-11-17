@@ -192,7 +192,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] `shared/domain/kpi.ts`: PM compliance, MTTR (with on-hold exclusion), backlog, workload, planned share — 100% tested against hand-calculated fixtures. (DECISIONS B-71; B-51 decided as c.)
 - [x] Operations dashboard (open WOs by priority, overdue PM, asset status, recent alerts placeholder) with site filter. (DECISIONS B-72: `GET /api/v1/dashboard`, `/`.)
 - [x] Report pages: PM compliance trend, MTTR by asset/location, technician workload, backlog aging, asset history. (DECISIONS B-73: `/api/v1/reports/*`, `/reports`.)
-- [ ] CSV and JSON export for every list and report (permission-filtered, with period/filter header in CSV comment row or metadata).
+- [x] CSV and JSON export for every list and report (permission-filtered, with period/filter header in CSV comment row or metadata). (DECISIONS B-74.)
 - [ ] PDF generation (pdfmake) for the reports in B-16.
 
 **Done when:** fixture-based reconciliation tests pass; a 2,000-row PDF renders in < 10 s.

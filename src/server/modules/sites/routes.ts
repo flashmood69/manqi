@@ -32,6 +32,7 @@ export async function sitesRoutes(app: FastifyInstance, options: { db: Db }): Pr
     return sendExport(reply, {
       now: request.now,
       name: 'sites',
+      context: { db, user, title: 'Sites', query },
       format: query.format,
       items,
       csv: { header: [...SITE_COLUMNS], row: (s) => [s.code, s.name, s.time_zone] },

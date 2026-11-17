@@ -120,6 +120,7 @@ describe('GET /api/v1/pm-templates', () => {
     const json = await req('GET', '/api/v1/pm-templates?q=CSV%20pump&format=json', manager);
     expect(json.statusCode).toBe(200);
     expect(json.json()).toEqual({
+      meta: expect.objectContaining({ title: 'PM templates', filters: expect.any(Object) }),
       items: [expect.objectContaining({ name: 'CSV pump check', checklist: [SEAL] })],
     });
   });

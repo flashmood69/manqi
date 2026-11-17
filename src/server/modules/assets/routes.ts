@@ -87,6 +87,7 @@ export async function assetsRoutes(
     return sendExport(reply, {
       now: request.now,
       name: 'assets',
+      context: { db, user, title: 'Assets', query },
       format: query.format,
       items: staffItems,
       csv,

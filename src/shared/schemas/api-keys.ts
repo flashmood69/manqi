@@ -1,7 +1,7 @@
 // /api/v1/api-keys: device keys, Admin only (ARCHITECTURE §9, DECISIONS A-23, B-25).
 
 import { z } from 'zod';
-import { textSchema } from './common.ts';
+import { exportFormatSchema, textSchema } from './common.ts';
 
 /** An API key as listed. The secret is never stored; only its SHA-256. */
 export type ApiKey = {
@@ -39,6 +39,7 @@ export const createApiKeySchema = z.object({
 export type CreateApiKey = z.infer<typeof createApiKeySchema>;
 
 export const apiKeyListQuerySchema = z.object({
+  format: exportFormatSchema,
   include_revoked: z
     .enum(['true', 'false'])
     .default('false')

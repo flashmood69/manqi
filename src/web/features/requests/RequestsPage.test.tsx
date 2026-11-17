@@ -200,6 +200,8 @@ describe('request lists', () => {
     expect(await screen.findByRole('link', { name: 'RQ-000042' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'RQ-000044' })).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'Reported by' })).toBeNull();
+    // Requesters cannot export (PRD §13, B-74).
+    expect(screen.queryByRole('link', { name: 'Export CSV' })).toBeNull();
   });
 
   test('managers start on the queue of new requests and can switch to all', async () => {
@@ -243,6 +245,10 @@ describe('request lists', () => {
     await screen.findByRole('link', { name: 'RQ-000042' });
     expect(screen.queryByRole('tab', { name: 'Routed to me' })).toBeNull();
     expect(requests.some((r) => r.url.includes('routed='))).toBe(false);
+    // Staff export the list they see.
+    expect(screen.getByRole('link', { name: 'Export CSV' }).getAttribute('href')).toBe(
+      '/api/v1/work-requests?format=csv',
+    );
   });
 });
 

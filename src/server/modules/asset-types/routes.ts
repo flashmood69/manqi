@@ -33,6 +33,7 @@ export async function assetTypesRoutes(app: FastifyInstance, options: { db: Db }
     return sendExport(reply, {
       now: request.now,
       name: 'asset-types',
+      context: { db, user, title: 'Asset types', query },
       format: query.format,
       items,
       csv: {

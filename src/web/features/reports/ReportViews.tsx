@@ -16,6 +16,7 @@ import type {
   WorkloadReport,
 } from '../../../shared/schemas/reports.ts';
 import { WO_PRIORITIES, woNumber } from '../../../shared/schemas/work-orders.ts';
+import { ExportButtons } from '../../admin/ImportExport.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Input, Label } from '../../components/ui/input.tsx';
 import {
@@ -39,7 +40,8 @@ export type Filters = { from: string; to: string; siteId: string };
 
 function query(path: string, params: Record<string, string>): string {
   const search = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== ''));
-  return `${path}?${search.toString()}`;
+  const text = search.toString();
+  return text ? `${path}?${text}` : path;
 }
 
 function periodParams(f: Filters): Record<string, string> {
@@ -72,15 +74,17 @@ function minutes(value: number | null): string {
 // --- PM compliance trend ------------------------------------------------------------------
 
 export function PmTrendView({ filters }: { filters: Filters }) {
-  const report = useReport<PmTrendReport>(
-    query('/reports/pm-compliance-trend', periodParams(filters)),
-  );
+  const path = query('/reports/pm-compliance-trend', periodParams(filters));
+  const report = useReport<PmTrendReport>(path);
   const data = report.data;
   return (
     <>
       <p className="mt-4 max-w-3xl text-sm text-muted-foreground">
         {t('reports.pm_trend_explained', { grace: data?.grace_days ?? 3 })}
       </p>
+      <div className="mt-4">
+        <ExportButtons path={path} />
+      </div>
       <Status isError={report.isError} isPending={report.isPending} />
       {data && (
         <Table className="mt-4">
@@ -149,11 +153,15 @@ export function MttrView({
   group: MttrGroup;
   onGroup: (group: MttrGroup) => void;
 }) {
-  const report = useReport<MttrReport>(query('/reports/mttr', { ...periodParams(filters), group }));
+  const path = query('/reports/mttr', { ...periodParams(filters), group });
+  const report = useReport<MttrReport>(path);
   const data = report.data;
   return (
     <>
       <p className="mt-4 max-w-3xl text-sm text-muted-foreground">{t('reports.mttr_explained')}</p>
+      <div className="mt-4">
+        <ExportButtons path={path} />
+      </div>
       <fieldset className="mt-4 flex gap-1">
         <legend className="sr-only">{t('reports.group_by')}</legend>
         {(['asset', 'location'] as const).map((g) => (
@@ -210,13 +218,17 @@ export function MttrView({
 // --- Technician workload ------------------------------------------------------------------
 
 export function WorkloadView({ filters }: { filters: Filters }) {
-  const report = useReport<WorkloadReport>(query('/reports/workload', periodParams(filters)));
+  const path = query('/reports/workload', periodParams(filters));
+  const report = useReport<WorkloadReport>(path);
   const data = report.data;
   return (
     <>
       <p className="mt-4 max-w-3xl text-sm text-muted-foreground">
         {t('reports.workload_explained')}
       </p>
+      <div className="mt-4">
+        <ExportButtons path={path} />
+      </div>
       <Status isError={report.isError} isPending={report.isPending} />
       {data && data.rows.length === 0 && (
         <p className="mt-4 text-muted-foreground">{t('reports.no_technicians')}</p>
@@ -267,6 +279,9 @@ export function BacklogView({ siteId }: { siteId: string }) {
       <p className="mt-4 max-w-3xl text-sm text-muted-foreground">
         {t('dashboard.open_work_explained')}
       </p>
+      <div className="mt-4">
+        <ExportButtons path={query('/reports/backlog', { site_id: siteId })} />
+      </div>
       <Status isError={report.isError} isPending={report.isPending} />
       {data && (
         <>
@@ -464,6 +479,16 @@ export function AssetHistoryView({
             />
             {t('reports.include_children')}
           </label>
+          <div className="mt-4">
+            <ExportButtons
+              path={query('/reports/asset-history', {
+                asset_id: assetId,
+                include_children: includeChildren ? 'true' : '',
+                from: filters.from,
+                to: filters.to,
+              })}
+            />
+          </div>
           <Status isError={report.isError} isPending={report.isPending} />
         </>
       )}

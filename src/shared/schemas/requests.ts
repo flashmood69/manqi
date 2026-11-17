@@ -3,7 +3,7 @@
 
 import { z } from 'zod';
 import type { UserRole } from '../domain/permissions.ts';
-import { listQuerySchema, textSchema, versionSchema } from './common.ts';
+import { exportFormatSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
 import { WO_PRIORITIES } from './work-orders.ts';
 
 /** B-02: `new → converted` (creates a WO) or `new → rejected` (reason required). */
@@ -66,6 +66,7 @@ export const requestListQuerySchema = listQuerySchema(50, 500)
     category_id: z.uuid().optional(),
     /** `me`: only requests routed to the signed-in user (B-30 review queue). */
     routed: z.literal('me').optional(),
+    format: exportFormatSchema,
   });
 export type RequestListQuery = z.infer<typeof requestListQuerySchema>;
 

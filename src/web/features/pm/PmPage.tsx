@@ -104,6 +104,9 @@ function Forecast({ siteId }: { siteId: string }) {
   return (
     <>
       <p className="mt-4 text-sm text-muted-foreground">{t('pm.forecast_hint')}</p>
+      <div className="mt-4">
+        <ExportButtons path={path} />
+      </div>
       <Loading query={forecast} />
       {forecast.data?.truncated && (
         <p role="status" className="mt-4 text-sm">

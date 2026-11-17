@@ -45,7 +45,9 @@ beforeAll(async () => {
   siteW = await insertSite(t.db, { time_zone: 'Europe/Rome' });
   siteK = await insertSite(t.db, { time_zone: 'Europe/Rome' });
   siteH = await insertSite(t.db, { time_zone: 'Europe/Rome' });
-  manager = await signedIn(t.db, 'manager', [siteA.id, siteK.id, siteH.id]);
+  manager = await signedIn(t.db, 'manager', [siteA.id, siteK.id, siteH.id], {
+    name: 'Mia Manager',
+  });
   managerW = await signedIn(t.db, 'manager', [siteW.id]);
   admin = await signedIn(t.db, 'admin');
   tom = await signedIn(t.db, 'technician', [siteW.id], { name: 'Tom Tech' });
@@ -505,5 +507,125 @@ describe('GET /api/v1/reports/asset-history', () => {
       (await get(`/api/v1/reports/asset-history?asset_id=${newId()}`, manager)).statusCode,
     ).toBe(404);
     expect((await get(url('&from=2026-11-12&to=2026-11-01'), manager)).statusCode).toBe(400);
+  });
+});
+
+// Exports (B-74): the same reports as files, with their context.
+describe('report exports', () => {
+  /** CSV text without the BOM, split into lines (CRLF). */
+  async function csv(url: string, who: SignedIn): Promise<string[]> {
+    const res = await get(url, who);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.headers['content-type']).toBe('text/csv; charset=utf-8');
+    expect(res.headers['content-disposition']).toMatch(
+      /^attachment; filename="[a-z0-9-]+-\d{8}T\d{6}Z\.csv"$/i,
+    );
+    return res.body.replace(/^﻿/, '').split('\r\n');
+  }
+
+  test('MTTR CSV: context rows, the header, one row per group and the total', async () => {
+    const lines = await csv(
+      `/api/v1/reports/mttr?${NOVEMBER}&site_id=${siteA.id}&group=location&format=csv`,
+      manager,
+    );
+    const site = (
+      await t.db
+        .selectFrom('sites')
+        .select('code')
+        .where('id', '=', siteA.id)
+        .executeTakeFirstOrThrow()
+    ).code;
+    expect(lines.slice(0, 6)).toEqual([
+      '# Report: MTTR by location',
+      '# Period: 2026-11-01 to 2026-11-30',
+      `# Filters: site=${site}; group=location`,
+      `# Generated: 2026-12-02T10:00:00.000Z by Mia Manager`,
+      '',
+      'location,name,kind,site,repairs,mean_minutes,median_minutes',
+    ]);
+    expect(lines[6]).toMatch(/^[A-Z0-9-]+,[^,]*,location,[A-Z0-9-]+,3,90,90$/);
+    expect(lines[7]).toBe(',No location,,,2,37.5,37.5');
+    expect(lines[8]).toBe('total,,,,5,69,60');
+  });
+
+  test('MTTR JSON: meta, the summary and the rows of the screen', async () => {
+    const url = `/api/v1/reports/mttr?${NOVEMBER}&site_id=${siteA.id}`;
+    const screen = await report<MttrReport>(url, manager);
+    const res = await get(`${url}&format=json`, manager);
+    expect(res.headers['content-type']).toBe('application/json; charset=utf-8');
+    const file = res.json();
+    expect(file.meta).toMatchObject({
+      title: 'MTTR by asset',
+      period: { from: '2026-11-01', to: '2026-11-30' },
+      generated_at: '2026-12-02T10:00:00.000Z',
+      generated_by: 'Mia Manager',
+    });
+    expect(Object.keys(file.meta.filters)).toEqual(['site', 'group']);
+    expect(file.summary).toEqual({ totals: screen.totals });
+    expect(file.items).toEqual(screen.rows);
+  });
+
+  test('PM trend, workload, backlog and asset history export what the screen shows', async () => {
+    const trend = await csv(
+      `/api/v1/reports/pm-compliance-trend?from=2026-10-01&to=2026-11-30&site_id=${siteA.id}&format=csv`,
+      manager,
+    );
+    expect(trend.slice(5)).toEqual([
+      'month,due,on_time,late,open,cancelled,rate',
+      '2026-10,1,1,0,0,0,1',
+      '2026-11,2,0,2,0,1,0',
+      'total,3,1,2,0,1,0.3333',
+      '',
+    ]);
+
+    const workload = await csv(`/api/v1/reports/workload?${NOVEMBER}&format=csv`, managerW);
+    expect(workload.slice(4)).toEqual([
+      '',
+      'technician,disabled,assigned,completed,labor_minutes,overdue_open',
+      'Ann Tech,false,1,0,20,0',
+      'Tom Tech,false,2,1,75,1',
+      '',
+    ]);
+    // A technician's file holds only their own row.
+    const own = await csv(`/api/v1/reports/workload?${NOVEMBER}&format=csv`, tom);
+    expect(
+      own.filter((l) => l.endsWith(',1') || l.endsWith(',0')).map((l) => l.split(',')[0]),
+    ).toEqual(['Tom Tech']);
+
+    // The backlog export is not limited to a page.
+    const backlog = await get(
+      `/api/v1/reports/backlog?site_id=${siteK.id}&limit=1&format=json`,
+      manager,
+    );
+    expect(backlog.json().items).toHaveLength(3);
+    expect(backlog.json().summary.totals.total).toBe(3);
+    expect(backlog.json().meta.period).toBeNull();
+    const backlogCsv = await csv(`/api/v1/reports/backlog?site_id=${siteK.id}&format=csv`, manager);
+    expect(backlogCsv[0]).toBe('# Report: Backlog aging');
+    expect(backlogCsv[4]).toBe(
+      'number,site,title,priority,status,assignee,asset,created_on,age_band',
+    );
+    expect(backlogCsv[5]).toMatch(/,low,open,,,2026-08-01,over_90$/);
+
+    const history = await csv(
+      `/api/v1/reports/asset-history?asset_id=${(await t.db.selectFrom('assets').select('id').where('site_id', '=', siteH.id).where('kind', '=', 'location').executeTakeFirstOrThrow()).id}&include_children=true&format=csv`,
+      manager,
+    );
+    expect(history[0]).toMatch(/^# Report: Asset history: [A-Z0-9-]+$/);
+    expect(history[4]).toBe('occurred_at,asset,type,work_order,title,from,to,action,by,note');
+    expect(history[5]).toMatch(
+      /^2026-11-12T10:00:00\.000Z,[A-Z0-9-]+,asset_status,,,operational,down,,System,Bearing noise$/,
+    );
+    expect(history).toHaveLength(10); // 4 context rows, a blank, the header, 4 entries, end
+  });
+
+  test('exports keep the permissions and the site limits', async () => {
+    expect((await get(`/api/v1/reports/mttr?${NOVEMBER}&format=csv`, tom)).statusCode).toBe(403);
+    expect((await get('/api/v1/reports/backlog?format=json', requester)).statusCode).toBe(403);
+    const foreign = await get(`/api/v1/reports/backlog?site_id=${siteK.id}&format=json`, managerW);
+    expect(foreign.json().items).toEqual([]);
+    expect((await get(`/api/v1/reports/mttr?${NOVEMBER}&format=xml`, manager)).statusCode).toBe(
+      400,
+    );
   });
 });

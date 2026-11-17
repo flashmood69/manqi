@@ -189,6 +189,7 @@ export const pmForecastQuerySchema = z.object({
   site_id: z.uuid().optional(),
   asset_id: z.uuid().optional(),
   days: z.coerce.number().int().min(1).max(180).default(90),
+  format: exportFormatSchema,
 });
 export type PmForecastQuery = z.infer<typeof pmForecastQuerySchema>;
 
@@ -222,6 +223,7 @@ export const pmComplianceQuerySchema = z
     from: dateSchema,
     to: dateSchema,
     site_id: z.uuid().optional(),
+    format: exportFormatSchema,
   })
   .refine((v) => v.from <= v.to, { path: ['to'], message: 'must not be before from' })
   .refine((v) => v.from > v.to || v.to < addDays(v.from, PM_COMPLIANCE_MAX_DAYS), {

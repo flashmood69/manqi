@@ -201,6 +201,9 @@ describe('/reports', () => {
         .map((c) => c.textContent),
     ).toEqual(['PRESS-1 Press 1', '2', '90 min', '90 min']);
     expect(screen.getByText('No asset')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Export CSV' }).getAttribute('href')).toBe(
+      '/api/v1/reports/mttr?from=2026-10-01&to=2026-10-31&group=asset&format=csv',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'By location' }));
     await waitFor(() =>
       expect(lastRequest(requests, '/api/v1/reports/mttr')).toBe(
@@ -243,6 +246,10 @@ describe('/reports', () => {
     renderApp('/reports?view=backlog');
     const link = await screen.findByRole('link', { name: 'WO-000007' });
     expect(within(link.closest('tr') as HTMLElement).getByText('Over 90 days')).toBeTruthy();
+    // The export has every open work order, not the page.
+    expect(screen.getByRole('link', { name: 'Export JSON' }).getAttribute('href')).toBe(
+      '/api/v1/reports/backlog?format=json',
+    );
     expect(screen.queryByLabelText('From')).toBeNull();
   });
 

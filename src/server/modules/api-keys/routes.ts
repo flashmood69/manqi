@@ -5,15 +5,46 @@ import { apiKeyListQuerySchema, createApiKeySchema } from '../../../shared/schem
 import { idParamsSchema } from '../../../shared/schemas/common.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
+import { codesById, sendExport } from '../../http/export.ts';
 import { createApiKey, listApiKeys, revokeApiKey } from './service.ts';
 
 export async function apiKeysRoutes(app: FastifyInstance, options: { db: Db }): Promise<void> {
   const { db } = options;
 
-  app.get('/api-keys', async (request) => {
+  app.get('/api-keys', async (request, reply) => {
     const user = authorize(request, 'api_keys.manage');
     const query = apiKeyListQuerySchema.parse(request.query);
-    return listApiKeys({ db, now: request.now, user }, query);
+    const list = await listApiKeys({ db, now: request.now, user }, query);
+    if (!query.format) return list;
+    const sites = await codesById(db, 'sites');
+    // Never the key itself: only its public prefix (B-25, B-74).
+    return sendExport(reply, {
+      now: request.now,
+      name: 'api-keys',
+      context: { db, user, title: 'API keys', query },
+      format: query.format,
+      items: list.items,
+      csv: {
+        header: [
+          'name',
+          'prefix',
+          'sites',
+          'created_by',
+          'created_at',
+          'last_used_at',
+          'revoked_at',
+        ],
+        row: (k) => [
+          k.name,
+          k.prefix,
+          k.site_ids.map((id) => sites.get(id) ?? id).join(' '),
+          k.created_by_name,
+          k.created_at,
+          k.last_used_at,
+          k.revoked_at,
+        ],
+      },
+    });
   });
 
   app.post('/api-keys', async (request, reply) => {

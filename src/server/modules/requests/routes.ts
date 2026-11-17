@@ -12,11 +12,14 @@ import {
   rejectRequestSchema,
   requestDefaultsQuerySchema,
   requestListQuerySchema,
+  requestNumber,
   routeParamsSchema,
   setRouteSchema,
 } from '../../../shared/schemas/requests.ts';
+import { woNumber } from '../../../shared/schemas/work-orders.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
+import { codesById, EXPORT_MAX_ROWS, sendExport } from '../../http/export.ts';
 import { getSiteRouting, setRoute } from './routing.ts';
 import {
   convertRequest,
@@ -31,10 +34,55 @@ import {
 export async function requestsRoutes(app: FastifyInstance, options: { db: Db }): Promise<void> {
   const { db } = options;
 
-  app.get('/work-requests', async (request) => {
+  app.get('/work-requests', async (request, reply) => {
     const user = authorize(request, 'requests.view');
     const query = requestListQuerySchema.parse(request.query);
-    return listRequests({ db, now: request.now, user }, query);
+    const ctx = { db, now: request.now, user };
+    if (!query.format) return listRequests(ctx, query);
+    // Exports are for staff (PRD §13 "Dashboards, reports, exports"), not Requesters (B-74).
+    authorize(request, 'dashboard.view');
+    const { items } = await listRequests(ctx, { ...query, limit: EXPORT_MAX_ROWS, offset: 0 });
+    const sites = await codesById(db, 'sites');
+    const categories = await codesById(db, 'lookups');
+    return sendExport(reply, {
+      now: request.now,
+      name: 'work-requests',
+      context: { db, user, title: 'Work requests', query },
+      format: query.format,
+      items,
+      csv: {
+        header: [
+          'number',
+          'site',
+          'status',
+          'created_at',
+          'source',
+          'requester',
+          'contact',
+          'asset',
+          'category',
+          'description',
+          'decided_at',
+          'reject_reason',
+          'work_order',
+        ],
+        row: (r) => [
+          requestNumber(r.number),
+          sites.get(r.site_id) ?? r.site_id,
+          r.status,
+          r.created_at,
+          r.source,
+          r.requester_name,
+          r.reporter_contact,
+          r.asset_code,
+          r.category_id === null ? null : (categories.get(r.category_id) ?? null),
+          r.description,
+          r.decided_at,
+          r.reject_reason,
+          r.work_order_number === null ? null : woNumber(r.work_order_number),
+        ],
+      },
+    });
   });
 
   // Static path before /work-requests/:id.

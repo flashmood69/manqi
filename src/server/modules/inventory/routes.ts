@@ -56,6 +56,7 @@ export async function inventoryRoutes(app: FastifyInstance, options: { db: Db })
     return sendExport(reply, {
       now: request.now,
       name: 'parts',
+      context: { db, user, title: 'Parts', query },
       format: query.format,
       items,
       csv: { header: ['code', 'name', 'unit'], row: (p) => [p.code, p.name, p.unit_code] },
@@ -81,6 +82,7 @@ export async function inventoryRoutes(app: FastifyInstance, options: { db: Db })
     return sendExport(reply, {
       now: request.now,
       name: 'stock',
+      context: { db, user, title: 'Stock', query },
       format: query.format,
       items,
       csv: {
@@ -110,6 +112,7 @@ export async function inventoryRoutes(app: FastifyInstance, options: { db: Db })
     return sendExport(reply, {
       now: request.now,
       name: 'low-stock',
+      context: { db, user, title: 'Low stock', query },
       format: query.format,
       items,
       csv: {

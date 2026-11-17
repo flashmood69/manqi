@@ -813,3 +813,15 @@ Implements RPT-02–04 and the asset-history report promised by B-54, with the B
 - **Asset history** (`GET /reports/asset-history?asset_id&include_children&from&to&limit&offset`): the B-54 entries of the asset, or with `include_children` of the asset and every descendant (archived included), each naming its asset, newest first; `from`/`to` are optional site days of the asset's site. The asset page uses the same query (`historyEntries()`).
 - **Screen** `/reports`: one button per report the user may see (Technicians: none, just their workload), From/To (each report's default), the site filter when the user has more than one site, each report's definition in one line; the PM trend shows the rate as a bar; MTTR switches *By asset* / *By location*; the asset history finds an asset by code or name and offers *Include everything below this asset*. Filters live in the URL. Work-order and asset events refresh it (B-66).
 - **Not in release 1's report pages:** planned work share (B-18; the rule is in `kpi.ts`), downtime and other RPT-07 measures.
+
+### B-74 Exports with context — Proposed (2026-11-17)
+
+Completes B-10 "CSV and JSON export of every list view" for M9 and RPT-05's "files include reporting period and generation context" (`sendExport()` and `exportMeta()` in `src/server/http/export.ts`).
+
+- **Every export says what it holds.** JSON is `{ meta, items }`: `meta` = `title`, `period` (`{ from, to }` or null), `filters` (the query's filters; `site_id` shown as `site` with the site's code), `generated_at` (UTC) and `generated_by` (the user's name). Reports add `summary` (totals, per-site tables, grace days). Paging (`limit`, `offset`) never limits an export.
+- **Report CSVs** (`/reports/*`, `/pm-compliance`) start with `# Report: …`, `# Period: … to …` (when there is one), `# Filters: k=v; …` (or `none`), `# Generated: <UTC> by <name>`, an empty row, then the header and rows. Reports with totals end with a `total` row. Rates are 0–1 with four decimals, minutes with one. Spreadsheets show the `#` rows as text.
+- **List CSVs stay import-compatible:** no context rows, header on line 1, so an exported Sites, Users, Assets or Parts file imports again unchanged (B-26, B-37, B-65). Their context is in the JSON `meta` and the file name (`<list>-<UTC time>.csv`).
+- **New exports:** the five reports (B-73), the PM compliance summary (one row per site and the total), work requests (staff of the site), the PM forecast and API keys (Admins; name, prefix, sites, creator and dates — never the key).
+- **Who:** the same permission and site limits as the screen. Requesters export nothing (PRD §13 "Dashboards, reports, exports"): their own request list refuses `?format=` with `403`. A Technician's workload export has only their own row.
+- **Not exported:** notifications (personal), a work order's timeline, checklist and parts (the work-order PDF comes with B-16), request routing (configuration), stock movements (B-65) and the dashboard (not a list).
+- **Screens:** *Export CSV* / *Export JSON* on each report, the PM compliance summary, the requests list (staff), the PM forecast and the API keys page, with the screen's filters.

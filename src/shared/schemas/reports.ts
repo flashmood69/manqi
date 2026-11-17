@@ -10,6 +10,7 @@ import type {
 } from '../domain/kpi.ts';
 import { addDays } from '../domain/pm.ts';
 import type { AssetHistoryEntry, AssetKind } from './assets.ts';
+import { exportFormatSchema } from './common.ts';
 import type { WoPriority, WoStatus } from './work-orders.ts';
 
 /** The longest period a report covers (B-73), as for PM compliance (B-60). */
@@ -17,7 +18,12 @@ export const REPORT_MAX_DAYS = 366;
 
 const dateSchema = z.iso.date('must be a date YYYY-MM-DD');
 
-const periodShape = { from: dateSchema, to: dateSchema, site_id: z.uuid().optional() };
+const periodShape = {
+  from: dateSchema,
+  to: dateSchema,
+  site_id: z.uuid().optional(),
+  format: exportFormatSchema,
+};
 
 function checkPeriod(v: { from: string; to: string }, ctx: z.RefinementCtx) {
   if (v.from > v.to) {
@@ -90,6 +96,7 @@ export type WorkloadReport = {
 
 export const backlogQuerySchema = z.object({
   site_id: z.uuid().optional(),
+  format: exportFormatSchema,
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -135,6 +142,7 @@ export const assetHistoryReportQuerySchema = z
     to: dateSchema.optional(),
     limit: z.coerce.number().int().min(1).max(200).default(50),
     offset: z.coerce.number().int().min(0).default(0),
+    format: exportFormatSchema,
   })
   .refine((v) => v.from === undefined || v.to === undefined || v.from <= v.to, {
     path: ['to'],

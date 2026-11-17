@@ -20,7 +20,7 @@ import {
 import { woNumber } from '../../../shared/schemas/work-orders.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
-import { EXPORT_MAX_ROWS, sendExport } from '../../http/export.ts';
+import { codesById, EXPORT_MAX_ROWS, ratio, sendExport } from '../../http/export.ts';
 import { getPmCompliance, listPmComplianceItems } from './compliance.ts';
 import { getPmForecast } from './forecast.ts';
 import {
@@ -50,6 +50,7 @@ export async function pmRoutes(app: FastifyInstance, options: { db: Db }): Promi
     return sendExport(reply, {
       now: request.now,
       name: 'pm-templates',
+      context: { db, user, title: 'PM templates', query },
       format: query.format,
       items,
       csv: {
@@ -107,6 +108,7 @@ export async function pmRoutes(app: FastifyInstance, options: { db: Db }): Promi
     return sendExport(reply, {
       now: request.now,
       name: 'pm-schedules',
+      context: { db, user, title: 'PM schedules', query },
       format: query.format,
       items,
       csv: {
@@ -177,16 +179,69 @@ export async function pmRoutes(app: FastifyInstance, options: { db: Db }): Promi
     return setPmScheduleArchived({ db, now: request.now, user }, id, false);
   });
 
-  app.get('/pm-forecast', async (request) => {
+  app.get('/pm-forecast', async (request, reply) => {
     const user = authorize(request, 'pm.view');
     const query = pmForecastQuerySchema.parse(request.query);
-    return getPmForecast({ db, now: request.now, user }, query);
+    const forecast = await getPmForecast({ db, now: request.now, user }, query);
+    if (!query.format) return forecast;
+    const sites = await codesById(db, 'sites');
+    return sendExport(reply, {
+      now: request.now,
+      name: 'pm-forecast',
+      context: { db, user, title: 'PM forecast', query },
+      format: query.format,
+      items: forecast.items,
+      csv: {
+        header: [
+          'due_on',
+          'overdue',
+          'estimated',
+          'site',
+          'asset',
+          'asset_name',
+          'template',
+          'estimated_minutes',
+          'priority',
+          'assignee',
+          'work_order',
+        ],
+        row: (i) => [
+          i.due_on,
+          i.overdue,
+          i.estimated,
+          sites.get(i.site_id) ?? i.site_id,
+          i.asset_code,
+          i.asset_name,
+          i.template_name,
+          i.estimated_minutes,
+          i.priority,
+          i.assignee_name,
+          i.wo === null ? null : woNumber(i.wo.number),
+        ],
+      },
+    });
   });
 
-  app.get('/pm-compliance', async (request) => {
+  app.get('/pm-compliance', async (request, reply) => {
     const user = authorize(request, 'reports.view');
     const query = pmComplianceQuerySchema.parse(request.query);
-    return getPmCompliance({ db, now: request.now, user }, query);
+    const report = await getPmCompliance({ db, now: request.now, user }, query);
+    if (!query.format) return report;
+    // One row per site, then the total (B-74).
+    const rows = [...report.sites, { ...report.totals, site_code: 'total' }];
+    return sendExport(reply, {
+      now: request.now,
+      name: 'pm-compliance-summary',
+      context: { db, user, title: 'PM compliance', query },
+      format: query.format,
+      items: report.sites,
+      report: { summary: { grace_days: report.grace_days, totals: report.totals } },
+      csv: {
+        header: ['site', 'due', 'on_time', 'late', 'open', 'cancelled', 'rate'],
+        row: (s) => [s.site_code, s.due, s.on_time, s.late, s.open, s.cancelled, ratio(s.rate)],
+      },
+      csvRows: rows,
+    });
   });
 
   app.get('/pm-compliance/work-orders', async (request, reply) => {
@@ -202,6 +257,7 @@ export async function pmRoutes(app: FastifyInstance, options: { db: Db }): Promi
     return sendExport(reply, {
       now: request.now,
       name: 'pm-compliance',
+      context: { db, user, title: 'PM compliance work orders', query },
       format: query.format,
       items,
       csv: {

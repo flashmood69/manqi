@@ -13,6 +13,7 @@ import {
   requestNumber,
   type WorkRequest,
 } from '../../../shared/schemas/requests.ts';
+import { ExportButtons } from '../../admin/ImportExport.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import {
   Table,
@@ -58,6 +59,9 @@ export function RequestsPage() {
         }`,
       ),
   });
+  const exportPath = `/work-requests?${filter === 'all' ? '' : `status=${filter}&`}${
+    scope === 'routed' ? 'routed=me' : ''
+  }`.replace(/[?&]$/, '');
   function show(next: { status?: string; scope?: Scope }) {
     setParams({ status: next.status ?? filter, scope: next.scope ?? scope });
   }
@@ -98,6 +102,13 @@ export function RequestsPage() {
           <TabsTrigger value="all">{t('requests.filter.all')}</TabsTrigger>
         </TabsList>
       </Tabs>
+
+      {/* Requesters cannot export (PRD §13, B-74). */}
+      {can(user, 'dashboard.view') && (
+        <div className="mt-4">
+          <ExportButtons path={exportPath} />
+        </div>
+      )}
 
       {list.isPending ? (
         <p className="mt-4 text-muted-foreground">{t('common.loading')}</p>
