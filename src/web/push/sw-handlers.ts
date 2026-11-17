@@ -1,6 +1,6 @@
 // What the service worker does (DECISIONS B-68), apart from the worker so it can be tested.
 // The worker shows each push as a system notification and, when it is clicked, brings ManQI to
-// the front on the notification's page. The offline cache comes with M10.
+// the front on the notification's page. The app-shell cache is in ../sw-cache.ts.
 //
 // The DOM type library has no service-worker events, and the WebWorker library conflicts with
 // it in one TypeScript program, so the few shapes used here are declared locally.
@@ -22,11 +22,14 @@ export type WorkerScope = {
   origin: string;
   showNotification: (
     title: string,
-    options: { body: string; tag: string; data: { url: string } },
+    options: { body: string; tag: string; icon: string; data: { url: string } },
   ) => Promise<void>;
   windows: () => Promise<readonly WindowClientLike[]>;
   openWindow: (url: string) => Promise<unknown>;
 };
+
+/** The app icon (public/icons, made by `npm run icons`). */
+export const NOTIFICATION_ICON = '/icons/icon-192.png';
 
 /** A same-site path of the app, or `/` for anything else (no open redirect). */
 export function safePath(value: unknown): string {
@@ -56,7 +59,7 @@ export function onPush(scope: WorkerScope, event: PushEventLike): void {
     scope.showNotification(shown.title, {
       body: shown.body,
       tag: shown.tag,
-      // No icon until M10 generates the app icons: the browser shows its default.
+      icon: NOTIFICATION_ICON,
       data: { url: shown.url },
     }),
   );

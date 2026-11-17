@@ -76,3 +76,75 @@ test('the server reports itself ready', async ({ request }) => {
     checks: { database: { status: 'ok' }, scheduler: { status: 'ok' } },
   });
 });
+
+test('the app is installable: manifest, icons and theme color', async ({ page, request }) => {
+  await page.goto('/');
+  const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+  expect(href).toBe('/manifest.webmanifest');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#ffffff');
+
+  const res = await request.get('/manifest.webmanifest');
+  expect(res.status()).toBe(200);
+  expect(res.headers()['content-type']).toContain('application/manifest+json');
+  const manifest = (await res.json()) as {
+    name: string;
+    start_url: string;
+    scope: string;
+    display: string;
+    icons: Array<{ src: string; sizes: string; purpose: string }>;
+  };
+  expect(manifest).toMatchObject({
+    name: 'ManQI',
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+  });
+  expect(manifest.icons.map((icon) => `${icon.sizes} ${icon.purpose}`)).toEqual([
+    '192x192 any',
+    '512x512 any',
+    '512x512 maskable',
+  ]);
+  const apple = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
+  for (const src of [...manifest.icons.map((icon) => icon.src), apple ?? '']) {
+    const icon = await request.get(src);
+    expect(icon.status(), src).toBe(200);
+    expect(icon.headers()['content-type']).toBe('image/png');
+  }
+});
+
+test('the service worker caches the app shell, which opens without a network', async ({
+  page,
+  context,
+}) => {
+  const errors = watchForErrors(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  // Installed and controlling the page (it claims open pages when it activates).
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const cached = await page.evaluate(async () => {
+    const names = await caches.keys();
+    const shell = names.find((name) => name.startsWith('manqi-shell-'));
+    const keys = shell ? await (await caches.open(shell)).keys() : [];
+    return keys.map((r) => new URL(r.url).pathname);
+  });
+  expect(cached).toContain('/index.html');
+  expect(cached).toContain('/manifest.webmanifest');
+  expect(cached.some((path) => path.startsWith('/assets/'))).toBe(true);
+  expect(cached.some((path) => path.startsWith('/api/'))).toBe(false);
+
+  await context.setOffline(true);
+  try {
+    // A deep link: the worker answers with the cached index.html, the app starts and reports
+    // that it cannot reach the server (offline data comes with M11).
+    await page.goto('/work-orders');
+    await expect(page.getByRole('alert')).toHaveText(
+      'Sign-in failed. Check your connection and try again.',
+    );
+  } finally {
+    await context.setOffline(false);
+  }
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Work orders' })).toBeVisible();
+  // Only the failed API call while offline may have logged an error.
+  expect(errors.filter((e) => !e.includes('Failed to load resource'))).toEqual([]);
+});

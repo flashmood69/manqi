@@ -2,7 +2,7 @@
 
 > **Draft.** This guide is completed in milestone M14 (install, TLS, upgrade, backup and restore,
 > full export, an existing PostgreSQL server, troubleshooting). For now it covers publishing the
-> request portal, real-time updates behind a reverse proxy and push notifications. Running ManQI locally and with Docker Compose is described in `README.md`.
+> request portal, real-time updates behind a reverse proxy, push notifications and installing the app. Running ManQI locally and with Docker Compose is described in `README.md`.
 
 ## Publishing the request portal
 
@@ -263,13 +263,30 @@ shows everything, so push is a convenience, never the only channel.
   `*.push.apple.com` (Safari, iPhone, iPad) and `*.notify.windows.com` (Edge). ManQI sends to
   no other address.
 - **iPhone and iPad** receive push only when ManQI is added to the home screen (iOS 16.4 or
-  newer). That needs the app manifest of milestone M10; until then, iOS users rely on the
-  in-app list.
+  newer, see *Installing the app* below); otherwise iOS users rely on the in-app list.
 - **Shared devices.** Push belongs to the session that turned it on: signing out stops it on
   that device, and the next user gets only their own notifications after turning push on.
 - **Keys.** ManQI creates its push keys at first start and keeps them in the database (setting
   `push.vapid`). Restoring a backup keeps them; deleting them would make every device turn push
   on again.
+
+## Installing the app
+
+ManQI is an installable web app (PWA, DECISIONS B-76): no app store is needed.
+
+- **HTTPS is required** (except on `localhost`). Over plain http the browser neither installs
+  the app nor runs its service worker; ManQI still works as a website.
+- **Android, Chrome or Edge on a computer:** the account area (sidebar, or *More* on phones)
+  shows *Install app* when the browser allows it; the browser's own menu (*Install app* /
+  *Add to Home screen*) works too.
+- **iPhone and iPad:** the account area says how: *Share → Add to Home Screen*. Installing is
+  what enables push on iOS.
+- **Updates** need no action: every release ships a new service worker that replaces the
+  cached app files the next time ManQI is opened online. A reverse proxy that caches responses
+  must keep `/sw.js`, `/index.html` and `/manifest.webmanifest` uncached (ManQI sends them
+  with `Cache-Control: no-cache`).
+- **Offline:** the installed app opens without a network, but shows data only when online
+  until offline work arrives (milestone M11).
 
 ## PDF reports
 

@@ -55,6 +55,7 @@ Read only the sections relevant to the current task, but always read ARCHITECTUR
 | `npm run test:e2e` | Playwright: builds the SPA, starts ManQI on a fresh `manqi_e2e` database (needs PostgreSQL; browsers once via `npx playwright install chromium webkit`) |
 | `npm run typecheck` | `tsc --noEmit` only |
 | `npm run lint` / `npm run format` | Biome check / Biome check with fixes applied |
+| `npm run icons` | Redraw the PWA icons in `public/icons/` from `src/web/assets/brand/manqi.svg` (Playwright Chromium); commit the PNGs |
 | `npm run build:web` | Build the SPA and the service worker (`sw.js`, `vite.sw.config.ts`) into `dist/web` (served by `npm start`) |
 | `npm start` | Run the server (`node src/server/main.ts`, reads `.env` if present) |
 | `npm run manqi -- <cmd>` | CLI: `migrate`, `create-admin`, `seed`, `backup` (M14) |

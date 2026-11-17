@@ -9,6 +9,7 @@ import { Link, NavLink, Outlet } from 'react-router';
 import { t } from '../../shared/i18n/index.ts';
 import logoUrl from '../assets/brand/manqi.svg';
 import { NotificationBell } from '../features/notifications/common.tsx';
+import { InstallApp } from '../install/InstallApp.tsx';
 import { cn } from '../lib/utils.ts';
 import {
   PHONE_BAR_SECTIONS,
@@ -67,6 +68,7 @@ function Account() {
         <KeyRound className="size-5" aria-hidden />
         {t('session.change_password')}
       </Link>
+      <InstallApp />
       <button
         type="button"
         onClick={() => void signOut()}

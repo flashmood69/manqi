@@ -64,7 +64,12 @@ describe('push', () => {
     expect(shown).toEqual([
       {
         title: 'ManQI',
-        options: { body: 'WO-1 assigned', tag: 'n1', data: { url: '/work-orders/1' } },
+        options: {
+          body: 'WO-1 assigned',
+          tag: 'n1',
+          icon: '/icons/icon-192.png',
+          data: { url: '/work-orders/1' },
+        },
       },
     ]);
   });
@@ -76,7 +81,15 @@ describe('push', () => {
       onPush(s, e);
       await done();
       expect(shown).toEqual([
-        { title: 'ManQI', options: { body: '', tag: 'manqi', data: { url: '/notifications' } } },
+        {
+          title: 'ManQI',
+          options: {
+            body: '',
+            tag: 'manqi',
+            icon: '/icons/icon-192.png',
+            data: { url: '/notifications' },
+          },
+        },
       ]);
     }
   });
@@ -88,7 +101,12 @@ describe('push', () => {
     });
     onPush(s, e);
     await done();
-    expect(shown[0]?.options).toEqual({ body: 'B', tag: 'manqi', data: { url: '/' } });
+    expect(shown[0]?.options).toEqual({
+      body: 'B',
+      tag: 'manqi',
+      icon: '/icons/icon-192.png',
+      data: { url: '/' },
+    });
   });
 });
 

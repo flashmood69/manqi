@@ -43,6 +43,8 @@
   "session.loading": "Loading…",
   "session.signed_in_as": "Signed in as {name}",
   "session.sign_out": "Sign out",
+  "install.button": "Install app",
+  "install.ios": "To install ManQI, tap Share, then Add to Home Screen.",
   "login.title": "Sign in to ManQI",
   "login.email": "Email",
   "login.password": "Password",
