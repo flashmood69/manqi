@@ -35,7 +35,9 @@ function server(options: { temporary?: boolean; password?: Response; signedIn?: 
       if (res.ok) temporary = false;
       return res;
     }
-    return json({ needed: false });
+    if (url === '/api/v1/setup') return json({ needed: false });
+    // Anything else (e.g. the dashboard the app opens afterwards) is not part of this test.
+    return apiError(404, 'NOT_FOUND');
   });
   return calls;
 }
@@ -66,6 +68,11 @@ describe('temporary passwords (B-21)', () => {
       new_password: 'my-own-password-1',
     });
     expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeTruthy();
+    // The dashboard's own request has answered (here: not found) and the page still stands.
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The data could not be loaded. Try again.',
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeTruthy();
   });
 });
 

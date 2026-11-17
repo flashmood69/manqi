@@ -37,7 +37,9 @@ export const BAND_LABEL: Record<BacklogAgeBand, MessageKey> = {
 
 function Card({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="rounded-lg border p-4">
+    // min-w-0: a grid item may shrink below its table, which then scrolls inside the card
+    // instead of widening the page on phones.
+    <section aria-labelledby={id} className="min-w-0 rounded-lg border p-4">
       <h2 id={id} className="text-lg font-semibold">
         {title}
       </h2>

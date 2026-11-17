@@ -31,6 +31,8 @@ function mockFetch(needed: boolean | 'fail', post?: { status: number; body: unkn
     if (init?.method === 'POST' && post) {
       return new Response(JSON.stringify(post.body), { status: post.status });
     }
+    // Only the setup status; the dashboard the app opens afterwards is not part of this test.
+    if (url !== '/api/v1/setup') return new Response('{}', { status: 404 });
     if (needed === 'fail') return new Response('{}', { status: 500 });
     return new Response(JSON.stringify({ needed }), { status: 200 });
   });
