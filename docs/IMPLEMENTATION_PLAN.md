@@ -193,7 +193,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Operations dashboard (open WOs by priority, overdue PM, asset status, recent alerts placeholder) with site filter. (DECISIONS B-72: `GET /api/v1/dashboard`, `/`.)
 - [x] Report pages: PM compliance trend, MTTR by asset/location, technician workload, backlog aging, asset history. (DECISIONS B-73: `/api/v1/reports/*`, `/reports`.)
 - [x] CSV and JSON export for every list and report (permission-filtered, with period/filter header in CSV comment row or metadata). (DECISIONS B-74.)
-- [ ] PDF generation (pdfmake) for the reports in B-16.
+- [x] PDF generation (pdfmake) for the reports in B-16. (DECISIONS B-75: `?format=pdf`, `/work-orders/:id/report.pdf`, `MANQI_INSTALLATION_NAME`.)
 
 **Done when:** fixture-based reconciliation tests pass; a 2,000-row PDF renders in < 10 s.
 **Human checkpoint:** product owner reconciles one month of pilot-like data by hand.

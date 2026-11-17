@@ -205,7 +205,7 @@ function Backlog({
         </Filter>
       </div>
       <div className="mt-4 flex justify-end">
-        <ExportButtons path={path} />
+        <ExportButtons path={path} pdf />
       </div>
 
       {list.isPending ? (

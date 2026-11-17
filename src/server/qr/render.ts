@@ -3,11 +3,9 @@
 // QR code and the asset code, name, site code and a short caption. Everything stays at least
 // 4 mm inside the label, so nothing falls into a printer's unprintable border at the sheet edge.
 
-import path from 'node:path';
-import pdfmake from 'pdfmake';
-import roboto from 'pdfmake/fonts/Roboto.js';
 import QRCode from 'qrcode';
 import { LABELS_PER_SHEET } from '../../shared/schemas/assets.ts';
+import { renderPdf } from '../pdf/engine.ts';
 
 /** PDF points per millimetre. */
 const MM = 72 / 25.4;
@@ -27,12 +25,6 @@ const TEXT_WIDTH = LABEL.width - TEXT_LEFT - RIGHT;
 /** QR code and text start at the same height; the QR code is centred in the label. */
 const CONTENT_TOP = (LABEL.height - QR_SIZE) / 2;
 const NAME_MAX = 60;
-
-const FONT_DIR = path.dirname(roboto.Roboto?.normal ?? '');
-pdfmake.addFonts(roboto);
-// Fonts are the only files a label sheet reads; nothing is fetched from URLs.
-pdfmake.setLocalAccessPolicy((file) => path.dirname(file) === FONT_DIR);
-pdfmake.setUrlAccessPolicy(() => false);
 
 export type LabelData = { url: string; code: string; name: string; siteCode: string };
 
@@ -112,14 +104,13 @@ export async function labelSheetPdf(
     });
   });
 
-  return pdfmake
-    .createPdf({
-      pageSize: 'A4',
-      pageOrientation: 'portrait',
-      pageMargins: [0, 0, 0, 0],
-      info: { title: meta.title, creator: 'ManQI', producer: 'ManQI' },
-      defaultStyle: { font: 'Roboto' },
-      content,
-    })
-    .getBuffer();
+  // Fonts are the only files a label sheet reads; nothing is fetched from URLs (engine.ts).
+  return renderPdf({
+    pageSize: 'A4',
+    pageOrientation: 'portrait',
+    pageMargins: [0, 0, 0, 0],
+    info: { title: meta.title, creator: 'ManQI', producer: 'ManQI' },
+    defaultStyle: { font: 'Roboto' },
+    content,
+  });
 }

@@ -40,6 +40,7 @@ describe('parseConfig defaults', () => {
         password: null,
       },
       pushContact: null,
+      installationName: 'ManQI',
       autoMigrate: true,
       logLevel: 'info',
     });
@@ -168,6 +169,17 @@ describe('MANQI_TRUST_PROXY (DECISIONS B-27)', () => {
         'MANQI_TRUST_PROXY must be a comma-separated list of IP addresses or CIDR ranges, e.g. 10.0.0.5,192.168.1.0/24',
       ]);
     }
+  });
+});
+
+describe('MANQI_INSTALLATION_NAME', () => {
+  test('names the installation in PDF headers; trimmed, 1–80 characters', () => {
+    expect(
+      parse({ MANQI_INSTALLATION_NAME: '  Plant maintenance  ' }).config.installationName,
+    ).toBe('Plant maintenance');
+    expect(
+      errorOf({ MANQI_DATABASE_URL: DB_URL, MANQI_INSTALLATION_NAME: 'x'.repeat(81) }).problems,
+    ).toEqual(['MANQI_INSTALLATION_NAME must be at most 80 characters']);
   });
 });
 

@@ -8,7 +8,13 @@ import {
   type PmComplianceStatus,
 } from '../domain/kpi.ts';
 import { addDays, maxLeadDays } from '../domain/pm.ts';
-import { exportFormatSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
+import {
+  exportFormatSchema,
+  exportOrPdfFormatSchema,
+  listQuerySchema,
+  textSchema,
+  versionSchema,
+} from './common.ts';
 import { WO_PRIORITIES, type WoPriority, type WoStatus } from './work-orders.ts';
 
 /** Release 1 calendar PM; meter triggers come with M13. */
@@ -223,7 +229,7 @@ export const pmComplianceQuerySchema = z
     from: dateSchema,
     to: dateSchema,
     site_id: z.uuid().optional(),
-    format: exportFormatSchema,
+    format: exportOrPdfFormatSchema,
   })
   .refine((v) => v.from <= v.to, { path: ['to'], message: 'must not be before from' })
   .refine((v) => v.from > v.to || v.to < addDays(v.from, PM_COMPLIANCE_MAX_DAYS), {

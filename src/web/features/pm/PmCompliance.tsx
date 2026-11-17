@@ -167,7 +167,7 @@ export function PmCompliance({ siteId, timeZone }: { siteId: string; timeZone: s
             </div>
             <p className="mt-2 text-sm text-muted-foreground">{t('pm.compliance.populations')}</p>
             <div className="mt-4">
-              <ExportButtons path={reportPath} />
+              <ExportButtons path={reportPath} pdf />
             </div>
           </section>
 

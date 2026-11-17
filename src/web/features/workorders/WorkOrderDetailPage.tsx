@@ -198,6 +198,11 @@ export function WorkOrderDetailPage() {
               {t('wo.follow_up_create')}
             </Button>
           )}
+          <Button asChild variant="outline">
+            <a href={`/api/v1/work-orders/${wo.id}/report.pdf`} download>
+              {t('wo.print_pdf')}
+            </a>
+          </Button>
         </div>
       </div>
       {actionError && (

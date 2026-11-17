@@ -21,10 +21,11 @@ import { ApiError, api } from '../lib/api.ts';
 import { saveErrorMessage } from './errors.ts';
 
 /** "Export CSV" and "Export JSON" links for `path` (a list URL with its filters). */
-export function ExportButtons({ path }: { path: string }) {
+/** CSV and JSON downloads of a list or report; `pdf` adds its printable PDF (B-16, B-75). */
+export function ExportButtons({ path, pdf = false }: { path: string; pdf?: boolean }) {
   const join = path.includes('?') ? '&' : '?';
   return (
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-2">
       <Button asChild variant="outline" size="sm">
         <a href={`/api/v1${path}${join}format=csv`} download>
           {t('export.csv')}
@@ -35,6 +36,13 @@ export function ExportButtons({ path }: { path: string }) {
           {t('export.json')}
         </a>
       </Button>
+      {pdf && (
+        <Button asChild variant="outline" size="sm">
+          <a href={`/api/v1${path}${join}format=pdf`} download>
+            {t('export.pdf')}
+          </a>
+        </Button>
+      )}
     </div>
   );
 }

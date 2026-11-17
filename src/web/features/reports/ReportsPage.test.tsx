@@ -184,6 +184,8 @@ describe('/reports', () => {
     expect(within(september).getByText('75%')).toBeTruthy();
     const october = screen.getByText('2026-10').closest('tr') as HTMLElement;
     expect(within(october).getAllByRole('cell')[1]?.textContent).toBe('—');
+    // B-16 has no PDF of the trend.
+    expect(screen.queryByRole('link', { name: 'Export PDF' })).toBeNull();
     expect(lastRequest(requests, '/api/v1/reports/pm-compliance-trend')).toMatch(
       /^\/api\/v1\/reports\/pm-compliance-trend\?from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}$/,
     );
@@ -203,6 +205,9 @@ describe('/reports', () => {
     expect(screen.getByText('No asset')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Export CSV' }).getAttribute('href')).toBe(
       '/api/v1/reports/mttr?from=2026-10-01&to=2026-10-31&group=asset&format=csv',
+    );
+    expect(screen.getByRole('link', { name: 'Export PDF' }).getAttribute('href')).toBe(
+      '/api/v1/reports/mttr?from=2026-10-01&to=2026-10-31&group=asset&format=pdf',
     );
     fireEvent.click(screen.getByRole('button', { name: 'By location' }));
     await waitFor(() =>

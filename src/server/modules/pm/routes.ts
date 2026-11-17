@@ -20,7 +20,10 @@ import {
 import { woNumber } from '../../../shared/schemas/work-orders.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
-import { codesById, EXPORT_MAX_ROWS, ratio, sendExport } from '../../http/export.ts';
+import { codesById, EXPORT_MAX_ROWS, exportMeta, ratio, sendExport } from '../../http/export.ts';
+import { renderPdf } from '../../pdf/engine.ts';
+import { PDF_MAX_ROWS, type PdfOptions, sendPdf } from '../../pdf/layout.ts';
+import { pmComplianceDocument } from '../../pdf/reports.ts';
 import { getPmCompliance, listPmComplianceItems } from './compliance.ts';
 import { getPmForecast } from './forecast.ts';
 import {
@@ -38,8 +41,11 @@ import {
   updatePmTemplate,
 } from './templates.ts';
 
-export async function pmRoutes(app: FastifyInstance, options: { db: Db }): Promise<void> {
-  const { db } = options;
+export async function pmRoutes(
+  app: FastifyInstance,
+  options: { db: Db; pdf: PdfOptions },
+): Promise<void> {
+  const { db, pdf } = options;
 
   app.get('/pm-templates', async (request, reply) => {
     const user = authorize(request, 'pm_templates.view');
@@ -225,8 +231,27 @@ export async function pmRoutes(app: FastifyInstance, options: { db: Db }): Promi
   app.get('/pm-compliance', async (request, reply) => {
     const user = authorize(request, 'reports.view');
     const query = pmComplianceQuerySchema.parse(request.query);
-    const report = await getPmCompliance({ db, now: request.now, user }, query);
+    const ctx = { db, now: request.now, user };
+    const report = await getPmCompliance(ctx, query);
     if (!query.format) return report;
+    if (query.format === 'pdf') {
+      const list = await listPmComplianceItems(ctx, {
+        from: query.from,
+        to: query.to,
+        site_id: query.site_id,
+        limit: PDF_MAX_ROWS,
+        offset: 0,
+      });
+      const meta = await exportMeta({ db, user, now: request.now, title: 'PM compliance', query });
+      const document = pmComplianceDocument({
+        installationName: pdf.installationName,
+        meta,
+        report,
+        items: list.items,
+        total: list.total,
+      });
+      return sendPdf(reply, request.now, 'pm-compliance', await renderPdf(document));
+    }
     // One row per site, then the total (B-74).
     const rows = [...report.sites, { ...report.totals, site_code: 'total' }];
     return sendExport(reply, {

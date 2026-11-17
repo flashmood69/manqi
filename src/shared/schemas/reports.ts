@@ -10,7 +10,7 @@ import type {
 } from '../domain/kpi.ts';
 import { addDays } from '../domain/pm.ts';
 import type { AssetHistoryEntry, AssetKind } from './assets.ts';
-import { exportFormatSchema } from './common.ts';
+import { exportFormatSchema, exportOrPdfFormatSchema } from './common.ts';
 import type { WoPriority, WoStatus } from './work-orders.ts';
 
 /** The longest period a report covers (B-73), as for PM compliance (B-60). */
@@ -58,7 +58,11 @@ export const MTTR_GROUPS = ['asset', 'location'] as const;
 export type MttrGroup = (typeof MTTR_GROUPS)[number];
 
 export const mttrQuerySchema = z
-  .object({ ...periodShape, group: z.enum(MTTR_GROUPS).default('asset') })
+  .object({
+    ...periodShape,
+    group: z.enum(MTTR_GROUPS).default('asset'),
+    format: exportOrPdfFormatSchema,
+  })
   .superRefine(checkPeriod);
 export type MttrQuery = z.infer<typeof mttrQuerySchema>;
 
@@ -80,7 +84,9 @@ export type MttrReport = {
 
 // --- Technician workload ------------------------------------------------------------------
 
-export const workloadQuerySchema = z.object(periodShape).superRefine(checkPeriod);
+export const workloadQuerySchema = z
+  .object({ ...periodShape, format: exportOrPdfFormatSchema })
+  .superRefine(checkPeriod);
 export type WorkloadQuery = z.infer<typeof workloadQuerySchema>;
 
 export type WorkloadReportRow = WorkloadRow & { name: string; disabled: boolean };
@@ -142,7 +148,7 @@ export const assetHistoryReportQuerySchema = z
     to: dateSchema.optional(),
     limit: z.coerce.number().int().min(1).max(200).default(50),
     offset: z.coerce.number().int().min(0).default(0),
-    format: exportFormatSchema,
+    format: exportOrPdfFormatSchema,
   })
   .refine((v) => v.from === undefined || v.to === undefined || v.from <= v.to, {
     path: ['to'],

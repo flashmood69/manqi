@@ -62,6 +62,7 @@ async function main(): Promise<void> {
     now: () => new Date(),
     publicUrl: config.publicUrl,
     portalUrl: config.portalUrl,
+    installationName: config.installationName,
     trustProxy: config.trustProxy,
     setup,
     push: { sender: push, enabled: config.pushContact !== null },

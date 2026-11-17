@@ -20,11 +20,16 @@ import {
   transitionWorkOrderSchema,
   updateChecklistItemSchema,
   updateWorkOrderSchema,
+  woNumber,
   workOrderListQuerySchema,
 } from '../../../shared/schemas/work-orders.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
-import { EXPORT_MAX_ROWS, sendExport } from '../../http/export.ts';
+import { codesById, EXPORT_MAX_ROWS, exportMeta, sendExport } from '../../http/export.ts';
+import { renderPdf } from '../../pdf/engine.ts';
+import { PDF_MAX_ROWS, type PdfOptions, sendPdf } from '../../pdf/layout.ts';
+import { workOrderListDocument } from '../../pdf/reports.ts';
+import { workOrderDocument } from '../../pdf/work-order.ts';
 import {
   addChecklistItem,
   listChecklist,
@@ -34,16 +39,32 @@ import {
 } from './checklist.ts';
 import { addNote, attachPhoto, listEvents, logLabor } from './events.ts';
 import { listAssignees, listWorkOrders, workOrderCsv } from './list.ts';
+import { workOrderPdfData } from './report-pdf.ts';
 import { createWorkOrder, getWorkOrder, transitionWorkOrder, updateWorkOrder } from './service.ts';
 
-export async function workOrdersRoutes(app: FastifyInstance, options: { db: Db }): Promise<void> {
-  const { db } = options;
+export async function workOrdersRoutes(
+  app: FastifyInstance,
+  options: { db: Db; pdf: PdfOptions },
+): Promise<void> {
+  const { db, pdf } = options;
 
   app.get('/work-orders', async (request, reply) => {
     const user = authorize(request, 'work_orders.view');
     const query = workOrderListQuerySchema.parse(request.query);
     const ctx = { db, now: request.now, user };
     if (!query.format) return listWorkOrders(ctx, query);
+    if (query.format === 'pdf') {
+      const list = await listWorkOrders(ctx, { ...query, limit: PDF_MAX_ROWS, offset: 0 });
+      const meta = await exportMeta({ db, user, now: request.now, title: 'Work orders', query });
+      const document = workOrderListDocument({
+        installationName: pdf.installationName,
+        meta,
+        items: list.items,
+        total: list.total,
+        siteCodes: await codesById(db, 'sites'),
+      });
+      return sendPdf(reply, request.now, 'work-orders', await renderPdf(document));
+    }
     const { items } = await listWorkOrders(ctx, { ...query, limit: EXPORT_MAX_ROWS, offset: 0 });
     return sendExport(reply, {
       now: request.now,
@@ -60,6 +81,39 @@ export async function workOrdersRoutes(app: FastifyInstance, options: { db: Db }
     const user = authorize(request, 'work_orders.plan');
     const { site_id } = assigneesQuerySchema.parse(request.query);
     return listAssignees({ db, now: request.now, user }, site_id);
+  });
+
+  // The work order on paper (B-16, B-75): fields, checklist, labor, parts, timeline, photos.
+  app.get('/work-orders/:id/report.pdf', async (request, reply) => {
+    const user = authorize(request, 'work_orders.view');
+    const { id } = idParamsSchema.parse(request.params);
+    const ctx = { db, now: request.now, user };
+    const wo = await getWorkOrder(ctx, id);
+    const data = await workOrderPdfData(ctx, pdf.files, wo);
+    const meta = await exportMeta({
+      db,
+      user,
+      now: request.now,
+      title: `Work order ${woNumber(wo.number)}`,
+      query: { site_id: wo.site_id },
+    });
+    const render = (d: typeof data) =>
+      renderPdf(workOrderDocument({ installationName: pdf.installationName, meta, data: d }));
+    let bytes: Buffer;
+    try {
+      bytes = await render(data);
+    } catch (error) {
+      // Uploads are checked by their first bytes only (B-47): a damaged image must not cost the
+      // whole report. Without photos it renders; they are counted as not shown (B-75).
+      if (data.photos.length === 0) throw error;
+      request.log.warn({ wo_id: wo.id }, 'Work-order PDF rendered without its photos');
+      bytes = await render({
+        ...data,
+        photos: [],
+        photosNotShown: data.photosNotShown + data.photos.length,
+      });
+    }
+    return sendPdf(reply, request.now, `work-order-${wo.number}`, bytes);
   });
 
   app.get('/work-orders/:id', async (request) => {

@@ -452,6 +452,8 @@
   "api_keys.by": "by {name}",
   "export.csv": "Export CSV",
   "export.json": "Export JSON",
+  "export.pdf": "Export PDF",
+  "wo.print_pdf": "Print report (PDF)",
   "import.button": "Import CSV",
   "import.title": "Import {what} from CSV",
   "import.intro": "Choose a CSV file (comma or semicolon separated). Check it first: nothing is written until you import, and either every row is imported or none.",

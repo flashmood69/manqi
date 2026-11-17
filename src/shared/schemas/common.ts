@@ -56,3 +56,6 @@ export type ListResponse<T> = { items: T[]; total: number };
 
 /** `?format=csv|json` downloads the whole filtered list as a file (DECISIONS B-10). */
 export const exportFormatSchema = z.enum(['csv', 'json']).optional();
+
+/** Lists and reports that also print as PDF (B-16, B-75). */
+export const exportOrPdfFormatSchema = z.enum(['csv', 'json', 'pdf']).optional();

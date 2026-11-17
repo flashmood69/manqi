@@ -84,6 +84,8 @@ export type AppOptions = {
   publicUrl: string;
   /** Base URL printed in QR labels (MANQI_PORTAL_URL, default publicUrl; B-27, B-28). */
   portalUrl: string;
+  /** Shown in PDF report headers (MANQI_INSTALLATION_NAME, B-75); default "ManQI". */
+  installationName?: string;
   /**
    * Reverse proxies trusted for X-Forwarded-For (MANQI_TRUST_PROXY, B-27): addresses or CIDR
    * ranges; empty trusts none, so request.ip is the connecting address.
@@ -172,12 +174,15 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(usersRoutes, { prefix: '/api/v1', db: options.db });
   app.register(auditRoutes, { prefix: '/api/v1', db: options.db });
   app.register(apiKeysRoutes, { prefix: '/api/v1', db: options.db });
-  app.register(workOrdersRoutes, { prefix: '/api/v1', db: options.db });
+  // Uploaded files in MANQI_DATA_DIR/files (DECISIONS A-08, B-47); PDFs embed photos from it.
+  const files = createLocalFileStore(path.join(options.dataDir, 'files'));
+  const pdf = { installationName: options.installationName ?? 'ManQI', files };
+  app.register(workOrdersRoutes, { prefix: '/api/v1', db: options.db, pdf });
   app.register(requestsRoutes, { prefix: '/api/v1', db: options.db });
-  app.register(pmRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(pmRoutes, { prefix: '/api/v1', db: options.db, pdf });
   app.register(inventoryRoutes, { prefix: '/api/v1', db: options.db });
   app.register(dashboardRoutes, { prefix: '/api/v1', db: options.db });
-  app.register(reportsRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(reportsRoutes, { prefix: '/api/v1', db: options.db, pdf });
   app.register(notificationsRoutes, { prefix: '/api/v1', db: options.db });
   app.register(pushRoutes, {
     prefix: '/api/v1',
@@ -206,12 +211,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     now: options.now,
     timings: { ...DEFAULT_EVENTS_TIMINGS, ...options.liveEvents },
   });
-  // Uploaded files in MANQI_DATA_DIR/files (DECISIONS A-08, B-47).
-  app.register(filesRoutes, {
-    prefix: '/api/v1',
-    db: options.db,
-    files: createLocalFileStore(path.join(options.dataDir, 'files')),
-  });
+  app.register(filesRoutes, { prefix: '/api/v1', db: options.db, files });
   // The request portal: the only API routes that answer without a session (B-27).
   app.register(portalRoutes, {
     prefix: '/api/v1',

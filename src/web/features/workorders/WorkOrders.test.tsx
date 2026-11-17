@@ -261,6 +261,9 @@ describe('a work order', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Replace seal' })).toBeTruthy();
     expect(screen.getByText('WO-000007')).toBeTruthy();
     expect(screen.getByText('90 min')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Print report (PDF)' }).getAttribute('href')).toBe(
+      `/api/v1/work-orders/${wo().id}/report.pdf`,
+    );
     for (const name of ['Start', 'Cancel work order', 'Edit']) {
       expect(screen.getByRole('button', { name })).toBeTruthy();
     }

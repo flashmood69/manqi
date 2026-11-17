@@ -160,7 +160,7 @@ export function MttrView({
     <>
       <p className="mt-4 max-w-3xl text-sm text-muted-foreground">{t('reports.mttr_explained')}</p>
       <div className="mt-4">
-        <ExportButtons path={path} />
+        <ExportButtons path={path} pdf />
       </div>
       <fieldset className="mt-4 flex gap-1">
         <legend className="sr-only">{t('reports.group_by')}</legend>
@@ -227,7 +227,7 @@ export function WorkloadView({ filters }: { filters: Filters }) {
         {t('reports.workload_explained')}
       </p>
       <div className="mt-4">
-        <ExportButtons path={path} />
+        <ExportButtons path={path} pdf />
       </div>
       <Status isError={report.isError} isPending={report.isPending} />
       {data && data.rows.length === 0 && (
@@ -487,6 +487,7 @@ export function AssetHistoryView({
                 from: filters.from,
                 to: filters.to,
               })}
+              pdf
             />
           </div>
           <Status isError={report.isError} isPending={report.isPending} />

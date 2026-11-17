@@ -270,3 +270,17 @@ shows everything, so push is a convenience, never the only channel.
 - **Keys.** ManQI creates its push keys at first start and keeps them in the database (setting
   `push.vapid`). Restoring a backup keeps them; deleting them would make every device turn push
   on again.
+
+## PDF reports
+
+Work-order lists, single work orders, PM compliance, MTTR, technician workload and asset history
+print as A4 PDFs (*Export PDF*, and *Print report (PDF)* on a work order; DECISIONS B-16, B-75).
+
+- **Installation name.** The header of every report starts with `MANQI_INSTALLATION_NAME`
+  (default "ManQI"), e.g. `MANQI_INSTALLATION_NAME=Plant maintenance`. Restart after changing it.
+- **At most 2,000 rows.** Longer lists print their first 2,000 rows with a note on every page;
+  use the CSV export (or narrow the filters) for all rows.
+- **Photos.** A work order prints up to 12 JPEG or PNG photos as thumbnails; others are counted
+  ("n more photos in ManQI"). A damaged image is left out rather than failing the report (the
+  log says "Work-order PDF rendered without its photos").
+- Times in the header are UTC; dates in tables are site days, as on screen.

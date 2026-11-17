@@ -3,7 +3,7 @@
 // see their own row (`workload.view`, PRD §13 "own workload"). Read-only. `?format=csv|json`
 // downloads the same report with its context (B-74).
 
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
   assetHistoryReportQuerySchema,
   backlogQuerySchema,
@@ -14,15 +14,31 @@ import {
 import { woNumber } from '../../../shared/schemas/work-orders.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
-import { EXPORT_MAX_ROWS, minutesCell, ratio, sendExport } from '../../http/export.ts';
+import { EXPORT_MAX_ROWS, exportMeta, minutesCell, ratio, sendExport } from '../../http/export.ts';
+import { renderPdf } from '../../pdf/engine.ts';
+import { type Definition, PDF_MAX_ROWS, type PdfOptions, sendPdf } from '../../pdf/layout.ts';
+import { assetHistoryDocument, mttrDocument, workloadDocument } from '../../pdf/reports.ts';
 import { getAssetHistoryReport } from './asset-history.ts';
 import { getBacklog } from './backlog.ts';
 import { getMttr } from './mttr.ts';
 import { getPmTrend } from './pm-trend.ts';
 import { getWorkload } from './workload.ts';
 
-export async function reportsRoutes(app: FastifyInstance, options: { db: Db }): Promise<void> {
-  const { db } = options;
+export async function reportsRoutes(
+  app: FastifyInstance,
+  options: { db: Db; pdf: PdfOptions },
+): Promise<void> {
+  const { db, pdf } = options;
+
+  /** Renders a report document and sends it as `<name>-<UTC time>.pdf`. */
+  async function pdfReply(
+    reply: FastifyReply,
+    now: Date,
+    name: string,
+    build: (installationName: string) => Definition,
+  ) {
+    return sendPdf(reply, now, name, await renderPdf(build(pdf.installationName)));
+  }
 
   app.get('/reports/pm-compliance-trend', async (request, reply) => {
     const user = authorize(request, 'reports.view');
@@ -49,6 +65,18 @@ export async function reportsRoutes(app: FastifyInstance, options: { db: Db }): 
     const query = mttrQuerySchema.parse(request.query);
     const report = await getMttr({ db, now: request.now, user }, query);
     if (!query.format) return report;
+    if (query.format === 'pdf') {
+      const meta = await exportMeta({
+        db,
+        user,
+        now: request.now,
+        title: `MTTR by ${query.group}`,
+        query,
+      });
+      return pdfReply(reply, request.now, `mttr-by-${query.group}`, (installationName) =>
+        mttrDocument({ installationName, meta, report }),
+      );
+    }
     const none = query.group === 'asset' ? 'No asset' : 'No location';
     return sendExport(reply, {
       now: request.now,
@@ -89,6 +117,18 @@ export async function reportsRoutes(app: FastifyInstance, options: { db: Db }): 
     const query = workloadQuerySchema.parse(request.query);
     const report = await getWorkload({ db, now: request.now, user }, query);
     if (!query.format) return report;
+    if (query.format === 'pdf') {
+      const meta = await exportMeta({
+        db,
+        user,
+        now: request.now,
+        title: 'Technician workload',
+        query,
+      });
+      return pdfReply(reply, request.now, 'workload', (installationName) =>
+        workloadDocument({ installationName, meta, report }),
+      );
+    }
     return sendExport(reply, {
       now: request.now,
       name: 'workload',
@@ -159,9 +199,24 @@ export async function reportsRoutes(app: FastifyInstance, options: { db: Db }): 
     if (!query.format) return getAssetHistoryReport(ctx, query);
     const report = await getAssetHistoryReport(ctx, {
       ...query,
-      limit: EXPORT_MAX_ROWS,
+      limit: query.format === 'pdf' ? PDF_MAX_ROWS : EXPORT_MAX_ROWS,
       offset: 0,
     });
+    if (query.format === 'pdf') {
+      const meta = await exportMeta({
+        db,
+        user,
+        now: request.now,
+        title: `Asset history: ${report.asset.code}`,
+        query: { ...query, asset_id: report.asset.code },
+      });
+      return pdfReply(
+        reply,
+        request.now,
+        `asset-history-${report.asset.code}`,
+        (installationName) => assetHistoryDocument({ installationName, meta, report }),
+      );
+    }
     return sendExport(reply, {
       now: request.now,
       name: `asset-history-${report.asset.code}`,

@@ -48,6 +48,8 @@ export type Config = {
    * Push off (the in-app list still works).
    */
   pushContact: string | null;
+  /** MANQI_INSTALLATION_NAME: shown in the header of PDF reports (DECISIONS B-16, B-75). */
+  installationName: string;
   autoMigrate: boolean;
   logLevel: LogLevel;
 };
@@ -129,6 +131,12 @@ const envSchema = z.object({
       'must be a mailto: address or an https:// URL, e.g. mailto:maintenance-it@example.com',
     )
     .optional(),
+  MANQI_INSTALLATION_NAME: z
+    .string()
+    .trim()
+    .min(1, 'must not be blank')
+    .max(80, 'must be at most 80 characters')
+    .default('ManQI'),
   MANQI_TLS_CERT_FILE: z.string().optional(),
   MANQI_TLS_KEY_FILE: z.string().optional(),
   MANQI_MQTT_MODE: z
@@ -229,6 +237,7 @@ export function parseConfig(env: Record<string, string | undefined>, cwd: string
         password: e.MANQI_MQTT_PASSWORD ?? null,
       },
       pushContact: e.MANQI_PUSH_CONTACT ?? (publicUrl.startsWith('https://') ? publicUrl : null),
+      installationName: e.MANQI_INSTALLATION_NAME,
       autoMigrate: e.MANQI_AUTO_MIGRATE,
       logLevel: e.MANQI_LOG_LEVEL,
     },

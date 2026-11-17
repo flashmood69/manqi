@@ -3,7 +3,7 @@
 
 import { z } from 'zod';
 import { WO_TRANSITION_NAMES } from '../domain/workorder.ts';
-import { exportFormatSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
+import { exportOrPdfFormatSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
 
 /** B-02. `on_hold` is labelled "Pending parts" when the hold reason is `parts` (WO-03). */
 export const WO_STATUSES = [
@@ -355,7 +355,7 @@ export const workOrderListQuerySchema = listQuerySchema(50, 500)
     due_before: dateSchema.optional(),
     q: z.string().trim().max(100).optional(),
     sort: z.enum(WO_SORTS).default('priority'),
-    format: exportFormatSchema,
+    format: exportOrPdfFormatSchema,
   });
 export type WorkOrderListQuery = z.infer<typeof workOrderListQuerySchema>;
 
