@@ -41,15 +41,30 @@ function writeQrVideo(file: string, text: string): void {
 
 writeQrVideo(VIDEO, LABEL);
 
+// Chromium only: WebKit does not start with these launch flags (and has no fake camera), so the
+// other projects keep their own defaults.
 test.use({
-  permissions: ['camera'],
-  launchOptions: {
-    args: [
-      '--use-fake-device-for-media-stream',
-      '--use-fake-ui-for-media-stream',
-      `--use-file-for-fake-video-capture=${VIDEO}`,
-    ],
+  permissions: async ({ browserName, permissions }, use) => {
+    await use(browserName === 'chromium' ? ['camera'] : permissions);
   },
+  launchOptions: [
+    async ({ browserName, launchOptions }, use) => {
+      await use(
+        browserName === 'chromium'
+          ? {
+              ...launchOptions,
+              args: [
+                ...(launchOptions.args ?? []),
+                '--use-fake-device-for-media-stream',
+                '--use-fake-ui-for-media-stream',
+                `--use-file-for-fake-video-capture=${VIDEO}`,
+              ],
+            }
+          : launchOptions,
+      );
+    },
+    { scope: 'worker' },
+  ],
 });
 
 /** A site and an asset with the label's code; returns the asset id. */
