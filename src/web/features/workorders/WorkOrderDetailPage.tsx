@@ -56,10 +56,10 @@ import { formatMinutes, LaborSection, useLaborCategories } from './LaborSection.
 import { PhotoGallery } from './PhotoGallery.tsx';
 import { WorkOrderFormDialog } from './WorkOrderFormDialog.tsx';
 
-const TEXTAREA_CLASS = 'rounded-md border bg-background px-3 py-2 text-base md:text-sm';
+export const TEXTAREA_CLASS = 'rounded-md border bg-background px-3 py-2 text-base md:text-sm';
 
 /** The message for a failed status change. */
-function transitionError(err: unknown): string {
+export function transitionError(err: unknown): string {
   if (!(err instanceof ApiError)) return t('common.error.generic');
   switch (err.code) {
     case 'WO_INVALID_TRANSITION':
@@ -345,7 +345,7 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** Hold (reason code, optional note), reopen and cancel (reason required). */
-function ReasonDialog({
+export function ReasonDialog({
   wo,
   transition,
   intro = null,
@@ -453,7 +453,7 @@ function ReasonDialog({
   );
 }
 
-function useChecklist(woId: string) {
+export function useChecklist(woId: string) {
   return useQuery({
     queryKey: [...WO_KEY, woId, 'checklist'],
     queryFn: () => api<ChecklistItem[]>(`/work-orders/${woId}/checklist`),
@@ -461,9 +461,9 @@ function useChecklist(woId: string) {
 }
 
 /** Results recorded with one tap; `value` has its own field (B-04). */
-const TAP_RESULTS = ['ok', 'not_ok', 'n_a'] as const satisfies ChecklistResult[];
+export const TAP_RESULTS = ['ok', 'not_ok', 'n_a'] as const satisfies ChecklistResult[];
 
-const RESULT_LABEL: Record<
+export const RESULT_LABEL: Record<
   (typeof TAP_RESULTS)[number],
   'wo.result.ok' | 'wo.result.not_ok' | 'wo.result.n_a'
 > = {

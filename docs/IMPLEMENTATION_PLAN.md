@@ -205,7 +205,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 **PRD:** MOB-01, MOB-04–07.
 
 - [x] PWA manifest, icons (generated from `src/web/assets/brand/manqi.svg`), service worker (`injectManifest`) caching the app shell; install prompt guidance. (DECISIONS B-69 decided as (b): hand-built worker, no `vite-plugin-pwa`; B-76: `npm run icons`, `public/`, `src/web/sw-cache.ts`, `src/web/install/`.)
-- [ ] Technician mode UI: "my work" list, WO execute screen (big buttons, one-handed, minimal typing), checklist, quick notes, labor quick-picks, parts picker.
+- [x] Technician mode UI: "my work" list, WO execute screen (big buttons, one-handed, minimal typing), checklist, quick notes, labor quick-picks, parts picker. (DECISIONS B-77: `/my-work/:id`, `src/web/features/technician/`; e2e `tests/e2e/technician.spec.ts`.)
 - [ ] In-app QR scan (`BarcodeDetector` + ponyfill) with manual code entry fallback; camera-denied handling.
 - [ ] Photo capture via `<input type="file" accept="image/*" capture>` with resize and upload progress/failure states.
 - [ ] Playwright mobile-viewport tests; axe checks on technician screens.

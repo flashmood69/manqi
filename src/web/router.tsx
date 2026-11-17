@@ -27,6 +27,7 @@ import {
 import { ReportsPage } from './features/reports/ReportsPage.tsx';
 import { RequestDetailPage } from './features/requests/RequestDetailPage.tsx';
 import { NewRequestPage, RequestsPage } from './features/requests/RequestsPage.tsx';
+import { ExecutePage } from './features/technician/ExecutePage.tsx';
 import { MyWorkPage } from './features/workorders/MyWorkPage.tsx';
 import { WorkOrderDetailPage } from './features/workorders/WorkOrderDetailPage.tsx';
 import { WorkOrdersPage } from './features/workorders/WorkOrdersPage.tsx';
@@ -86,6 +87,7 @@ export const routes: RouteObject[] = [
           })),
           { path: '/assets/:id', element: <AssetDetailPage /> },
           { path: '/work-orders/:id', element: <WorkOrderDetailPage /> },
+          { path: '/my-work/:id', element: <ExecutePage /> },
           { path: '/pm/templates', element: <PmTemplatesPage /> },
           { path: '/parts/low-stock', element: <LowStockPage /> },
           { path: '/notifications', element: <NotificationsPage /> },

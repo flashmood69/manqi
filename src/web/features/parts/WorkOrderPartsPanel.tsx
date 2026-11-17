@@ -243,7 +243,7 @@ function UsePartDialog({ wo, onClose }: { wo: PanelWorkOrder; onClose: () => voi
   );
 }
 
-function ReturnDialog({
+export function ReturnDialog({
   woId,
   part,
   onClose,

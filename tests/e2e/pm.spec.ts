@@ -199,6 +199,8 @@ test('template and schedule in the browser, one generated WO, completed, forecas
     await expect(tim.getByRole('button', { name: 'Put on hold' })).toBeVisible();
     await tim.getByRole('button', { name: 'OK: Check the seal', exact: true }).click();
     await expect(tim.getByText('Required steps done: 1 of 1')).toBeVisible();
+    // The execute screen (B-77): any other minutes behind "Other…".
+    await tim.getByRole('button', { name: 'Other…' }).click();
     await tim.getByLabel('Minutes').fill('25');
     await tim.getByRole('button', { name: 'Log time' }).click();
     await expect(tim.getByText('Total: 25 min')).toBeVisible();

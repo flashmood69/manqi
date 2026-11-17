@@ -275,7 +275,7 @@ Only the technician module works offline. Manager and admin screens are online-o
 - lookups;
 - the user's profile and permissions.
 
-The snapshot is replaced as a whole in IndexedDB. Technician screens always read from IndexedDB, online or not. A pull happens at app start, on reconnect, every 5 minutes while online, and when an SSE event touches the user's work.
+The snapshot is replaced as a whole in IndexedDB. Technician screens (*My work* `/my-work` and the execute screen `/my-work/:id`, `src/web/features/technician/`, DECISIONS B-77) always read from IndexedDB, online or not (from M11; in M10 they use the online API). A pull happens at app start, on reconnect, every 5 minutes while online, and when an SSE event touches the user's work.
 
 **Commands, not row edits.** Every offline change is a command appended to the IndexedDB outbox: `{ op_id, type, wo_id, payload, created_at }`. Types: `start`, `hold`, `resume`, `add_note`, `log_labor`, `set_checklist_result`, `consume_part`, `attach_photo`, `complete`, `create_request`. The local snapshot is updated optimistically so the UI reflects the change at once.
 
