@@ -5,6 +5,7 @@
 
 import { sql } from 'kysely';
 import {
+  addBacklogSummaries,
   BACKLOG_STATUSES,
   type BacklogSummary,
   backlogSummary,
@@ -20,7 +21,6 @@ import {
   type DashboardOverduePm,
   type DashboardQuery,
 } from '../../../shared/schemas/dashboard.ts';
-import { WO_PRIORITIES } from '../../../shared/schemas/work-orders.ts';
 import type { Db } from '../../db/connection.ts';
 import { siteScope } from '../../http/authorize.ts';
 
@@ -28,21 +28,6 @@ export type DashboardContext = { db: Db; now: Date; user: SessionUser };
 
 function noAssets(): Record<AssetStatus, number> {
   return Object.fromEntries(ASSET_STATUSES.map((s) => [s, 0])) as Record<AssetStatus, number>;
-}
-
-/** Adds `b` into `a`: backlog summaries of sites in different time zones. */
-function addBacklog(a: BacklogSummary, b: BacklogSummary): BacklogSummary {
-  a.total += b.total;
-  for (const p of WO_PRIORITIES) {
-    a.by_priority[p] += b.by_priority[p];
-    for (const band of Object.keys(b.by_band) as (keyof BacklogSummary['by_band'])[]) {
-      a.cells[p][band] += b.cells[p][band];
-    }
-  }
-  for (const band of Object.keys(b.by_band) as (keyof BacklogSummary['by_band'])[]) {
-    a.by_band[band] += b.by_band[band];
-  }
-  return a;
 }
 
 async function openWork(
@@ -59,7 +44,7 @@ async function openWork(
 
   const byZone = new Map<string, typeof rows>();
   for (const row of rows) byZone.set(row.time_zone, [...(byZone.get(row.time_zone) ?? []), row]);
-  let total = backlogSummary([], siteToday(ctx.now, 'UTC'));
+  const summaries: BacklogSummary[] = [];
   for (const [zone, zoneRows] of byZone) {
     const summary = backlogSummary(
       zoneRows.map((r) => ({
@@ -69,9 +54,9 @@ async function openWork(
       })),
       siteToday(ctx.now, zone),
     );
-    total = addBacklog(total, summary);
+    summaries.push(summary);
   }
-  return total;
+  return addBacklogSummaries(summaries);
 }
 
 async function overduePm(

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  addBacklogSummaries,
   BACKLOG_STATUSES,
   backlogAgeBand,
   backlogSummary,
@@ -15,6 +16,8 @@ import {
   pmComplianceSummary,
   pmDeadline,
   repairTime,
+  siteDayStart,
+  sitePeriod,
   wasPlannedBeforeStart,
   workloadSummary,
 } from './kpi.ts';
@@ -76,6 +79,48 @@ describe('PM compliance (B-18)', () => {
       rate: null,
     });
     expect(pmComplianceSummary(['cancelled'])).toMatchObject({ due: 0, rate: null });
+  });
+});
+
+describe('site days as instants', () => {
+  test('a site day starts at local midnight', () => {
+    // Rome is UTC+1 in winter, UTC+2 in summer.
+    expect(siteDayStart('2026-11-17', 'Europe/Rome').toISOString()).toBe(
+      '2026-11-16T23:00:00.000Z',
+    );
+    expect(siteDayStart('2026-07-01', 'Europe/Rome').toISOString()).toBe(
+      '2026-06-30T22:00:00.000Z',
+    );
+    // Auckland is UTC+13 in its summer.
+    expect(siteDayStart('2026-11-18', 'Pacific/Auckland').toISOString()).toBe(
+      '2026-11-17T11:00:00.000Z',
+    );
+    expect(siteDayStart('2026-11-17', 'UTC').toISOString()).toBe('2026-11-17T00:00:00.000Z');
+    expect(siteDayStart('2026-11-17', 'America/New_York').toISOString()).toBe(
+      '2026-11-17T05:00:00.000Z',
+    );
+  });
+
+  test('DST days: the change at 02:00 does not move midnight; a skipped midnight starts at 01:00', () => {
+    // Rome moves to summer time on 29 March 2026 at 02:00: the day still starts at 00:00 (UTC+1).
+    expect(siteDayStart('2026-03-29', 'Europe/Rome').toISOString()).toBe(
+      '2026-03-28T23:00:00.000Z',
+    );
+    expect(siteDayStart('2026-03-30', 'Europe/Rome').toISOString()).toBe(
+      '2026-03-29T22:00:00.000Z',
+    );
+    // Santiago skips 00:00–01:00 on 6 September 2026 (UTC−4 → UTC−3): the day starts at 01:00
+    // local, 04:00 UTC.
+    expect(siteDayStart('2026-09-06', 'America/Santiago').toISOString()).toBe(
+      '2026-09-06T04:00:00.000Z',
+    );
+  });
+
+  test('a period of site days: from its first day’s start to the day after its last', () => {
+    expect(sitePeriod('2026-11-01', '2026-11-30', 'Europe/Rome')).toEqual({
+      from: '2026-10-31T23:00:00.000Z',
+      to: '2026-11-30T23:00:00.000Z',
+    });
   });
 });
 
@@ -214,6 +259,27 @@ describe('open backlog (B-18, B-71)', () => {
     expect(summary.cells.medium).toEqual({ '0_7': 0, '8_30': 2, '31_90': 0, over_90: 0 });
     expect(summary.cells.high).toEqual({ '0_7': 0, '8_30': 0, '31_90': 0, over_90: 0 });
     expect(summary.cells.low).toEqual({ '0_7': 0, '8_30': 0, '31_90': 0, over_90: 1 });
+  });
+
+  test('summaries add up, cell by cell', () => {
+    const today = '2026-11-17';
+    const a = backlogSummary(
+      [
+        { status: 'open', priority: 'high', created_on: '2026-11-16' },
+        { status: 'open', priority: 'low', created_on: '2026-01-01' },
+      ],
+      today,
+    );
+    const b = backlogSummary(
+      [{ status: 'on_hold', priority: 'high', created_on: '2026-11-01' }],
+      today,
+    );
+    const sum = addBacklogSummaries([a, b]);
+    expect(sum.total).toBe(3);
+    expect(sum.by_priority).toEqual({ critical: 0, high: 2, medium: 0, low: 1 });
+    expect(sum.by_band).toEqual({ '0_7': 1, '8_30': 1, '31_90': 0, over_90: 1 });
+    expect(sum.cells.high).toEqual({ '0_7': 1, '8_30': 1, '31_90': 0, over_90: 0 });
+    expect(addBacklogSummaries([])).toEqual(backlogSummary([], today));
   });
 
   test('empty backlog', () => {

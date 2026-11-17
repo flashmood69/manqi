@@ -28,7 +28,7 @@ import { SELECT_CLASS, useSites } from '../assets/common.tsx';
 /** Refreshed by work-order and asset events (B-66 `INVALIDATES`). */
 export const DASHBOARD_KEY = ['dashboard'] as const;
 
-const BAND_LABEL: Record<BacklogAgeBand, MessageKey> = {
+export const BAND_LABEL: Record<BacklogAgeBand, MessageKey> = {
   '0_7': 'dashboard.band.0_7',
   '8_30': 'dashboard.band.8_30',
   '31_90': 'dashboard.band.31_90',

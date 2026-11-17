@@ -82,6 +82,12 @@ const ACCESS: Record<string, Access> = {
   // PM compliance is a report: admins and managers of the site (§13 reports row, B-60).
   // Operations dashboard: staff of the site; technicians get the site dashboard (§13, B-72).
   'GET /api/v1/dashboard': STAFF,
+  // Reports: admins and managers of the site; technicians only their own workload (§13, B-73).
+  'GET /api/v1/reports/pm-compliance-trend': ADMIN_MANAGER,
+  'GET /api/v1/reports/mttr': ADMIN_MANAGER,
+  'GET /api/v1/reports/workload': STAFF,
+  'GET /api/v1/reports/backlog': ADMIN_MANAGER,
+  'GET /api/v1/reports/asset-history': ADMIN_MANAGER,
   'GET /api/v1/pm-compliance': ADMIN_MANAGER,
   'GET /api/v1/pm-compliance/work-orders': ADMIN_MANAGER,
   // Assets: everyone reads within their sites (requesters code and name only); admins and

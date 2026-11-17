@@ -78,6 +78,8 @@ const reports: Section = {
   label: 'nav.reports',
   icon: ChartColumn,
   milestone: 'M9',
+  // Admins and Managers; Technicians for their own workload (PRD §13, B-73).
+  anyOf: ['reports.view', 'workload.view'],
 };
 const admin: Section = {
   path: '/admin',

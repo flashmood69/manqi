@@ -14,9 +14,9 @@ import { type LiveEventType, liveEventSchema } from '../../shared/schemas/events
  * compliance; an asset's part links in the parts screens; a site's request routes.
  */
 export const INVALIDATES: Record<Exclude<LiveEventType, 'resync'>, readonly QueryKey[]> = {
-  'work_order.changed': [['work-orders'], ['assets'], ['pm'], ['dashboard']],
+  'work_order.changed': [['work-orders'], ['assets'], ['pm'], ['dashboard'], ['reports']],
   'work_request.changed': [['work-requests']],
-  'asset.changed': [['assets'], ['parts'], ['dashboard']],
+  'asset.changed': [['assets'], ['parts'], ['dashboard'], ['reports']],
   'asset_type.changed': [['asset-types']],
   'lookup.changed': [['lookups']],
   'site.changed': [['sites'], ['request-routes']],

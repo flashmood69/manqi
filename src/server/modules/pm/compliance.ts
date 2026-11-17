@@ -21,8 +21,9 @@ import type {
 import { siteScope } from '../../http/authorize.ts';
 import type { PmSchedulesContext } from './schedules.ts';
 
-/** Every PM work order due in the period, classified, ordered by due date and number. */
-async function classified(
+/** Every PM work order due in the period, classified, ordered by due date and number (also the
+ * M9 compliance trend). */
+export async function classified(
   ctx: PmSchedulesContext,
   query: PmComplianceQuery,
   graceDays: number,

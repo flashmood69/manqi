@@ -31,39 +31,44 @@ type Row = {
   note: string | null;
 };
 
-/** Every history entry of the asset, unordered (a parameterized UNION ALL). */
-function entries(assetId: string) {
-  return sql<Row>`
+/**
+ * Every history entry of the assets, unordered (a parameterized UNION ALL), each with the asset
+ * it belongs to. The asset page reads one asset; the asset-history report (B-73) a subtree.
+ */
+export function historyEntries(assetIds: readonly string[]) {
+  const ids = sql`${[...assetIds]}::uuid[]`;
+  const texts = sql`${[...assetIds]}::text[]`;
+  return sql<Row & { asset_id: string }>`
     select wo.id, 'work_order_created' as type, wo.created_at as occurred_at,
       u.name as actor_name, wo.id as wo_id, wo.number as wo_number, wo.title as wo_title,
       wo.kind as wo_kind, wo.status as wo_status, null::text as from_status,
-      null::text as to_status, null::text as action, null::text as note
+      null::text as to_status, null::text as action, null::text as note, wo.asset_id
     from work_orders wo
     left join users u on u.id = wo.created_by
-    where wo.asset_id = ${assetId}
+    where wo.asset_id = any(${ids})
     union all
     select e.id, 'work_order_status', e.occurred_at, u.name, wo.id, wo.number, wo.title,
-      wo.kind, wo.status, e.from_status, e.to_status, null, e.body
+      wo.kind, wo.status, e.from_status, e.to_status, null, e.body, wo.asset_id
     from wo_events e
     join work_orders wo on wo.id = e.wo_id
     join users u on u.id = e.user_id
-    where wo.asset_id = ${assetId}
+    where wo.asset_id = any(${ids})
       and e.event_type = 'status_change'
       and (e.to_status in ('completed', 'verified', 'cancelled')
         or (e.from_status = 'completed' and e.to_status = 'in_progress'))
     union all
     select ae.id, 'asset_status', ae.occurred_at, u.name, null, null, null, null, null,
-      ae.details->>'from', ae.details->>'to', null, ae.details->>'note'
+      ae.details->>'from', ae.details->>'to', null, ae.details->>'note', ae.entity_id::uuid
     from audit_events ae
     left join users u on ae.actor_type = 'user' and u.id = ae.actor_id
-    where ae.entity_type = 'asset' and ae.entity_id = ${assetId}::text
+    where ae.entity_type = 'asset' and ae.entity_id = any(${texts})
       and ae.action = 'asset.status'
     union all
     select ae.id, 'asset_lifecycle', ae.occurred_at, u.name, null, null, null, null, null,
-      null, null, substring(ae.action from 7), null
+      null, null, substring(ae.action from 7), null, ae.entity_id::uuid
     from audit_events ae
     left join users u on ae.actor_type = 'user' and u.id = ae.actor_id
-    where ae.entity_type = 'asset' and ae.entity_id = ${assetId}::text
+    where ae.entity_type = 'asset' and ae.entity_id = any(${texts})
       and ae.action in ('asset.create', 'asset.archive', 'asset.restore')
   `;
 }
@@ -83,15 +88,18 @@ export async function assetHistory(
     throw new AppError('NOT_FOUND', 'Asset not found.', { id });
   }
   const counted = await sql<{ total: number }>`
-    select count(*)::int as total from (${entries(id)}) h
+    select count(*)::int as total from (${historyEntries([id])}) h
   `.execute(ctx.db);
-  const { rows } = await sql<Row>`
-    select * from (${entries(id)}) h
+  const { rows } = await sql<Row & { asset_id: string }>`
+    select * from (${historyEntries([id])}) h
     order by occurred_at desc, id desc
     limit ${query.limit} offset ${query.offset}
   `.execute(ctx.db);
   return {
-    items: rows.map((row) => ({ ...row, occurred_at: row.occurred_at.toISOString() })),
+    items: rows.map(({ asset_id: _assetId, ...row }) => ({
+      ...row,
+      occurred_at: row.occurred_at.toISOString(),
+    })),
     total: counted.rows[0]?.total ?? 0,
   };
 }

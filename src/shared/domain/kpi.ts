@@ -2,7 +2,7 @@
 // and the period. PM compliance (B-60); MTTR, backlog, workload and planned share (B-71).
 
 import { WO_PRIORITIES, type WoPriority, type WoStatus } from '../schemas/work-orders.ts';
-import { addDays } from './pm.ts';
+import { addDays, siteToday } from './pm.ts';
 
 /** `pm.grace_days` (B-18); the default applies until an admin screen stores the setting. */
 export const DEFAULT_PM_GRACE_DAYS = 3;
@@ -61,6 +61,49 @@ export function pmComplianceSummary(statuses: readonly PmComplianceStatus[]): Pm
 
 /** A reporting period of instants (ISO 8601): `from` included, `to` excluded (B-71). */
 export type KpiPeriod = { from: string; to: string };
+
+const wallFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** How far the site's wall clock is ahead of UTC at instant `t`, in milliseconds. */
+function zoneOffsetMs(t: number, timeZone: string): number {
+  let formatter = wallFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+      calendar: 'gregory',
+      numberingSystem: 'latn',
+    });
+    wallFormatters.set(timeZone, formatter);
+  }
+  const parts = new Map(formatter.formatToParts(t).map((x) => [x.type, Number(x.value)]));
+  const n = (type: Intl.DateTimeFormatPartTypes) => parts.get(type) as number;
+  const wall = Date.UTC(n('year'), n('month') - 1, n('day'), n('hour'), n('minute'), n('second'));
+  return wall - Math.floor(t / 1000) * 1000;
+}
+
+/** The first instant of the site day `day` (where DST skips midnight, the first one after). */
+export function siteDayStart(day: string, timeZone: string): Date {
+  const utcMidnight = Date.parse(`${day}T00:00:00Z`);
+  let t = utcMidnight - zoneOffsetMs(utcMidnight, timeZone);
+  t = utcMidnight - zoneOffsetMs(t, timeZone);
+  while (siteToday(new Date(t), timeZone) < day) t += 15 * 60_000;
+  return new Date(t);
+}
+
+/** The site days `from` to `to` (both included) as a period of instants (B-71). */
+export function sitePeriod(from: string, to: string, timeZone: string): KpiPeriod {
+  return {
+    from: siteDayStart(from, timeZone).toISOString(),
+    to: siteDayStart(addDays(to, 1), timeZone).toISOString(),
+  };
+}
 
 /** Whether the instant `at` falls in the period. Compares instants, not text. */
 export function inPeriod(at: string, period: KpiPeriod): boolean {
@@ -183,6 +226,28 @@ export function backlogSummary(wos: readonly BacklogInput[], today: string): Bac
     cells[wo.priority][band] += 1;
   }
   return { total, by_priority: byPriority, by_band: byBand, cells };
+}
+
+/** The sum of backlog summaries, e.g. of sites in different time zones. */
+export function addBacklogSummaries(summaries: readonly BacklogSummary[]): BacklogSummary {
+  const total: BacklogSummary = {
+    total: 0,
+    by_priority: { critical: 0, high: 0, medium: 0, low: 0 },
+    by_band: emptyBands(),
+    cells: Object.fromEntries(WO_PRIORITIES.map((p) => [p, emptyBands()])) as Record<
+      WoPriority,
+      BandCounts
+    >,
+  };
+  for (const s of summaries) {
+    total.total += s.total;
+    for (const p of WO_PRIORITIES) {
+      total.by_priority[p] += s.by_priority[p];
+      for (const band of BACKLOG_AGE_BANDS) total.cells[p][band] += s.cells[p][band];
+    }
+    for (const band of BACKLOG_AGE_BANDS) total.by_band[band] += s.by_band[band];
+  }
+  return total;
 }
 
 // --- Technician workload ------------------------------------------------------------------

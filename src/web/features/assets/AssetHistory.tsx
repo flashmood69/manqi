@@ -36,7 +36,8 @@ function assetStatus(status: string | null): string {
   return status && status in STATUS_LABEL ? t(STATUS_LABEL[status as AssetStatus]) : '—';
 }
 
-function what(entry: AssetHistoryEntry): string {
+/** What an entry says, e.g. "Corrective work order created" (also the asset-history report). */
+export function describeHistoryEntry(entry: AssetHistoryEntry): string {
   switch (entry.type) {
     case 'work_order_created':
       return t('assets.history.wo_created', {
@@ -100,7 +101,7 @@ export function AssetHistory({ assetId, timeZone }: { assetId: string; timeZone:
                     {e.wo_title}:{' '}
                   </>
                 )}
-                <span className={e.wo_id ? '' : 'font-medium'}>{what(e)}</span>
+                <span className={e.wo_id ? '' : 'font-medium'}>{describeHistoryEntry(e)}</span>
               </p>
               {e.note && <p className="whitespace-pre-wrap text-sm">{e.note}</p>}
             </li>

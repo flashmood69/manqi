@@ -24,6 +24,7 @@ import {
   PublicRequestPage,
   PublicStatusPage,
 } from './features/portal/PortalPages.tsx';
+import { ReportsPage } from './features/reports/ReportsPage.tsx';
 import { RequestDetailPage } from './features/requests/RequestDetailPage.tsx';
 import { NewRequestPage, RequestsPage } from './features/requests/RequestsPage.tsx';
 import { MyWorkPage } from './features/workorders/MyWorkPage.tsx';
@@ -39,6 +40,7 @@ import { RequireSession } from './session.tsx';
 /** Sections that have a real page; the others show a placeholder until their milestone. */
 const PAGES: Record<string, RouteObject['element']> = {
   '/': <DashboardPage />,
+  '/reports': <ReportsPage />,
   '/assets': <AssetsPage />,
   '/requests': <RequestsPage />,
   '/work-orders': <WorkOrdersPage />,
