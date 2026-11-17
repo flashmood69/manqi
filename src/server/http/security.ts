@@ -3,9 +3,10 @@
 export function securityHeaders(options: { hsts: boolean }): Record<string, string> {
   const headers: Record<string, string> = {
     // Inline styles are allowed because Radix/shadcn overlays inject a <style> element to lock
-    // page scrolling (DECISIONS A-22). Scripts stay 'self' only.
+    // page scrolling (DECISIONS A-22). Scripts stay 'self' only; 'wasm-unsafe-eval' lets the QR
+    // scanner compile its WebAssembly decoder (B-78) and allows no eval() or inline script.
     'content-security-policy':
-      "default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'same-origin',
   };

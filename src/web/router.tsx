@@ -27,6 +27,7 @@ import {
 import { ReportsPage } from './features/reports/ReportsPage.tsx';
 import { RequestDetailPage } from './features/requests/RequestDetailPage.tsx';
 import { NewRequestPage, RequestsPage } from './features/requests/RequestsPage.tsx';
+import { ScanQrPage } from './features/scan/ScanQrPage.tsx';
 import { ExecutePage } from './features/technician/ExecutePage.tsx';
 import { MyWorkPage } from './features/workorders/MyWorkPage.tsx';
 import { WorkOrderDetailPage } from './features/workorders/WorkOrderDetailPage.tsx';
@@ -46,6 +47,7 @@ const PAGES: Record<string, RouteObject['element']> = {
   '/requests': <RequestsPage />,
   '/work-orders': <WorkOrdersPage />,
   '/my-work': <MyWorkPage />,
+  '/scan': <ScanQrPage />,
   '/admin': <AdminPage />,
   '/pm': <PmPage />,
   '/parts': <PartsPage />,

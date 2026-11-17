@@ -285,6 +285,10 @@ ManQI is an installable web app (PWA, DECISIONS B-76): no app store is needed.
   cached app files the next time ManQI is opened online. A reverse proxy that caches responses
   must keep `/sw.js`, `/index.html` and `/manifest.webmanifest` uncached (ManQI sends them
   with `Cache-Control: no-cache`).
+- **Scanning labels in the app** (*Scan QR*) uses the camera, which also needs HTTPS. The
+  browser asks once for permission; if it was refused, the page explains how to allow it, and
+  the asset code can always be typed instead. iPhones and iPads decode with a WebAssembly file
+  that ManQI serves itself; no internet access is needed (DECISIONS B-78).
 - **Offline:** the installed app opens without a network, but shows data only when online
   until offline work arrives (milestone M11).
 
