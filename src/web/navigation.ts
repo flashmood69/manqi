@@ -34,6 +34,8 @@ const dashboard: Section = {
   label: 'nav.dashboard',
   icon: LayoutDashboard,
   milestone: 'M9',
+  // Requesters have no dashboard (PRD §13); / sends them to their requests (B-72).
+  anyOf: ['dashboard.view'],
 };
 const workOrders: Section = {
   path: '/work-orders',

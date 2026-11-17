@@ -866,5 +866,30 @@
   "push.kind.request_submitted": "New work requests",
   "push.kind.request_recategorized": "Work requests moved to my category",
   "push.kind.low_stock": "Low stock",
-  "push.kind.sync_rejected": "My offline changes that were not saved"
+  "push.kind.sync_rejected": "My offline changes that were not saved",
+  "dashboard.open_work": {
+    "one": "Open work: {count} work order",
+    "other": "Open work: {count} work orders"
+  },
+  "dashboard.open_work_explained": "Open, in progress and on hold, by priority and by days since the work order was created.",
+  "dashboard.priority": "Priority",
+  "dashboard.total": "Total",
+  "dashboard.band.0_7": "0–7 days",
+  "dashboard.band.8_30": "8–30 days",
+  "dashboard.band.31_90": "31–90 days",
+  "dashboard.band.over_90": "Over 90 days",
+  "dashboard.overdue_pm": "Overdue PM: {count}",
+  "dashboard.overdue_pm_none": "No preventive work is past its due date.",
+  "dashboard.due": "due {day}",
+  "dashboard.view_all": "View all {count} in the PM forecast",
+  "dashboard.asset_health": "Asset health",
+  "dashboard.asset_health_explained": "Current asset status and open Critical or High work. Not a prediction.",
+  "dashboard.at_risk": {
+    "one": "{count} asset with open Critical or High work",
+    "other": "{count} assets with open Critical or High work"
+  },
+  "dashboard.at_risk_none": "No asset has open Critical or High work.",
+  "dashboard.at_risk_counts": "{critical} Critical, {high} High",
+  "dashboard.alerts": "Alerts",
+  "dashboard.alerts_later": "Unacknowledged sensor alerts appear here once sensor monitoring is set up (coming in a later release)."
 }

@@ -80,6 +80,8 @@ const ACCESS: Record<string, Access> = {
   'POST /api/v1/pm-schedules/:id/restore': ADMIN_MANAGER,
   'GET /api/v1/pm-forecast': STAFF,
   // PM compliance is a report: admins and managers of the site (§13 reports row, B-60).
+  // Operations dashboard: staff of the site; technicians get the site dashboard (§13, B-72).
+  'GET /api/v1/dashboard': STAFF,
   'GET /api/v1/pm-compliance': ADMIN_MANAGER,
   'GET /api/v1/pm-compliance/work-orders': ADMIN_MANAGER,
   // Assets: everyone reads within their sites (requesters code and name only); admins and

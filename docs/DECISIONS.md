@@ -786,3 +786,16 @@ Settles the points of B-18 it leaves open, for RPT-01–04 and RPT-06 (`src/shar
   - *overdue open* — WOs assigned to them now, in the backlog, with `due_on` before the site's today.
 - **Planned work share** (`wasPlannedBeforeStart()`, `plannedShareSummary()`): WOs first started in the period; planned when `planned_start_on` was set strictly before the first start and stayed set until then. No rate when nothing started. *Caveat:* only as good as planners' habit of setting the planned start.
 - **PM compliance** is unchanged (B-60).
+
+### B-72 Operations dashboard — Proposed (2026-11-17)
+
+Implements RPT-01 and the B-18 asset health overview with the B-71 rules (`src/server/modules/dashboard`, `src/web/features/dashboard/DashboardPage.tsx`).
+
+- **API:** `GET /api/v1/dashboard?site_id=` (`dashboard.view`: Admins, and Managers and Technicians of their sites — PRD §13 gives technicians the site dashboard). Every number is limited to the user's sites; a `site_id` the user does not have answers empty, as the other lists do. Read-only: no audit, no `op_id`.
+- **Open work:** `backlogSummary()` of the work orders in `open`, `in_progress`, `on_hold`, by priority and age band, each work order aged in its site's time zone (`created_at` → site day, against the site's today).
+- **Overdue PM:** preventive work still open with `due_on` **before the site's today** (`isOverdueOpen()`); no grace days — those only decide *late* in PM compliance (B-60). The total, and the 10 most overdue (due date, then number) with their asset.
+- **Asset health** (B-18): non-archived assets counted by status, and the assets with open Critical or High work (counts of each), Critical first, then High, then code; the total and the first 10. Not a prediction.
+- **Alerts:** `null` until IoT rules (M13); the screen says alerts appear once sensor monitoring is set up.
+- **Screen** at `/`: a site filter when the user has more than one active site (kept in the URL as `site_id`), and four cards: the priority × age table (each priority links to the backlog filtered by it and the site), overdue PM (each to its work order; *View all* to the PM forecast, which lists overdue work first), asset health (each at-risk asset to its page) and alerts. Work-order and asset events refresh it (B-66).
+- **Requesters** have no dashboard: the Dashboard menu item needs `dashboard.view`, and `/` sends them to `/requests`.
+- Low stock (B-64) is not on the dashboard in release 1; its own list stays under *Parts*.

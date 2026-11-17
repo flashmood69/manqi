@@ -22,6 +22,7 @@ import { assetTypesRoutes } from './modules/asset-types/routes.ts';
 import { assetsRoutes } from './modules/assets/routes.ts';
 import { auditRoutes } from './modules/audit/routes.ts';
 import { authRoutes } from './modules/auth/routes.ts';
+import { dashboardRoutes } from './modules/dashboard/routes.ts';
 import {
   DEFAULT_EVENTS_TIMINGS,
   type EventsTimings,
@@ -174,6 +175,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(requestsRoutes, { prefix: '/api/v1', db: options.db });
   app.register(pmRoutes, { prefix: '/api/v1', db: options.db });
   app.register(inventoryRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(dashboardRoutes, { prefix: '/api/v1', db: options.db });
   app.register(notificationsRoutes, { prefix: '/api/v1', db: options.db });
   app.register(pushRoutes, {
     prefix: '/api/v1',

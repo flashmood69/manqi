@@ -63,6 +63,7 @@ test('events are batched; each affected key prefix is invalidated once', () => {
     { queryKey: ['work-orders'] },
     { queryKey: ['assets'] },
     { queryKey: ['pm'] },
+    { queryKey: ['dashboard'] },
   ]);
   stop();
   expect(source().closed).toBe(true);

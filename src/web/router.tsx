@@ -12,6 +12,7 @@ import { AppShell } from './components/AppShell.tsx';
 import { AssetDetailPage } from './features/assets/AssetDetailPage.tsx';
 import { AssetsPage } from './features/assets/AssetsPage.tsx';
 import { ScanPage } from './features/assets/ScanPage.tsx';
+import { DashboardPage } from './features/dashboard/DashboardPage.tsx';
 import { NotificationsPage } from './features/notifications/NotificationsPage.tsx';
 import { LowStockPage } from './features/parts/LowStockPage.tsx';
 import { PartDetailPage } from './features/parts/PartDetailPage.tsx';
@@ -37,6 +38,7 @@ import { RequireSession } from './session.tsx';
 
 /** Sections that have a real page; the others show a placeholder until their milestone. */
 const PAGES: Record<string, RouteObject['element']> = {
+  '/': <DashboardPage />,
   '/assets': <AssetsPage />,
   '/requests': <RequestsPage />,
   '/work-orders': <WorkOrdersPage />,
