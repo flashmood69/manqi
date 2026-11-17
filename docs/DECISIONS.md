@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-11-16 |
+| Last updated | 2026-11-17 |
 | Version | 1.0 |
 | Purpose | Single record of architecture and product decisions, including the answers to PRD §15 open decisions. |
 
@@ -526,9 +526,11 @@ Implements WO-09 and the result half of WO-04's checklist per B-04 (`logLabor()`
 - **Screen:** each step has *OK*, *Not OK*, *N/A* buttons (pressed state shows the current result) and a value field for those who execute the work; everyone sees the current result with who and when, and "Required steps done: n of m". A *Labor* section lists the entries with their total and offers minutes, an optional labor category and *Log time*. The timeline shows "Logged 45 min · Mechanical" and "Check the seal: Not OK". Quick-pick minutes come with the technician screens (M10).
 - **Not yet:** using these in the completion check (next task), and correcting a wrong labor entry (B-51).
 
-### B-51 Correcting a wrong labor entry — Open (2026-11-16, before M9)
+### B-51 Correcting a wrong labor entry — Accepted (2026-11-17: option c)
 
 Labor entries are append-only (B-50), so a mistaken entry (e.g. 600 minutes instead of 60) stays and distorts the technician workload report (B-18, M9). Options: (a) a correction entry with negative minutes, limited so a WO's total per user never goes below zero; (b) Managers and the entry's author may void an entry while the WO is not closed, recorded as its own timeline event and audited; (c) no correction in release 1. Until decided, entries cannot be corrected. The product owner decides before the reports milestone (M9).
+
+**Decided 2026-11-17: (c), no correction in release 1.** The workload report sums the entries as recorded and states this caveat (B-71). Revisit if pilot data shows wrong entries.
 
 ### B-52 Completion rules and failure codes — Proposed (2026-11-16)
 
@@ -769,3 +771,18 @@ Wires the B-11 events that exist before M11/M13 to `notify()` (B-67), in the tra
 - **Request recategorized** (`request_recategorized`, `number`, `summary`, `category` label): to the people newly responsible — those the new category routes to who were not reached under the old one (`recategorizedRecipients()`), so when both fall back to the site's managers nobody is told twice. Clearing the category (possible only when no categories exist) shows `—`.
 - **Low stock** (`low_stock`, `part` code, `site` name, `on_hand`, `reorder_point`; opens the part): one notification per crossing to the site's managers, in the job's transaction that marks the crossing handled (B-64).
 - Alerts (M13) and offline changes rejected during sync (M11) are wired with their milestones.
+
+### B-71 KPI rules in practice — Proposed (2026-11-17)
+
+Settles the points of B-18 it leaves open, for RPT-01–04 and RPT-06 (`src/shared/domain/kpi.ts`, 100% tested against hand-calculated fixtures). The rules are pure; the report and dashboard services turn `wo_events`, audit events and work orders into their inputs.
+
+- **Periods** are instants, `from` included and `to` excluded (`inPeriod()`); the server sets them to the start of the site's days.
+- **MTTR** (`repairTime()`, `mttrSummary()`): corrective WOs only, all of them (no exclusion of emergency work). A WO counts once, at its **latest** change to `completed`, if it is completed or verified now; reopened and not completed again, it does not count. Repair time is the time spent in `in_progress` up to that completion: time on hold **and time spent completed before a reopen** are left out. A completion without a start counts as 0 minutes. Shown as count, mean and median in minutes. *Source:* `wo_events` status changes. *Caveat:* times are when the transitions were recorded, not when work physically began or ended.
+- **Open backlog** (`backlogSummary()`): WOs in `open`, `in_progress`, `on_hold`, by priority and age band. Age = site days from `created_on` to the site's today; bands **0–7, 8–30, 31–90, over 90** days (`BACKLOG_AGE_BANDS`).
+- **Technician workload** (`workloadSummary()`), one row per technician in scope; other users' entries are ignored:
+  - *assigned* — distinct WOs that became assigned to the technician in the period (created with them, assigned on edit, or self-assigned on start; the source is the audit trail);
+  - *completed* — distinct WOs the technician changed to `completed` in the period (a re-completion after a reopen counts once);
+  - *labor minutes* — the technician's own labor entries in the period (B-50). *Caveat:* wrong entries cannot be corrected (B-51 c) and are summed as recorded;
+  - *overdue open* — WOs assigned to them now, in the backlog, with `due_on` before the site's today.
+- **Planned work share** (`wasPlannedBeforeStart()`, `plannedShareSummary()`): WOs first started in the period; planned when `planned_start_on` was set strictly before the first start and stayed set until then. No rate when nothing started. *Caveat:* only as good as planners' habit of setting the planned start.
+- **PM compliance** is unchanged (B-60).

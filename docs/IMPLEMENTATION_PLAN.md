@@ -189,7 +189,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 **PRD:** RPT-01–06, B-16, B-18.
 
-- [ ] `shared/domain/kpi.ts`: PM compliance, MTTR (with on-hold exclusion), backlog, workload, planned share — 100% tested against hand-calculated fixtures.
+- [x] `shared/domain/kpi.ts`: PM compliance, MTTR (with on-hold exclusion), backlog, workload, planned share — 100% tested against hand-calculated fixtures. (DECISIONS B-71; B-51 decided as c.)
 - [ ] Operations dashboard (open WOs by priority, overdue PM, asset status, recent alerts placeholder) with site filter.
 - [ ] Report pages: PM compliance trend, MTTR by asset/location, technician workload, backlog aging, asset history.
 - [ ] CSV and JSON export for every list and report (permission-filtered, with period/filter header in CSV comment row or metadata).
