@@ -95,7 +95,7 @@ No global state library: React state + TanStack Query + the offline store are en
 
 ### 3.3 Development tooling
 
-TypeScript (strict), Vite (+ `@vitejs/plugin-react`, `@tailwindcss/vite`; no `vite-plugin-pwa`, DECISIONS B-69: the service worker is built by a second Vite build, `vite.sw.config.ts`, which also compiles the app-shell cache list into it, B-76), Vitest (+ coverage-v8, Testing Library, jsdom), Playwright (+ `@axe-core/playwright`), Biome (formatting and linting, replacing ESLint and Prettier).
+TypeScript (strict), Vite (+ `@vitejs/plugin-react`, `@tailwindcss/vite`; no `vite-plugin-pwa`, DECISIONS B-69: the service worker is built by a second Vite build, `vite.sw.config.ts`, which also compiles the app-shell cache list into it, B-76), Vitest (+ coverage-v8, Testing Library, jsdom), Playwright (+ `@axe-core/playwright`, with `axe-core` pinned, DECISIONS B-80), Biome (formatting and linting, replacing ESLint and Prettier).
 
 ### 3.4 TypeScript execution model
 
@@ -387,7 +387,7 @@ HTTPS is required in production. Service workers, camera access and Web Push nee
 | Unit | Vitest | `src/shared/**` (domain rules, schemas, csv, ids) | **100% lines/branches/functions/statements** for `src/shared/domain/**` |
 | Integration | Vitest + `app.inject()` | Every route: happy path, validation error, permission denial, cross-site denial, idempotent repeat | Runs against a real PostgreSQL 18: locally `docker compose up -d postgres`, in CI a `postgres:18` service container. Must pass. |
 | Component | Vitest + Testing Library | Non-trivial UI logic (offline outbox, forms) | Changed logic covered |
-| End-to-end | Playwright on PostgreSQL: desktop Chromium, Chromium at phone size (Pixel 7) and WebKit at phone size (iPhone 15) | Critical journeys per milestone, offline mode via `context.setOffline`, axe accessibility scan on key screens | Must pass in CI |
+| End-to-end | Playwright on PostgreSQL: desktop Chromium, Chromium at phone size (Pixel 7) and WebKit at phone size (iPhone 15) | Critical journeys per milestone, offline mode via `context.setOffline`, axe accessibility scan on key screens (WCAG 2.2 AA, `tests/e2e/a11y.ts`), phone-size layout checks and the MOB-07 timed run (`tests/e2e/mobile.spec.ts`, DECISIONS B-80) | Must pass in CI |
 
 Test database isolation: the Vitest global setup (`tests/helpers/globalSetup.ts`) migrates a template database once per run (`manqi_test_template`), and stops the run with a clear message if PostgreSQL is not reachable. Each test file then gets its own copy with `CREATE DATABASE … TEMPLATE manqi_test_template`, which takes milliseconds, and drops it afterwards. Tests in different files never share data. The test server is `MANQI_TEST_DATABASE_URL` (default: the local compose `postgres`).
 
