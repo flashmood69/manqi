@@ -7,6 +7,7 @@
 import { type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { type LiveEventType, liveEventSchema } from '../../shared/schemas/events.ts';
+import { requestSync } from '../offline/engine.ts';
 
 /**
  * Query-key prefixes per event (the first element of the features' keys, e.g. `WO_KEY`).
@@ -14,15 +15,7 @@ import { type LiveEventType, liveEventSchema } from '../../shared/schemas/events
  * compliance; an asset's part links in the parts screens; a site's request routes.
  */
 export const INVALIDATES: Record<Exclude<LiveEventType, 'resync'>, readonly QueryKey[]> = {
-  // ['offline']: the technician's work package is pulled again (OFFLINE_KEY, B-82).
-  'work_order.changed': [
-    ['work-orders'],
-    ['assets'],
-    ['pm'],
-    ['dashboard'],
-    ['reports'],
-    ['offline'],
-  ],
+  'work_order.changed': [['work-orders'], ['assets'], ['pm'], ['dashboard'], ['reports']],
   'work_request.changed': [['work-requests']],
   'asset.changed': [['assets'], ['parts'], ['dashboard'], ['reports']],
   'asset_type.changed': [['asset-types']],
@@ -74,6 +67,8 @@ export function connectLiveEvents(queryClient: QueryClient): () => void {
     const { type } = parsed.data;
     if (type === 'resync') everything = true;
     else for (const key of INVALIDATES[type]) pending.set(JSON.stringify(key), key);
+    // The technician's work package follows work orders (ARCHITECTURE §10, B-83).
+    if (type === 'resync' || type === 'work_order.changed') requestSync();
     later();
   };
   // The browser reconnects by itself (after the server's `retry` delay) unless the server
@@ -85,6 +80,7 @@ export function connectLiveEvents(queryClient: QueryClient): () => void {
     if (!lost) return;
     lost = false;
     everything = true;
+    requestSync();
     later();
   };
 

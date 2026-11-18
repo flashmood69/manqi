@@ -17,20 +17,16 @@ import {
 } from '../../../shared/domain/workorder.ts';
 import { t } from '../../../shared/i18n/index.ts';
 import { newId } from '../../../shared/ids.ts';
-import {
-  type WorkOrder,
-  type WorkOrderListItem,
-  woNumber,
-} from '../../../shared/schemas/work-orders.ts';
+import { type WorkOrderListItem, woNumber } from '../../../shared/schemas/work-orders.ts';
 import { Button } from '../../components/ui/button.tsx';
-import { api } from '../../lib/api.ts';
 import { todayIn } from '../../lib/calendar.ts';
 import { formatDay, formatInstant } from '../../lib/format.ts';
-import type { WorkPackage } from '../../offline/snapshot.ts';
-import { useWorkPackage } from '../../offline/useWorkPackage.ts';
+import type { LocalPackage } from '../../offline/overlay.ts';
+import { queuedTransition, useQueueOp } from '../../offline/useQueueOp.ts';
+import { useSyncStatus, useWorkPackage } from '../../offline/useWorkPackage.ts';
 import { useSession } from '../../session.tsx';
 import { CompleteDialog } from '../workorders/CompleteDialog.tsx';
-import { PRIORITY_LABEL, TRANSITION_LABEL, WO_KEY, WoStatusBadge } from '../workorders/common.tsx';
+import { PRIORITY_LABEL, TRANSITION_LABEL, WoStatusBadge } from '../workorders/common.tsx';
 import { PhotoGallery } from '../workorders/PhotoGallery.tsx';
 import { ReasonDialog, transitionError } from '../workorders/WorkOrderDetailPage.tsx';
 import { QuickLabor } from './QuickLabor.tsx';
@@ -50,14 +46,18 @@ function isFieldTransition(name: WoTransitionName): name is FieldTransition {
 export function ExecutePage() {
   const { id = '' } = useParams();
   const work = useWorkPackage();
+  const sync = useSyncStatus();
   // Completed here: finished work leaves the work package, so the screen keeps what it showed.
   const [completed, setCompleted] = useState<{ wo: WorkOrderListItem; at: string } | null>(null);
 
   if (completed?.wo.id === id) {
     return <Completed wo={completed.wo} at={completed.at} sites={work.data?.pkg?.sites ?? []} />;
   }
-  if (work.isPending) return <p className="p-4 text-muted-foreground">{t('common.loading')}</p>;
   const pkg = work.data?.pkg ?? null;
+  // Nothing stored yet and the first sync still running: wait for it.
+  if (work.isPending || (pkg === null && sync.running && !sync.settled)) {
+    return <p className="p-4 text-muted-foreground">{t('common.loading')}</p>;
+  }
   if (work.isError || pkg === null) {
     return (
       <section className="mx-auto max-w-xl p-4">
@@ -77,7 +77,7 @@ export function ExecutePage() {
     <Execute
       wo={wo}
       pkg={pkg}
-      onCompleted={(done) => setCompleted({ wo: { ...wo, ...done }, at: done.updated_at })}
+      onCompleted={() => setCompleted({ wo, at: new Date().toISOString() })}
     />
   );
 }
@@ -90,7 +90,7 @@ function Completed({
 }: {
   wo: WorkOrderListItem;
   at: string;
-  sites: WorkPackage['sites'];
+  sites: LocalPackage['sites'];
 }) {
   const { user } = useSession();
   const timeZone = sites.find((s) => s.id === wo.site_id)?.time_zone ?? 'UTC';
@@ -122,11 +122,11 @@ function Execute({
   onCompleted,
 }: {
   wo: WorkOrderListItem;
-  pkg: WorkPackage;
-  onCompleted: (done: WorkOrder) => void;
+  pkg: LocalPackage;
+  onCompleted: () => void;
 }) {
   const { user } = useSession();
-  const queryClient = useQueryClient();
+  const _queryClient = useQueryClient();
   const events = { data: pkg.events.filter((e) => e.wo_id === wo.id) };
   const checklist = { data: pkg.checklist_items.filter((i) => i.wo_id === wo.id) };
   const laborCategories = pkg.lookups.filter((l) => l.category === 'labor_category');
@@ -140,20 +140,15 @@ function Execute({
   // One op_id per step until it is saved, so a retry never records it twice.
   const [stepOp, setStepOp] = useState(newId);
 
+  const queue = useQueueOp();
+  const sendTransition = queuedTransition(queue, wo.id);
   const step = useMutation({
-    mutationFn: (transition: WoTransitionName) =>
-      api(`/work-orders/${wo.id}/transition`, {
-        method: 'POST',
-        body: { op_id: stepOp, transition },
-      }),
-    onSuccess: () => {
-      setStepOp(newId());
-      void queryClient.invalidateQueries({ queryKey: WO_KEY });
-    },
-    onError: (err) => {
-      setError(transitionError(err));
-      void queryClient.invalidateQueries({ queryKey: WO_KEY });
-    },
+    mutationFn: (transition: 'start' | 'resume') =>
+      queue({ opId: stepOp, type: transition, woId: wo.id, payload: {} }),
+    // Saved on the device (B-83): the outbox works without a network.
+    networkMode: 'always',
+    onSuccess: () => setStepOp(newId()),
+    onError: (err) => setError(transitionError(err)),
   });
 
   const closed = wo.status === 'verified' || wo.status === 'cancelled';
@@ -245,7 +240,22 @@ function Execute({
         categories={laborCategories}
       />
       <TechParts wo={wo} used={partsUsed} linked={linkedParts} catalog={pkg.parts} />
-      <PhotoGallery woId={wo.id} events={events.data} timeZone={timeZone} mayAdd />
+      <PhotoGallery
+        woId={wo.id}
+        events={events.data}
+        timeZone={timeZone}
+        mayAdd
+        save={(photo) =>
+          queue({
+            opId: photo.opId,
+            type: 'attach_photo',
+            woId: wo.id,
+            payload: { file_id: photo.fileId },
+            photo: { file_id: photo.fileId, blob: photo.blob },
+          })
+        }
+        pendingIds={pkg.pending_ids}
+      />
 
       <p className="mt-8">
         <Link
@@ -293,7 +303,12 @@ function Execute({
       )}
 
       {dialog === 'hold' && (
-        <ReasonDialog wo={wo} transition="hold" onClose={() => setDialog(null)} />
+        <ReasonDialog
+          wo={wo}
+          transition="hold"
+          onClose={() => setDialog(null)}
+          submit={sendTransition}
+        />
       )}
       {dialog === 'complete' && (
         <CompleteDialog
@@ -303,6 +318,7 @@ function Execute({
           lookups={pkg.lookups}
           onClose={() => setDialog(null)}
           onCompleted={onCompleted}
+          submit={sendTransition}
         />
       )}
     </section>

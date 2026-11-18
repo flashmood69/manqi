@@ -9,8 +9,8 @@ import { newId } from '../../../shared/ids.ts';
 import type { ChecklistItem, ChecklistResult } from '../../../shared/schemas/work-orders.ts';
 import { Button } from '../../components/ui/button.tsx';
 import { Input } from '../../components/ui/input.tsx';
-import { api } from '../../lib/api.ts';
 import { formatNumber } from '../../lib/format.ts';
+import { useQueueOp } from '../../offline/useQueueOp.ts';
 import { WO_KEY } from '../workorders/common.tsx';
 import { RESULT_LABEL, TAP_RESULTS, transitionError } from '../workorders/WorkOrderDetailPage.tsx';
 
@@ -26,20 +26,25 @@ export function TechChecklist({
   onNotOk: (label: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const queue = useQueueOp();
   const [values, setValues] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<ResultInput | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const record = useMutation({
     mutationFn: (input: ResultInput) =>
-      api(`/work-orders/${woId}/checklist/${input.itemId}/result`, {
-        method: 'POST',
-        body: {
-          op_id: input.opId,
+      queue({
+        opId: input.opId,
+        type: 'set_checklist_result',
+        woId,
+        payload: {
+          item_id: input.itemId,
           result: input.result,
           ...(input.value !== undefined ? { value: input.value } : {}),
         },
       }),
+    // Saved on the device (B-83).
+    networkMode: 'always',
     onSuccess: (_data, input) => {
       setFailed(null);
       if (input.result === 'value') setValues((v) => ({ ...v, [input.itemId]: '' }));

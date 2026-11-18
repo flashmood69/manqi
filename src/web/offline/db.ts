@@ -7,10 +7,11 @@
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb';
 import type { AssetPart, Part, StockMovement } from '../../shared/schemas/inventory.ts';
 import type { Lookup } from '../../shared/schemas/lookups.ts';
-import type { SyncAsset, SyncOp, SyncPull } from '../../shared/schemas/sync.ts';
+import type { SyncAsset, SyncOp, SyncOpError, SyncPull } from '../../shared/schemas/sync.ts';
 import type {
   ChecklistItem,
   WoEvent,
+  WorkOrder,
   WorkOrderListItem,
 } from '../../shared/schemas/work-orders.ts';
 
@@ -31,6 +32,19 @@ export type OutboxEntry = {
   size_bytes: number;
   /** When it was queued (ISO). */
   queued_at: string;
+  /**
+   * Set when the server refused the op (or its photo): it is no longer pushed or applied
+   * locally and waits in "Needs attention" until the user copies or discards it (B-83).
+   */
+  rejected?: OutboxRejection;
+};
+
+export type OutboxRejection = {
+  error: SyncOpError;
+  /** The work order as the server has it now; null when there is none or it is not visible. */
+  work_order: WorkOrder | null;
+  /** When the device learned of it (ISO). */
+  at: string;
 };
 
 export type StoredPhoto = { file_id: string; blob: Blob };

@@ -94,6 +94,7 @@ export function CompleteDialog({
   lookups,
   onClose,
   onCompleted,
+  submit: send,
 }: {
   wo: WorkOrderListItem;
   events: readonly WoEvent[];
@@ -101,8 +102,12 @@ export function CompleteDialog({
   /** Lookups from the offline store (the execute screen, B-82); otherwise read online. */
   lookups?: readonly Lookup[];
   onClose: () => void;
-  /** Called with the completed work order (the execute screen shows who completed it). */
-  onCompleted?: (completed: WorkOrder) => void;
+  /** Called once the completion is saved (the execute screen shows who completed it). */
+  onCompleted?: () => void;
+  /** Sends the transition body; the online route by default, the outbox offline (B-83). */
+  submit?: (
+    body: { op_id: string; transition: 'complete' } & Record<string, unknown>,
+  ) => Promise<unknown>;
 }) {
   const queryClient = useQueryClient();
   const failureCodes = useFailureCodes(lookups);
@@ -139,6 +144,8 @@ export function CompleteDialog({
   ];
 
   const save = useMutation({
+    // Through the outbox it is saved on the device, so it must not wait for a network (B-83).
+    networkMode: send ? 'always' : 'online',
     mutationFn: () => {
       // Only codes that changed are sent; the server keeps the stored ones (B-52).
       const changed = corrective
@@ -149,18 +156,18 @@ export function CompleteDialog({
             ]),
           )
         : {};
-      return api<WorkOrder>(`/work-orders/${wo.id}/transition`, {
-        method: 'POST',
-        body: {
-          op_id: opId,
-          transition: 'complete',
-          ...changed,
-          ...(note.trim() ? { reason: note } : {}),
-        },
-      });
+      const body = {
+        op_id: opId,
+        transition: 'complete' as const,
+        ...changed,
+        ...(note.trim() ? { reason: note } : {}),
+      };
+      return send
+        ? send(body)
+        : api<WorkOrder>(`/work-orders/${wo.id}/transition`, { method: 'POST', body });
     },
-    onSuccess: (completed) => {
-      onCompleted?.(completed);
+    onSuccess: () => {
+      onCompleted?.();
       void queryClient.invalidateQueries({ queryKey: WO_KEY });
       onClose();
     },

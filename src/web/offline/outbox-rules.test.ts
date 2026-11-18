@@ -41,6 +41,7 @@ describe('summarizeOutbox', () => {
   test('an empty outbox', () => {
     expect(summarizeOutbox([], NOW)).toEqual({
       count: 0,
+      rejected: 0,
       bytes: 0,
       oldest_at: null,
       too_large: false,
@@ -58,7 +59,36 @@ describe('summarizeOutbox', () => {
         ],
         NOW,
       ),
-    ).toEqual({ count: 3, bytes: 60, oldest_at: at(5000), too_large: false, too_old: false });
+    ).toEqual({
+      count: 3,
+      rejected: 0,
+      bytes: 60,
+      oldest_at: at(5000),
+      too_large: false,
+      too_old: false,
+    });
+  });
+
+  test('refused ops count apart: their bytes count, their age does not', () => {
+    expect(
+      summarizeOutbox(
+        [
+          { size_bytes: 10, queued_at: at(OUTBOX_WARN_AGE_MS * 2), rejected: { error: {} } },
+          { size_bytes: 20, queued_at: at(1000) },
+        ],
+        NOW,
+      ),
+    ).toEqual({
+      count: 1,
+      rejected: 1,
+      bytes: 30,
+      oldest_at: at(1000),
+      too_large: false,
+      too_old: false,
+    });
+    expect(summarizeOutbox([{ size_bytes: 1, queued_at: at(0), rejected: {} }], NOW)).toMatchObject(
+      { count: 0, rejected: 1, oldest_at: null, too_old: false },
+    );
   });
 
   test('warns above 200 MB and above 24 hours, not at the limits', () => {

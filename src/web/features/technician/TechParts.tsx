@@ -8,15 +8,10 @@ import { useState } from 'react';
 import { addQuantity } from '../../../shared/domain/inventory.ts';
 import { t } from '../../../shared/i18n/index.ts';
 import { newId } from '../../../shared/ids.ts';
-import type {
-  AssetPart,
-  Part,
-  StockMovement,
-  StockMovementResult,
-} from '../../../shared/schemas/inventory.ts';
+import type { AssetPart, Part, StockMovement } from '../../../shared/schemas/inventory.ts';
 import { Button } from '../../components/ui/button.tsx';
 import { Input, Label } from '../../components/ui/input.tsx';
-import { api } from '../../lib/api.ts';
+import { useQueueOp } from '../../offline/useQueueOp.ts';
 import { formatQuantity, PARTS_KEY, parseQuantity, partsError } from '../parts/common.tsx';
 import { netUse, ReturnDialog } from '../parts/WorkOrderPartsPanel.tsx';
 import { searchParts } from './quick.ts';
@@ -38,6 +33,7 @@ export function TechParts({
   catalog: readonly Part[];
 }) {
   const queryClient = useQueryClient();
+  const queue = useQueueOp();
   const [picking, setPicking] = useState(false);
   const [q, setQ] = useState('');
   const [chosen, setChosen] = useState<Choice | null>(null);
@@ -70,15 +66,14 @@ export function TechParts({
   const value = parseQuantity(quantity);
   const use = useMutation({
     mutationFn: (input: { partId: string; quantity: number }) =>
-      api<StockMovementResult>(`/work-orders/${wo.id}/parts`, {
-        method: 'POST',
-        body: {
-          op_id: opId,
-          part_id: input.partId,
-          movement_type: 'consume',
-          quantity: input.quantity,
-        },
+      queue({
+        opId,
+        type: 'consume_part',
+        woId: wo.id,
+        payload: { part_id: input.partId, quantity: input.quantity },
       }),
+    // Saved on the device (B-83); returning a part stays online (B-06).
+    networkMode: 'always',
     onSuccess: () => {
       setOpId(newId());
       setChosen(null);

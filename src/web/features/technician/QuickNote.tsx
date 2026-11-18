@@ -8,7 +8,7 @@ import { t } from '../../../shared/i18n/index.ts';
 import { newId } from '../../../shared/ids.ts';
 import { Button } from '../../components/ui/button.tsx';
 import { Label } from '../../components/ui/input.tsx';
-import { api } from '../../lib/api.ts';
+import { useQueueOp } from '../../offline/useQueueOp.ts';
 import { WO_KEY } from '../workorders/common.tsx';
 import { TEXTAREA_CLASS, transitionError } from '../workorders/WorkOrderDetailPage.tsx';
 import { appendPhrase, QUICK_NOTES } from './quick.ts';
@@ -25,12 +25,14 @@ export function QuickNote({
   textareaRef: RefObject<HTMLTextAreaElement | null>;
 }) {
   const queryClient = useQueryClient();
+  const queue = useQueueOp();
   const [opId, setOpId] = useState(newId);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const add = useMutation({
-    mutationFn: () =>
-      api(`/work-orders/${woId}/notes`, { method: 'POST', body: { op_id: opId, body: text } }),
+    mutationFn: () => queue({ opId, type: 'add_note', woId, payload: { body: text } }),
+    // Saved on the device (B-83).
+    networkMode: 'always',
     onSuccess: () => {
       setText(() => '');
       setOpId(newId());

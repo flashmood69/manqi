@@ -71,23 +71,17 @@ test('the technician screens pass axe (WCAG 2.2 AA)', async ({ page, browser }, 
     await expect(fay.getByRole('button', { name: 'One more' })).toBeVisible();
     await expectAccessible(fay, 'the quantity stepper');
 
-    // A photo whose upload fails: its row with preview, reason, Retry and Discard.
+    // A photo that cannot be uploaded now (B-83): kept on the device, "Waiting to sync".
     await fay.route('**/api/v1/files/*', (route) =>
-      route.request().method() === 'PUT'
-        ? route.fulfill({
-            status: 500,
-            contentType: 'application/json',
-            body: JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: 'x', details: {} } }),
-          })
-        : route.fallback(),
+      route.request().method() === 'PUT' ? route.abort() : route.fallback(),
     );
     await fay.getByLabel('Take photo').setInputFiles({
       name: 'seal.png',
       mimeType: 'image/png',
       buffer: await photoFile(fay, '#3366cc'),
     });
-    await expect(fay.getByRole('button', { name: 'Retry Photo 1' })).toBeVisible();
-    await expectAccessible(fay, 'a failed photo');
+    await expect(fay.getByText('Waiting to sync')).toBeVisible();
+    await expectAccessible(fay, 'a photo waiting to sync');
 
     await bar.getByRole('button', { name: 'Put on hold' }).click();
     const hold = fay.getByRole('dialog', { name: new RegExp(`Put on hold: ${work.number}`) });

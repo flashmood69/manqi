@@ -350,12 +350,17 @@ export function ReasonDialog({
   transition,
   intro = null,
   onClose,
+  submit: send,
 }: {
   wo: WorkOrderListItem;
   transition: WoTransitionName;
   /** A sentence shown above the form (e.g. who completed the work, before verifying). */
   intro?: string | null;
   onClose: () => void;
+  /** Sends the transition body; the online route by default, the outbox offline (B-83). */
+  submit?: (
+    body: { op_id: string; transition: WoTransitionName } & Record<string, unknown>,
+  ) => Promise<unknown>;
 }) {
   const queryClient = useQueryClient();
   const [opId] = useState(newId);
@@ -365,16 +370,17 @@ export function ReasonDialog({
   const rule = WO_TRANSITIONS[transition].reason;
   const action = t(TRANSITION_LABEL[transition]);
   const save = useMutation({
-    mutationFn: () =>
-      api(`/work-orders/${wo.id}/transition`, {
-        method: 'POST',
-        body: {
-          op_id: opId,
-          transition,
-          ...(holdReason ? { hold_reason: holdReason } : {}),
-          ...(reason.trim() ? { reason } : {}),
-        },
-      }),
+    // Through the outbox it is saved on the device, so it must not wait for a network (B-83).
+    networkMode: send ? 'always' : 'online',
+    mutationFn: () => {
+      const body = {
+        op_id: opId,
+        transition,
+        ...(holdReason ? { hold_reason: holdReason } : {}),
+        ...(reason.trim() ? { reason } : {}),
+      };
+      return send ? send(body) : api(`/work-orders/${wo.id}/transition`, { method: 'POST', body });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: WO_KEY });
       onClose();

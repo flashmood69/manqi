@@ -10,7 +10,9 @@ import { routes } from './router.tsx';
 /** `body`: parsed JSON, or the raw body (e.g. a Blob upload) as sent. */
 export type FakeRequest = { method: string; url: string; body: unknown };
 /** Answers a request, or returns undefined to fall through to 404. */
-export type FakeHandler = (req: FakeRequest) => Response | Promise<Response> | undefined;
+export type FakeHandler = (
+  req: FakeRequest,
+) => Response | Promise<Response | undefined> | undefined;
 
 export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });

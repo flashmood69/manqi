@@ -5,13 +5,14 @@
 // Retry and Discard — until it is saved and shows in the gallery (photoUploads.ts).
 
 import { Camera, ImagePlus } from 'lucide-react';
-import type { ChangeEvent } from 'react';
+import { type ChangeEvent, useEffect, useState } from 'react';
 import { t } from '../../../shared/i18n/index.ts';
 import type { WoEvent } from '../../../shared/schemas/work-orders.ts';
 import { Button } from '../../components/ui/button.tsx';
 import { formatInstant, formatPercent } from '../../lib/format.ts';
 import { cn } from '../../lib/utils.ts';
-import { type PhotoUpload, usePhotoUploads } from './photoUploads.ts';
+import { getPhoto } from '../../offline/outbox.ts';
+import { type PhotoUpload, type PreparedPhoto, usePhotoUploads } from './photoUploads.ts';
 
 /** The URL a photo is shown from (the server checks who may see it). */
 export function photoUrl(fileId: string): string {
@@ -101,18 +102,62 @@ function UploadRow({
   );
 }
 
+/**
+ * Object URLs of photos kept on the device (offline outbox), by file id; released when they are
+ * no longer shown or the page is left.
+ */
+function useLocalPhotos(fileIds: readonly string[]): ReadonlyMap<string, string> {
+  const [urls, setUrls] = useState<ReadonlyMap<string, string>>(new Map());
+  const key = fileIds.join(',');
+  useEffect(() => {
+    let cancelled = false;
+    const made: string[] = [];
+    void (async () => {
+      const next = new Map<string, string>();
+      for (const id of key === '' ? [] : key.split(',')) {
+        const blob = await getPhoto(id);
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          made.push(url);
+          next.set(id, url);
+        }
+      }
+      if (cancelled) for (const url of made) URL.revokeObjectURL(url);
+      else setUrls(next);
+    })();
+    return () => {
+      cancelled = true;
+      for (const url of made) URL.revokeObjectURL(url);
+    };
+  }, [key]);
+  return urls;
+}
+
 export function PhotoGallery({
   woId,
   events,
   timeZone,
   mayAdd,
+  save,
+  pendingIds = [],
 }: {
   woId: string;
   events: WoEvent[] | undefined;
   timeZone: string;
   mayAdd: boolean;
+  /** Stores new photos in the offline outbox instead of uploading them (B-83). */
+  save?: (photo: PreparedPhoto) => Promise<void>;
+  /** Timeline entries not synced yet: their photos are shown from the device. */
+  pendingIds?: readonly string[];
 }) {
-  const { uploads, add, retry, discard } = usePhotoUploads(woId);
+  const { uploads, add, retry, discard } = usePhotoUploads(woId, save);
+  const local = useLocalPhotos(
+    (events ?? []).flatMap((e) =>
+      e.event_type === 'photo' && e.file_id !== null && pendingIds.includes(e.id)
+        ? [e.file_id]
+        : [],
+    ),
+  );
   const photos = (events ?? []).filter(
     (e): e is WoEvent & { file_id: string } => e.event_type === 'photo' && e.file_id !== null,
   );
@@ -168,6 +213,32 @@ export function PhotoGallery({
               name: p.user_name,
               time: formatInstant(p.occurred_at, timeZone),
             });
+            const pending = pendingIds.includes(p.id);
+            if (pending) {
+              const url = local.get(p.file_id);
+              return (
+                <li key={p.id}>
+                  {url ? (
+                    <img
+                      src={url}
+                      alt={label}
+                      className="aspect-square w-full rounded-md border object-cover"
+                    />
+                  ) : (
+                    <span
+                      role="img"
+                      aria-label={label}
+                      className="flex aspect-square w-full items-center justify-center rounded-md border bg-muted"
+                    >
+                      <Camera className="size-6 text-muted-foreground" aria-hidden />
+                    </span>
+                  )}
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t('offline.waiting_to_sync')}
+                  </p>
+                </li>
+              );
+            }
             return (
               <li key={p.id}>
                 <a href={photoUrl(p.file_id)} target="_blank" rel="noopener" aria-label={label}>

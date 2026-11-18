@@ -1,21 +1,21 @@
-// The technician screens' data (ARCHITECTURE §10, DECISIONS B-82): always read from the offline
-// store. Each fetch first tries a pull (which replaces the stored package), then reads the
-// store, so the screens look the same online and offline. Any successful or failed save
-// invalidates OFFLINE_KEY (Providers.tsx), which pulls again; the sync engine (next M11 task)
-// adds the other pull triggers.
+// The technician screens' data (ARCHITECTURE §10, DECISIONS B-82, B-83): always read from the
+// offline store, online or not — the stored snapshot with the ops still in the outbox applied
+// on top (overlay.ts). Pulls are the engine's job (engine.ts); whenever it or a queued change
+// alters the store, OFFLINE_KEY is invalidated (session.tsx) and the screens read it again.
 
 import { useQuery } from '@tanstack/react-query';
+import { useSyncExternalStore } from 'react';
 import { useSession } from '../session.tsx';
-import { pullWorkPackage } from './pull.ts';
-import { readWorkPackage, type WorkPackage } from './snapshot.ts';
+import { getSyncStatus, type SyncStatus, subscribeSyncStatus } from './engine.ts';
+import { listOutbox } from './outbox.ts';
+import { type LocalPackage, overlay } from './overlay.ts';
+import { readWorkPackage } from './snapshot.ts';
 
 export const OFFLINE_KEY = ['offline'] as const;
 
 export type WorkPackageState = {
-  /** The stored package; null when none was pulled for this user on this device. */
-  pkg: WorkPackage | null;
-  /** The last pull failed (offline, or the server refused): the store may be old. */
-  pullFailed: boolean;
+  /** The package with pending changes applied; null when none is stored for this user. */
+  pkg: LocalPackage | null;
 };
 
 export function useWorkPackage() {
@@ -23,15 +23,16 @@ export function useWorkPackage() {
   return useQuery({
     queryKey: [...OFFLINE_KEY, 'package', user.id],
     queryFn: async (): Promise<WorkPackageState> => {
-      let pullFailed = false;
-      try {
-        await pullWorkPackage();
-      } catch {
-        pullFailed = true;
-      }
-      return { pkg: await readWorkPackage(user.id), pullFailed };
+      const stored = await readWorkPackage(user.id);
+      if (stored === null) return { pkg: null };
+      return { pkg: overlay(stored, await listOutbox(), user) };
     },
     // IndexedDB answers without a network; TanStack Query would pause the query offline.
     networkMode: 'always',
   });
+}
+
+/** The sync engine's state, re-rendering on change. */
+export function useSyncStatus(): SyncStatus {
+  return useSyncExternalStore(subscribeSyncStatus, getSyncStatus);
 }

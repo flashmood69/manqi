@@ -1,10 +1,11 @@
 // The offline outbox (ARCHITECTURE §10, DECISIONS B-82): commands made on the device, kept in
 // order until the server answers them, with the photos they attach. Queuing an op and its photo
 // is one transaction, so a photo is never stored without its op or the other way round. The
-// sync engine (next M11 task) pushes them and removes the answered ones.
+// sync engine (engine.ts, B-83) pushes them and removes the answered ones; refused ones stay,
+// marked, for "Needs attention".
 
 import type { SyncOp } from '../../shared/schemas/sync.ts';
-import { type OutboxEntry, offlineDb, type StoredPhoto } from './db.ts';
+import { type OutboxEntry, type OutboxRejection, offlineDb, type StoredPhoto } from './db.ts';
 import { inQueueOrder, type OutboxSummary, opSize, summarizeOutbox } from './outbox-rules.ts';
 
 /**
@@ -46,6 +47,19 @@ export async function removeOps(opIds: readonly string[]): Promise<void> {
     await outbox.delete(key);
     if (entry?.photo_file_id) await tx.objectStore('photos').delete(entry.photo_file_id);
   }
+  await tx.done;
+}
+
+/**
+ * Marks a queued op as refused by the server: it stays, with its photo, for the user to copy or
+ * discard, and is neither pushed nor applied locally again (B-83).
+ */
+export async function markRejected(opId: string, rejection: OutboxRejection): Promise<void> {
+  const db = await offlineDb();
+  const tx = db.transaction('outbox', 'readwrite');
+  const key = await tx.store.index('op_id').getKey(opId);
+  const entry = key === undefined ? undefined : await tx.store.get(key);
+  if (entry && !entry.rejected) await tx.store.put({ ...entry, rejected: rejection });
   await tx.done;
 }
 

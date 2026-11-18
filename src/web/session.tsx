@@ -2,12 +2,16 @@
 // who is signed in (GET /api/v1/auth/me) and sends everyone else to /login, remembering where
 // they wanted to go. The server enforces every permission itself; this only routes the UI.
 
+import { useQueryClient } from '@tanstack/react-query';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
+import { can } from '../shared/domain/permissions.ts';
 import { t } from '../shared/i18n/index.ts';
 import type { SessionUser } from '../shared/schemas/auth.ts';
 import { useLiveEvents } from './lib/live-events.ts';
 import { loginPath } from './lib/redirect.ts';
+import { onStoreChange, startSync } from './offline/engine.ts';
+import { OFFLINE_KEY } from './offline/useWorkPackage.ts';
 import { dropPushAtSignOut, relinkPush } from './push/client.ts';
 
 type Session = { user: SessionUser; signOut: () => Promise<void> };
@@ -38,6 +42,27 @@ function LiveEvents({ userId }: { userId: string }) {
   useEffect(() => {
     void relinkPush(userId);
   }, [userId]);
+  return null;
+}
+
+/**
+ * The offline sync engine for users who may work offline (ARCHITECTURE §10, B-83): started
+ * with the session, stopped when it ends. Changes to the store refresh the technician screens.
+ */
+function OfflineSync({ user }: { user: SessionUser }) {
+  const queryClient = useQueryClient();
+  const mayWorkOffline = can(user, 'sync.use');
+  useEffect(() => {
+    if (!mayWorkOffline) return;
+    const unsubscribe = onStoreChange(() => {
+      void queryClient.invalidateQueries({ queryKey: OFFLINE_KEY });
+    });
+    const stop = startSync();
+    return () => {
+      stop();
+      unsubscribe();
+    };
+  }, [mayWorkOffline, queryClient]);
   return null;
 }
 
@@ -109,6 +134,7 @@ export function RequireSession({
   return (
     <SessionContext.Provider value={{ user: state.user, signOut }}>
       <LiveEvents userId={state.user.id} />
+      <OfflineSync key={state.user.id} user={state.user} />
       {children}
     </SessionContext.Provider>
   );

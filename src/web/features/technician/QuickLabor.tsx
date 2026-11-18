@@ -10,7 +10,7 @@ import type { Lookup } from '../../../shared/schemas/lookups.ts';
 import { LABOR_MAX_MINUTES, type WoEvent } from '../../../shared/schemas/work-orders.ts';
 import { Button } from '../../components/ui/button.tsx';
 import { Input, Label } from '../../components/ui/input.tsx';
-import { api } from '../../lib/api.ts';
+import { useQueueOp } from '../../offline/useQueueOp.ts';
 import { SELECT_CLASS } from '../assets/common.tsx';
 import { WO_KEY } from '../workorders/common.tsx';
 import { formatMinutes } from '../workorders/LaborSection.tsx';
@@ -40,6 +40,7 @@ export function QuickLabor({
   categories: readonly Lookup[];
 }) {
   const queryClient = useQueryClient();
+  const queue = useQueueOp();
   const active = categories.filter((c) => c.archived_at === null);
   const [chosen, setChosen] = useState(readLaborCategory);
   // A remembered category that was archived since is not offered.
@@ -55,14 +56,17 @@ export function QuickLabor({
 
   const log = useMutation({
     mutationFn: (entry: Entry) =>
-      api(`/work-orders/${woId}/labor`, {
-        method: 'POST',
-        body: {
-          op_id: entry.opId,
+      queue({
+        opId: entry.opId,
+        type: 'log_labor',
+        woId,
+        payload: {
           minutes: entry.minutes,
           ...(entry.categoryId ? { labor_category_id: entry.categoryId } : {}),
         },
       }),
+    // Saved on the device (B-83).
+    networkMode: 'always',
     onSuccess: (_data, entry) => {
       setFailed(null);
       setOther(null);

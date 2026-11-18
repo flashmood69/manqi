@@ -20,9 +20,13 @@ export function inQueueOrder<T extends { seq?: number }>(entries: readonly T[]):
 }
 
 export type OutboxSummary = {
+  /** Ops waiting to be pushed. */
   count: number;
+  /** Ops the server refused, waiting for the user ("Needs attention"). */
+  rejected: number;
+  /** Bytes of every entry, refused ones included: they take room on the device too. */
   bytes: number;
-  /** When the oldest op was queued (ISO); null when empty. */
+  /** When the oldest op still waiting to be pushed was queued (ISO); null when none. */
   oldest_at: string | null;
   too_large: boolean;
   too_old: boolean;
@@ -30,17 +34,21 @@ export type OutboxSummary = {
 
 /** Count, size and age of the outbox, with the §10 warnings, at `now`. */
 export function summarizeOutbox(
-  entries: readonly { size_bytes: number; queued_at: string }[],
+  entries: readonly { size_bytes: number; queued_at: string; rejected?: unknown }[],
   now: Date,
 ): OutboxSummary {
   let bytes = 0;
+  let pending = 0;
   let oldest: string | null = null;
   for (const entry of entries) {
     bytes += entry.size_bytes;
+    if (entry.rejected !== undefined) continue;
+    pending += 1;
     if (oldest === null || entry.queued_at < oldest) oldest = entry.queued_at;
   }
   return {
-    count: entries.length,
+    count: pending,
+    rejected: entries.length - pending,
     bytes,
     oldest_at: oldest,
     too_large: bytes > OUTBOX_WARN_BYTES,

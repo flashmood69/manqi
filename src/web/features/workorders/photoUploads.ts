@@ -3,7 +3,12 @@
 // progress) → saving (attached to the WO) → gone (it is in the gallery now). One photo at a time,
 // to keep memory low on phones. A failure stops only that photo: it keeps its resized image,
 // file id and op_id, so Retry stores and attaches it once (B-47, B-49) and Discard drops it.
-// Entries live in memory: leaving the page drops unsaved ones (the offline outbox is M11).
+// Entries live in memory: leaving the page drops unsaved ones. With `save` (the execute screen,
+// B-83) a prepared photo is handed to the offline outbox instead of uploaded: it is kept on the
+// device with its op and pushed by the sync engine, photo first.
+
+/** A resized photo ready to be stored with its op (offline outbox). */
+export type PreparedPhoto = { fileId: string; opId: string; blob: Blob };
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -12,7 +17,7 @@ import { newId } from '../../../shared/ids.ts';
 import { saveErrorMessage } from '../../admin/errors.ts';
 import { ApiError, api, uploadFile } from '../../lib/api.ts';
 import { PhotoReadError, resizePhoto } from '../../lib/image.ts';
-import { OFFLINE_KEY } from '../../offline/useWorkPackage.ts';
+import { requestSync } from '../../offline/engine.ts';
 import { WO_KEY } from './common.tsx';
 
 export type UploadStage = 'waiting' | 'preparing' | 'uploading' | 'saving' | 'failed';
@@ -56,7 +61,7 @@ export function photoFailure(err: unknown): { error: string; retryable: boolean 
   return { error: saveErrorMessage(err, t('common.error.generic')), retryable: true };
 }
 
-export function usePhotoUploads(woId: string) {
+export function usePhotoUploads(woId: string, save?: (photo: PreparedPhoto) => Promise<void>) {
   const queryClient = useQueryClient();
   const [uploads, setUploads] = useState<PhotoUpload[]>([]);
   const counter = useRef(0);
@@ -97,6 +102,12 @@ export function usePhotoUploads(woId: string) {
           previews.current.set(next.key, preview);
           update(next.key, { photo, preview });
         }
+        if (save) {
+          update(next.key, { stage: 'saving', progress: 1 });
+          await save({ fileId: next.fileId, opId: next.opId, blob: photo });
+          remove(next.key);
+          return;
+        }
         update(next.key, { stage: 'uploading', progress: 0 });
         await uploadFile(next.fileId, photo, (progress) => update(next.key, { progress }));
         update(next.key, { stage: 'saving', progress: 1 });
@@ -106,13 +117,13 @@ export function usePhotoUploads(woId: string) {
         });
         remove(next.key);
         void queryClient.invalidateQueries({ queryKey: [...WO_KEY, woId, 'events'] });
-        // Not a mutation: the execute screen's work package is refreshed here (B-82).
-        void queryClient.invalidateQueries({ queryKey: OFFLINE_KEY });
+        // Not a mutation: the work package is pulled again here (B-82).
+        requestSync();
       } catch (err) {
         update(next.key, { stage: 'failed', ...photoFailure(err) });
       }
     })();
-  }, [uploads, woId, update, remove, queryClient]);
+  }, [uploads, woId, update, remove, queryClient, save]);
 
   const add = useCallback((files: readonly File[]) => {
     setUploads((list) => [

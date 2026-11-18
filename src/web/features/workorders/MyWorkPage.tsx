@@ -7,12 +7,15 @@ import { t } from '../../../shared/i18n/index.ts';
 import { type WorkOrderListItem, woNumber } from '../../../shared/schemas/work-orders.ts';
 import { todayIn } from '../../lib/calendar.ts';
 import { formatDay } from '../../lib/format.ts';
-import { useWorkPackage } from '../../offline/useWorkPackage.ts';
+import { useSyncStatus, useWorkPackage } from '../../offline/useWorkPackage.ts';
 import { PRIORITY_LABEL, WoStatusBadge } from './common.tsx';
 
 export function MyWorkPage() {
   const work = useWorkPackage();
+  const sync = useSyncStatus();
   const pkg = work.data?.pkg ?? null;
+  // Nothing stored yet and the first sync still running: wait for it.
+  const loading = work.isPending || (pkg === null && sync.running && !sync.settled);
   /** Due before today in the work order's site. */
   function overdue(wo: WorkOrderListItem): boolean {
     const site = (pkg?.sites ?? []).find((s) => s.id === wo.site_id);
@@ -22,7 +25,7 @@ export function MyWorkPage() {
   return (
     <section className="mx-auto max-w-3xl p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{t('my_work.title')}</h1>
-      {work.isPending ? (
+      {loading ? (
         <p className="mt-4 text-muted-foreground">{t('common.loading')}</p>
       ) : work.isError ? (
         <p role="alert" className="mt-4 text-destructive">

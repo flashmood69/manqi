@@ -9,14 +9,16 @@ import type { UserRole } from '../../../shared/domain/permissions.ts';
 import { DEFAULT_WORK_ORDER_SETTINGS } from '../../../shared/domain/workorder.ts';
 import type { AssetPart, Part, StockMovement } from '../../../shared/schemas/inventory.ts';
 import type { Lookup } from '../../../shared/schemas/lookups.ts';
-import type { SyncPull } from '../../../shared/schemas/sync.ts';
+import type { SyncOp, SyncPull } from '../../../shared/schemas/sync.ts';
 import type {
   ChecklistItem,
   WoEvent,
   WorkOrderListItem,
 } from '../../../shared/schemas/work-orders.ts';
 import { closeOfflineDb } from '../../offline/db.ts';
-import { apiError, type FakeRequest, fakeServer, json, renderApp } from '../../testing.tsx';
+import { requestSync } from '../../offline/engine.ts';
+import { listOutbox } from '../../offline/outbox.ts';
+import { type FakeRequest, fakeServer, json, renderApp } from '../../testing.tsx';
 import { SITE_A } from '../assets/fake.ts';
 import { LABOR_CATEGORY_KEY } from './quick.ts';
 
@@ -25,7 +27,7 @@ const STAMP = '2026-11-15T09:00:00.000Z';
 const ME = '019a8c7e-0000-7000-8000-0000000000e1';
 const WO_ID = '019a8c7e-0000-7000-8000-0000000000d1';
 const ASSET = '019a8c7e-0000-7000-8000-0000000000a9';
-const PART = '019a8c7e-0000-7000-8000-0000000000p1';
+const PART = '019a8c7e-0000-7000-8000-0000000000f1';
 const MECH: Lookup = {
   id: '019a8c7e-0000-7000-8000-0000000000c1',
   category: 'labor_category',
@@ -129,6 +131,21 @@ const LINKED: AssetPart = {
   },
 };
 
+/** The linked seal in the catalog, with the same stock. */
+const SEAL: Part = {
+  id: PART,
+  code: 'SEAL-20',
+  name: 'Shaft seal 20 mm',
+  unit_id: 'u1',
+  unit_code: 'PCS',
+  unit_label: 'Pieces',
+  version: 1,
+  archived_at: null,
+  created_at: STAMP,
+  updated_at: STAMP,
+  stock: [LINKED.stock as NonNullable<AssetPart['stock']>],
+};
+
 /** A catalog part that is not linked to the asset. */
 const BOLT: Part = {
   id: '019a8c7e-0000-7000-8000-0000000000b1',
@@ -174,7 +191,7 @@ function workPackage(
     part_movements: mine ? rows.movements : [],
     assets: [],
     asset_parts: [{ ...LINKED, asset_id: ASSET }],
-    parts: [BOLT],
+    parts: [SEAL, BOLT],
     lookups: [MECH],
   };
 }
@@ -191,7 +208,7 @@ function server(
     events?: WoEvent[];
     movements?: StockMovement[];
     offline?: boolean;
-    answer?: (req: FakeRequest) => Response | undefined;
+    answer?: (req: FakeRequest) => Response | Promise<Response> | undefined;
   } = {},
 ) {
   const role = options.role ?? 'technician';
@@ -211,6 +228,19 @@ function server(
             movements: options.movements ?? [],
           }),
         );
+      }
+      if (url === '/api/v1/sync/push') {
+        const { ops } = req.body as { ops: SyncOp[] };
+        for (const op of ops) {
+          const status = {
+            start: 'in_progress',
+            resume: 'in_progress',
+            hold: 'on_hold',
+            complete: 'completed',
+          }[op.type as string];
+          if (status) Object.assign(workOrder, { status });
+        }
+        return json({ results: ops.map((op) => ({ op_id: op.op_id, result: 'applied' })) });
       }
       if (url.startsWith('/api/v1/sites')) return json({ items: [SITE_A], total: 1 });
       if (url.startsWith('/api/v1/lookups?category=labor_category')) {
@@ -247,8 +277,36 @@ function server(
   );
 }
 
-const posts = (requests: FakeRequest[], suffix: string) =>
-  requests.filter((r) => r.method === 'POST' && r.url.endsWith(suffix));
+/** Every op pushed to /sync/push, in order, each op_id once (a re-push is the same op). */
+function pushedOps(requests: FakeRequest[]): SyncOp[] {
+  const seen = new Set<string>();
+  return requests
+    .filter((r) => r.url === '/api/v1/sync/push')
+    .flatMap((r) => (r.body as { ops: SyncOp[] }).ops)
+    .filter((op) => !seen.has(op.op_id) && seen.add(op.op_id) !== undefined);
+}
+
+/**
+ * The pushed ops that do what `suffix` of the online route did, each as that route's body:
+ * `/transition`, `/<step>/result`, `/notes`, `/labor`, `<wo>/parts`.
+ */
+function posts(requests: FakeRequest[], suffix: string): { body: Record<string, unknown> }[] {
+  return pushedOps(requests).flatMap((op) => {
+    const { item_id, ...payload } = op.payload as Record<string, unknown>;
+    const body = { op_id: op.op_id, ...payload };
+    const match =
+      (suffix === '/transition' && ['start', 'hold', 'resume', 'complete'].includes(op.type)) ||
+      (suffix === `/${item_id}/result` && op.type === 'set_checklist_result') ||
+      (suffix === '/notes' && op.type === 'add_note') ||
+      (suffix === '/labor' && op.type === 'log_labor') ||
+      (suffix.endsWith('/parts') && op.type === 'consume_part');
+    if (!match) return [];
+    if (op.type === 'consume_part') return [{ body: { ...body, movement_type: 'consume' } }];
+    if (suffix === '/transition')
+      return [{ body: { op_id: op.op_id, transition: op.type, ...payload } }];
+    return [{ body }];
+  });
+}
 
 beforeEach(async () => {
   localStorage.clear();
@@ -313,10 +371,12 @@ describe('the execute screen', () => {
     fireEvent.click(within(bar).getByRole('button', { name: 'Start' }));
     await within(bar).findByRole('button', { name: 'Complete' });
     expect(within(bar).getByRole('button', { name: 'Put on hold' })).toBeTruthy();
-    expect(posts(requests, '/transition')[0]?.body).toEqual({
-      op_id: expect.any(String),
-      transition: 'start',
-    });
+    await waitFor(() =>
+      expect(posts(requests, '/transition')[0]?.body).toEqual({
+        op_id: expect.any(String),
+        transition: 'start',
+      }),
+    );
   });
 
   test('hold asks for its reason; complete opens the completion check', async () => {
@@ -331,25 +391,42 @@ describe('the execute screen', () => {
     expect(await screen.findByRole('dialog', { name: /Complete: WO-000007/ })).toBeTruthy();
   });
 
-  test('a failed status step shows why and keeps its op_id for the next tap', async () => {
-    let fail = true;
+  test('without a connection a step shows at once and is sent later, once', async () => {
+    let offline = true;
     const requests = server({
-      answer: (req) => {
-        if (req.url.endsWith('/transition') && fail) {
-          fail = false;
-          return apiError(409, 'WO_INVALID_TRANSITION');
-        }
-        return undefined;
-      },
+      answer: (req) =>
+        req.url === '/api/v1/sync/push' && offline
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : undefined,
     });
     renderApp(`/my-work/${WO_ID}`);
     const bar = await screen.findByRole('toolbar', { name: 'Work order actions' });
     fireEvent.click(within(bar).getByRole('button', { name: 'Start' }));
-    expect(await within(bar).findByRole('alert')).toBeTruthy();
-    fireEvent.click(within(bar).getByRole('button', { name: 'Start' }));
-    await waitFor(() => expect(posts(requests, '/transition')).toHaveLength(2));
-    const [first, second] = posts(requests, '/transition') as [FakeRequest, FakeRequest];
-    expect((second.body as { op_id: string }).op_id).toBe((first.body as { op_id: string }).op_id);
+    // Applied on the device: the next steps are offered without the server.
+    expect(await within(bar).findByRole('button', { name: 'Complete' })).toBeTruthy();
+    expect(within(bar).queryByRole('alert')).toBeNull();
+    await waitFor(() => expect(requests.some((r) => r.url === '/api/v1/sync/push')).toBe(true));
+    expect(await listOutbox()).toHaveLength(1);
+    offline = false;
+    requestSync();
+    await waitFor(async () => expect(await listOutbox()).toEqual([]));
+    const sent = requests.filter((r) => r.url === '/api/v1/sync/push');
+    const ids = sent.map((r) => (r.body as { ops: SyncOp[] }).ops.map((op) => op.op_id));
+    expect(ids).toEqual([ids[0], ids[0]]);
+    expect(posts(requests, '/transition')).toHaveLength(1);
+  });
+
+  test('a step the local rules refuse is not queued and says why', async () => {
+    // A corrective work order without labor: completion is checked on the device.
+    server({ workOrder: wo({ status: 'in_progress' }) });
+    renderApp(`/my-work/${WO_ID}`);
+    const bar = await screen.findByRole('toolbar', { name: 'Work order actions' });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Complete' }));
+    const dialog = await screen.findByRole('dialog', { name: /Complete: WO-000007/ });
+    expect(
+      (within(dialog).getByRole('button', { name: 'Complete' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(await listOutbox()).toEqual([]);
   });
 
   test('someone who may not execute it gets the full page', async () => {
@@ -449,24 +526,19 @@ describe('checklist and notes', () => {
     );
   });
 
-  test('a failed result can be retried with the same op_id', async () => {
-    let fail = true;
-    const requests = server({
+  test('a result tapped without a connection counts at once', async () => {
+    server({
       checklist: [step('s1', 'Check the seal')],
-      answer: (req) => {
-        if (req.url.endsWith('/result') && fail) {
-          fail = false;
-          return apiError(409, 'WO_CLOSED');
-        }
-        return undefined;
-      },
+      answer: (req) =>
+        req.url === '/api/v1/sync/push'
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : undefined,
     });
     renderApp(`/my-work/${WO_ID}`);
-    fireEvent.click(await screen.findByRole('button', { name: 'N/A: Check the seal' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(posts(requests, '/s1/result')).toHaveLength(2));
-    const [a, b] = posts(requests, '/s1/result') as [FakeRequest, FakeRequest];
-    expect((b.body as { op_id: string }).op_id).toBe((a.body as { op_id: string }).op_id);
+    expect(await screen.findByText('Required steps done: 0 of 1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'N/A: Check the seal' }));
+    expect(await screen.findByText('Required steps done: 1 of 1')).toBeTruthy();
+    expect((await listOutbox()).map((e) => e.op.type)).toEqual(['set_checklist_result']);
   });
 
   test('quick phrases fill the note, which is sent once', async () => {
@@ -480,23 +552,42 @@ describe('checklist and notes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
     expect(await screen.findByText('Note added.')).toBeTruthy();
     expect(box.value).toBe('');
-    expect(posts(requests, '/notes')[0]?.body).toEqual({
-      op_id: expect.any(String),
-      body: 'Waiting for parts.\nCleaned and inspected. Seal replaced.',
-    });
+    await waitFor(() =>
+      expect(posts(requests, '/notes')).toEqual([
+        {
+          body: {
+            op_id: expect.any(String),
+            body: 'Waiting for parts.\nCleaned and inspected. Seal replaced.',
+          },
+        },
+      ]),
+    );
   });
 
-  test('a failed note stays in the box and shows why', async () => {
+  test('a note the server refuses is kept on the device with why, never lost', async () => {
     server({
-      answer: (req) => (req.url.endsWith('/notes') ? apiError(409, 'WO_CLOSED') : undefined),
+      answer: (req) => {
+        if (req.url !== '/api/v1/sync/push') return undefined;
+        const { ops } = req.body as { ops: SyncOp[] };
+        return json({
+          results: ops.map((op) => ({
+            op_id: op.op_id,
+            result: 'rejected',
+            error: { code: 'WO_CLOSED', message: 'Closed.', details: {} },
+            work_order: { ...wo(), status: 'cancelled' },
+          })),
+        });
+      },
     });
     renderApp(`/my-work/${WO_ID}`);
     fireEvent.click(await screen.findByRole('button', { name: 'Done as planned.' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
-    expect(await screen.findByText(/closed/i)).toBeTruthy();
-    expect((screen.getByRole('textbox', { name: 'Note' }) as HTMLTextAreaElement).value).toBe(
-      'Done as planned.',
+    expect(await screen.findByText('Note added.')).toBeTruthy();
+    await waitFor(async () =>
+      expect((await listOutbox())[0]?.rejected?.error.code).toBe('WO_CLOSED'),
     );
+    const [kept] = await listOutbox();
+    expect(kept?.op.payload).toEqual({ body: 'Done as planned.' });
   });
 });
 
@@ -509,11 +600,13 @@ describe('labor', () => {
     await waitFor(() => expect(category.value).toBe(MECH.id));
     fireEvent.click(screen.getByRole('button', { name: 'Log 30 min' }));
     expect(await screen.findByText('Logged 30 min.')).toBeTruthy();
-    expect(posts(requests, '/labor')[0]?.body).toEqual({
-      op_id: expect.any(String),
-      minutes: 30,
-      labor_category_id: MECH.id,
-    });
+    await waitFor(() =>
+      expect(posts(requests, '/labor')[0]?.body).toEqual({
+        op_id: expect.any(String),
+        minutes: 30,
+        labor_category_id: MECH.id,
+      }),
+    );
     fireEvent.change(category, { target: { value: '' } });
     expect(localStorage.getItem(LABOR_CATEGORY_KEY)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Log 1 h' }));
@@ -543,23 +636,17 @@ describe('labor', () => {
     expect(screen.queryByLabelText('Minutes')).toBeNull();
   });
 
-  test('a failed entry is retried with the same op_id, never logged twice', async () => {
-    let fail = true;
-    const requests = server({
-      answer: (req) => {
-        if (req.url.endsWith('/labor') && fail) {
-          fail = false;
-          return apiError(500, 'INTERNAL');
-        }
-        return undefined;
-      },
+  test('labor logged without a connection is in the total at once', async () => {
+    server({
+      answer: (req) =>
+        req.url === '/api/v1/sync/push'
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : undefined,
     });
     renderApp(`/my-work/${WO_ID}`);
     fireEvent.click(await screen.findByRole('button', { name: 'Log 15 min' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Logged 15 min.')).toBeTruthy();
-    const [a, b] = posts(requests, '/labor') as [FakeRequest, FakeRequest];
-    expect((b.body as { op_id: string }).op_id).toBe((a.body as { op_id: string }).op_id);
+    expect(await screen.findByText('Total: 15 min')).toBeTruthy();
   });
 });
 
@@ -623,10 +710,6 @@ describe('parts', () => {
     };
     server({
       movements: [used],
-      answer: (req) =>
-        req.method === 'POST' && req.url.endsWith(`${WO_ID}/parts`)
-          ? apiError(409, 'INSUFFICIENT_STOCK', { on_hand: 0 })
-          : undefined,
     });
     renderApp(`/my-work/${WO_ID}`);
     fireEvent.click(await screen.findByRole('button', { name: 'Return SEAL-20' }));
@@ -635,8 +718,11 @@ describe('parts', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Use part' }));
     fireEvent.click(await screen.findByRole('button', { name: /SEAL-20 — Shaft seal 20 mm/ }));
+    // More than the 4 in stock: refused on the device, as the server would.
+    fireEvent.change(screen.getByLabelText('Quantity (PCS)'), { target: { value: '9' } });
     fireEvent.click(screen.getByRole('button', { name: 'Use' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(await listOutbox()).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: 'Choose another part' }));
     expect(screen.getByLabelText('Search')).toBeTruthy();
   });
