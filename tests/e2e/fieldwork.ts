@@ -60,6 +60,10 @@ export async function signedInPage(
   const { viewport, isMobile, hasTouch, userAgent } = testInfo.project.use;
   const context = await browser.newContext({
     storageState: { cookies: [], origins: [] },
+    // These tests intercept requests with page.route(), which does not see the requests of a
+    // page controlled by a service worker in WebKit (Playwright docs). The worker's own
+    // behaviour is tested in shell.spec.ts.
+    serviceWorkers: 'block',
     ...(viewport ? { viewport } : {}),
     ...(isMobile !== undefined ? { isMobile } : {}),
     ...(hasTouch !== undefined ? { hasTouch } : {}),

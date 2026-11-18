@@ -20,11 +20,19 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The official Playwright image already holds the browsers and every system library they
+    # need, so the job downloads none of them (installing them through apt once took 23 min on a
+    # slow Ubuntu mirror). Its version must match @playwright/test (checked below).
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+    env:
+      # Inside a container the service is reached by its name, not localhost.
+      MANQI_TEST_DATABASE_URL: postgres://manqi:manqi-dev-password@postgres:5432/postgres
     services:
       postgres:
         image: postgres:18
-        # Same development credentials as .env.example, so the tests' default
-        # MANQI_TEST_DATABASE_URL (postgres://manqi:…@localhost:5432/postgres) works as is.
+        # Same development credentials as .env.example; MANQI_TEST_DATABASE_URL above points
+        # at this service.
         env:
           POSTGRES_USER: manqi
           POSTGRES_PASSWORD: manqi-dev-password
@@ -47,11 +55,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Playwright image matches @playwright/test
+        run: |
+          expected="$(node -p "require('@playwright/test/package.json').version")"
+          test "$expected" = "1.65.1" || {
+            echo "Update the container image in ci.yml to mcr.microsoft.com/playwright:v$expected-noble"
+            exit 1
+          }
+
       - name: Lint, typecheck, unit and integration tests
         run: npm run check
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium webkit
 
       - name: End-to-end tests
         id: e2e

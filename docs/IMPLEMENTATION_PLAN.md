@@ -208,7 +208,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Technician mode UI: "my work" list, WO execute screen (big buttons, one-handed, minimal typing), checklist, quick notes, labor quick-picks, parts picker. (DECISIONS B-77: `/my-work/:id`, `src/web/features/technician/`; e2e `tests/e2e/technician.spec.ts`.)
 - [x] In-app QR scan (`BarcodeDetector` + ponyfill) with manual code entry fallback; camera-denied handling. (DECISIONS B-78: `/scan`, `src/web/features/scan/`, `barcode-detector` 3.2.3, CSP `'wasm-unsafe-eval'`; e2e `tests/e2e/scan.spec.ts` films a label with Chromium's fake camera.)
 - [x] Photo capture via `<input type="file" accept="image/*" capture>` with resize and upload progress/failure states. (DECISIONS B-79: *Take photo* / *Choose photos*, one row per photo with progress, Retry with the same ids, CSP `img-src blob:`; e2e in `tests/e2e/technician.spec.ts`.)
-- [x] Playwright mobile-viewport tests; axe checks on technician screens. (DECISIONS B-80: `tests/e2e/mobile.spec.ts`, `tests/e2e/a11y.ts`; timed run: Pixel 7 Chromium 1.1 s, 16 taps, nothing typed — system time only; iPhone 15 WebKit in the CI report `mob-07-timing`.)
+- [x] Playwright mobile-viewport tests; axe checks on technician screens. (DECISIONS B-80: `tests/e2e/mobile.spec.ts`, `tests/e2e/a11y.ts`; timed run, system time only, 16 taps, nothing typed: Pixel 7 Chromium 1 s, iPhone 15 WebKit 3 s (CI report `mob-07-timing`).)
 
 **Done when:** e2e passes in WebKit mobile viewport; a timed run of the representative completion is recorded.
 **Human checkpoint:** usability session with 2–3 technicians, target < 60 s completion (MOB-07).
