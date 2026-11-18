@@ -760,6 +760,7 @@
   "wo.calendar.nothing": "Nothing planned.",
   "my_work.title": "My work",
   "my_work.empty": "Nothing is assigned to you right now.",
+  "offline.not_on_device": "Your work isn’t on this device yet. Connect to download it.",
   "tech.back": "My work",
   "tech.full_details": "Full details",
   "tech.show_more": "Show more",

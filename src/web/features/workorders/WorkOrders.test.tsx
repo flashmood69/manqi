@@ -939,16 +939,3 @@ describe('parts on a work order (M7)', () => {
     });
   });
 });
-
-describe('my work', () => {
-  test('my unfinished work, each linked to its execute screen', async () => {
-    const requests = woServer('technician', { workOrders: [wo()] });
-    renderApp('/my-work');
-    expect(await screen.findByRole('heading', { name: 'My work' })).toBeTruthy();
-    const link = await screen.findByRole('link', { name: /Replace seal/ });
-    expect(link.getAttribute('href')).toBe(`/my-work/${wo().id}`);
-    expect(
-      requests.some((r) => r.url.includes('assignee_id=me&status=open,in_progress,on_hold')),
-    ).toBe(true);
-  });
-});

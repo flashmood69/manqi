@@ -1,5 +1,5 @@
 // Small rules of the technician screens (DECISIONS B-77): labor quick-picks, "since start",
-// the remembered labor category and the quick-note phrases. No I/O except the optional
+// the remembered labor category, the quick-note phrases and the offline part search. No I/O except the optional
 // localStorage access, which never throws.
 
 import type { MessageKey } from '../../../shared/i18n/index.ts';
@@ -63,4 +63,23 @@ export function writeLaborCategory(id: string): void {
   } catch {
     // Storage blocked: the choice lasts until the page is left.
   }
+}
+
+/** At most this many parts answer a search, like the online catalog search. */
+export const PART_SEARCH_LIMIT = 20;
+
+/**
+ * Parts of `catalog` whose code or name contains `q` (ignoring case), in catalog order, at most
+ * PART_SEARCH_LIMIT: the online catalog search (B-62) over the offline store (B-82). An empty
+ * search finds nothing.
+ */
+export function searchParts<T extends { code: string; name: string }>(
+  catalog: readonly T[],
+  q: string,
+): T[] {
+  const term = q.trim().toLowerCase();
+  if (term === '') return [];
+  return catalog
+    .filter((p) => p.code.toLowerCase().includes(term) || p.name.toLowerCase().includes(term))
+    .slice(0, PART_SEARCH_LIMIT);
 }

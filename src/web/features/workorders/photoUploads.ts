@@ -12,6 +12,7 @@ import { newId } from '../../../shared/ids.ts';
 import { saveErrorMessage } from '../../admin/errors.ts';
 import { ApiError, api, uploadFile } from '../../lib/api.ts';
 import { PhotoReadError, resizePhoto } from '../../lib/image.ts';
+import { OFFLINE_KEY } from '../../offline/useWorkPackage.ts';
 import { WO_KEY } from './common.tsx';
 
 export type UploadStage = 'waiting' | 'preparing' | 'uploading' | 'saving' | 'failed';
@@ -105,6 +106,8 @@ export function usePhotoUploads(woId: string) {
         });
         remove(next.key);
         void queryClient.invalidateQueries({ queryKey: [...WO_KEY, woId, 'events'] });
+        // Not a mutation: the execute screen's work package is refreshed here (B-82).
+        void queryClient.invalidateQueries({ queryKey: OFFLINE_KEY });
       } catch (err) {
         update(next.key, { stage: 'failed', ...photoFailure(err) });
       }

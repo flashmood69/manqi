@@ -20,6 +20,7 @@ import {
   WO_FAILURE_FIELDS,
   type WoEvent,
   type WoFailureField,
+  type WorkOrder,
   type WorkOrderListItem,
   woNumber,
 } from '../../../shared/schemas/work-orders.ts';
@@ -51,23 +52,26 @@ const MISSING_LABEL: Record<Exclude<CompletionMissing, 'checklist'>, MessageKey>
 };
 
 /** The failure codes of each category, archived ones too (stored codes keep their label). */
-export function useFailureCodes(): Record<WoFailureField, Lookup[]> {
-  const problem = useLookupList(WO_FAILURE_CATEGORY.failure_problem_id);
-  const cause = useLookupList(WO_FAILURE_CATEGORY.failure_cause_id);
-  const remedy = useLookupList(WO_FAILURE_CATEGORY.failure_remedy_id);
-  return {
-    failure_problem_id: problem.data?.items ?? [],
-    failure_cause_id: cause.data?.items ?? [],
-    failure_remedy_id: remedy.data?.items ?? [],
-  };
+/**
+ * The failure codes per field: from `stored` lookups when given (the offline store, B-82),
+ * otherwise from the API (archived included, for the labels of stored codes).
+ */
+export function useFailureCodes(stored?: readonly Lookup[]): Record<WoFailureField, Lookup[]> {
+  const problem = useLookupList(WO_FAILURE_CATEGORY.failure_problem_id, stored);
+  const cause = useLookupList(WO_FAILURE_CATEGORY.failure_cause_id, stored);
+  const remedy = useLookupList(WO_FAILURE_CATEGORY.failure_remedy_id, stored);
+  return { failure_problem_id: problem, failure_cause_id: cause, failure_remedy_id: remedy };
 }
 
-function useLookupList(category: string) {
-  return useQuery({
+function useLookupList(category: string, stored: readonly Lookup[] | undefined): Lookup[] {
+  const online = useQuery({
     queryKey: ['lookups', { category, showArchived: true }],
     queryFn: () =>
       api<ListResponse<Lookup>>(`/lookups?category=${category}&include_archived=true&limit=1000`),
+    enabled: stored === undefined,
   });
+  if (stored !== undefined) return stored.filter((l) => l.category === category);
+  return online.data?.items ?? [];
 }
 
 /** What is missing, as sentences; checklist steps are named. */
@@ -87,15 +91,21 @@ export function CompleteDialog({
   wo,
   events,
   checklist,
+  lookups,
   onClose,
+  onCompleted,
 }: {
   wo: WorkOrderListItem;
   events: readonly WoEvent[];
   checklist: readonly ChecklistItem[];
+  /** Lookups from the offline store (the execute screen, B-82); otherwise read online. */
+  lookups?: readonly Lookup[];
   onClose: () => void;
+  /** Called with the completed work order (the execute screen shows who completed it). */
+  onCompleted?: (completed: WorkOrder) => void;
 }) {
   const queryClient = useQueryClient();
-  const failureCodes = useFailureCodes();
+  const failureCodes = useFailureCodes(lookups);
   const [opId] = useState(newId);
   const [codes, setCodes] = useState<Record<WoFailureField, string>>({
     failure_problem_id: wo.failure_problem_id ?? '',
@@ -139,7 +149,7 @@ export function CompleteDialog({
             ]),
           )
         : {};
-      return api(`/work-orders/${wo.id}/transition`, {
+      return api<WorkOrder>(`/work-orders/${wo.id}/transition`, {
         method: 'POST',
         body: {
           op_id: opId,
@@ -149,7 +159,8 @@ export function CompleteDialog({
         },
       });
     },
-    onSuccess: () => {
+    onSuccess: (completed) => {
+      onCompleted?.(completed);
       void queryClient.invalidateQueries({ queryKey: WO_KEY });
       onClose();
     },

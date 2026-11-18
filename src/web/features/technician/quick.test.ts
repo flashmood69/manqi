@@ -5,7 +5,9 @@ import {
   appendPhrase,
   LABOR_CATEGORY_KEY,
   minutesSinceStart,
+  PART_SEARCH_LIMIT,
   readLaborCategory,
+  searchParts,
   writeLaborCategory,
 } from './quick.ts';
 
@@ -111,5 +113,28 @@ describe('the remembered labor category', () => {
     });
     expect(readLaborCategory()).toBe('');
     expect(() => writeLaborCategory('cat-1')).not.toThrow();
+  });
+});
+
+describe('searchParts', () => {
+  const catalog = [
+    { code: 'BOLT-M8', name: 'Hex bolt M8' },
+    { code: 'SEAL-20', name: 'Shaft seal 20 mm' },
+    { code: 'NUT-M8', name: 'Nut for bolts' },
+  ];
+
+  test('matches code or name, ignoring case, in catalog order', () => {
+    expect(searchParts(catalog, 'bolt').map((p) => p.code)).toEqual(['BOLT-M8', 'NUT-M8']);
+    expect(searchParts(catalog, ' SHAFT ').map((p) => p.code)).toEqual(['SEAL-20']);
+    expect(searchParts(catalog, 'pump')).toEqual([]);
+  });
+
+  test('an empty search finds nothing; at most PART_SEARCH_LIMIT answers', () => {
+    expect(searchParts(catalog, '  ')).toEqual([]);
+    const many = Array.from({ length: PART_SEARCH_LIMIT + 5 }, (_, i) => ({
+      code: `P-${i}`,
+      name: 'Part',
+    }));
+    expect(searchParts(many, 'part')).toHaveLength(PART_SEARCH_LIMIT);
   });
 });

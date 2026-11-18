@@ -2,9 +2,11 @@
 // phone held in one hand: what the work is, the checklist, a note with quick phrases, labor with
 // one-tap minutes, parts and photos, and the next status step in a bar at the bottom within
 // thumb reach. Those who may not execute the work order (or when it is closed) get the full
-// page /work-orders/:id instead. In M11 this screen reads from the offline store.
+// page /work-orders/:id instead. Everything shown is read from the offline store (ARCHITECTURE
+// §10, B-82), online or not; saving still goes to the API, after which the package is pulled
+// again (Providers.tsx).
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
 import { can } from '../../../shared/domain/permissions.ts';
@@ -16,20 +18,21 @@ import {
 import { t } from '../../../shared/i18n/index.ts';
 import { newId } from '../../../shared/ids.ts';
 import {
-  type WoEvent,
+  type WorkOrder,
   type WorkOrderListItem,
   woNumber,
 } from '../../../shared/schemas/work-orders.ts';
 import { Button } from '../../components/ui/button.tsx';
-import { ApiError, api } from '../../lib/api.ts';
+import { api } from '../../lib/api.ts';
 import { todayIn } from '../../lib/calendar.ts';
 import { formatDay, formatInstant } from '../../lib/format.ts';
+import type { WorkPackage } from '../../offline/snapshot.ts';
+import { useWorkPackage } from '../../offline/useWorkPackage.ts';
 import { useSession } from '../../session.tsx';
-import { useSites } from '../assets/common.tsx';
 import { CompleteDialog } from '../workorders/CompleteDialog.tsx';
 import { PRIORITY_LABEL, TRANSITION_LABEL, WO_KEY, WoStatusBadge } from '../workorders/common.tsx';
 import { PhotoGallery } from '../workorders/PhotoGallery.tsx';
-import { ReasonDialog, transitionError, useChecklist } from '../workorders/WorkOrderDetailPage.tsx';
+import { ReasonDialog, transitionError } from '../workorders/WorkOrderDetailPage.tsx';
 import { QuickLabor } from './QuickLabor.tsx';
 import { QuickNote } from './QuickNote.tsx';
 import { appendPhrase } from './quick.ts';
@@ -46,19 +49,20 @@ function isFieldTransition(name: WoTransitionName): name is FieldTransition {
 
 export function ExecutePage() {
   const { id = '' } = useParams();
-  const detail = useQuery({
-    queryKey: [...WO_KEY, id],
-    queryFn: () => api<WorkOrderListItem>(`/work-orders/${id}`),
-    retry: false,
-  });
+  const work = useWorkPackage();
+  // Completed here: finished work leaves the work package, so the screen keeps what it showed.
+  const [completed, setCompleted] = useState<{ wo: WorkOrderListItem; at: string } | null>(null);
 
-  if (detail.isPending) return <p className="p-4 text-muted-foreground">{t('common.loading')}</p>;
-  if (detail.isError) {
-    const notFound = detail.error instanceof ApiError && detail.error.code === 'NOT_FOUND';
+  if (completed?.wo.id === id) {
+    return <Completed wo={completed.wo} at={completed.at} sites={work.data?.pkg?.sites ?? []} />;
+  }
+  if (work.isPending) return <p className="p-4 text-muted-foreground">{t('common.loading')}</p>;
+  const pkg = work.data?.pkg ?? null;
+  if (work.isError || pkg === null) {
     return (
       <section className="mx-auto max-w-xl p-4">
         <h1 className="text-xl font-semibold">
-          {notFound ? t('wo.not_found') : t('common.load_error')}
+          {work.isError ? t('common.load_error') : t('offline.not_on_device')}
         </h1>
         <Button asChild variant="outline" className="mt-4 h-12">
           <Link to="/my-work">{t('tech.back')}</Link>
@@ -66,18 +70,68 @@ export function ExecutePage() {
       </section>
     );
   }
-  return <Execute wo={detail.data} />;
+  // Not in the user's work package (not theirs, or no longer open): the full page decides.
+  const wo = pkg.work_orders.find((w) => w.id === id);
+  if (!wo) return <Navigate to={`/work-orders/${id}`} replace />;
+  return (
+    <Execute
+      wo={wo}
+      pkg={pkg}
+      onCompleted={(done) => setCompleted({ wo: { ...wo, ...done }, at: done.updated_at })}
+    />
+  );
 }
 
-function Execute({ wo }: { wo: WorkOrderListItem }) {
+/** After completing: who completed it and when, and the way back (B-77). */
+function Completed({
+  wo,
+  at,
+  sites,
+}: {
+  wo: WorkOrderListItem;
+  at: string;
+  sites: WorkPackage['sites'];
+}) {
+  const { user } = useSession();
+  const timeZone = sites.find((s) => s.id === wo.site_id)?.time_zone ?? 'UTC';
+  return (
+    <section className="mx-auto max-w-xl p-4">
+      <p className="text-sm text-muted-foreground">{woNumber(wo.number)}</p>
+      <h1 className="text-xl font-semibold">{wo.title}</h1>
+      <p role="status" className="mt-4 rounded-md border p-3">
+        {t('wo.completed_by', { name: user.name, time: formatInstant(at, timeZone) })}
+        <Link to="/my-work" className="mt-2 block font-medium underline underline-offset-4">
+          {t('tech.back')}
+        </Link>
+      </p>
+      <p className="mt-4">
+        <Link
+          to={`/work-orders/${wo.id}`}
+          className="inline-flex min-h-11 items-center underline underline-offset-4"
+        >
+          {t('tech.full_details')}
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+function Execute({
+  wo,
+  pkg,
+  onCompleted,
+}: {
+  wo: WorkOrderListItem;
+  pkg: WorkPackage;
+  onCompleted: (done: WorkOrder) => void;
+}) {
   const { user } = useSession();
   const queryClient = useQueryClient();
-  const sites = useSites();
-  const events = useQuery({
-    queryKey: [...WO_KEY, wo.id, 'events'],
-    queryFn: () => api<WoEvent[]>(`/work-orders/${wo.id}/events`),
-  });
-  const checklist = useChecklist(wo.id);
+  const events = { data: pkg.events.filter((e) => e.wo_id === wo.id) };
+  const checklist = { data: pkg.checklist_items.filter((i) => i.wo_id === wo.id) };
+  const laborCategories = pkg.lookups.filter((l) => l.category === 'labor_category');
+  const linkedParts = pkg.asset_parts.filter((p) => p.asset_id === wo.asset_id);
+  const partsUsed = pkg.part_movements.filter((m) => m.wo_id === wo.id);
   const [dialog, setDialog] = useState<'hold' | 'complete' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -108,7 +162,7 @@ function Execute({ wo }: { wo: WorkOrderListItem }) {
     can(user, 'work_orders.execute', { site_id: wo.site_id, assignee_id: wo.assignee_id });
   if (!mayExecute) return <Navigate to={`/work-orders/${wo.id}`} replace />;
 
-  const site = (sites.data?.items ?? []).find((s) => s.id === wo.site_id);
+  const site = pkg.sites.find((s) => s.id === wo.site_id);
   const timeZone = site?.time_zone ?? 'UTC';
   const overdue = wo.due_on !== null && wo.due_on < todayIn(timeZone);
   const completion = [...(events.data ?? [])].reverse().find((e) => e.to_status === 'completed');
@@ -181,18 +235,6 @@ function Execute({ wo }: { wo: WorkOrderListItem }) {
           </button>
         </div>
       )}
-      {wo.status === 'completed' && completion && (
-        <p role="status" className="mt-4 rounded-md border p-3">
-          {t('wo.completed_by', {
-            name: completion.user_name,
-            time: formatInstant(completion.occurred_at, timeZone),
-          })}
-          <Link to="/my-work" className="mt-2 block font-medium underline underline-offset-4">
-            {t('tech.back')}
-          </Link>
-        </p>
-      )}
-
       <TechChecklist woId={wo.id} items={checklist.data} onNotOk={noteNotOk} />
       <QuickNote woId={wo.id} text={note} setText={setNote} textareaRef={noteRef} />
       <QuickLabor
@@ -200,8 +242,9 @@ function Execute({ wo }: { wo: WorkOrderListItem }) {
         events={events.data}
         userId={user.id}
         working={wo.status === 'in_progress'}
+        categories={laborCategories}
       />
-      <TechParts wo={wo} />
+      <TechParts wo={wo} used={partsUsed} linked={linkedParts} catalog={pkg.parts} />
       <PhotoGallery woId={wo.id} events={events.data} timeZone={timeZone} mayAdd />
 
       <p className="mt-8">
@@ -257,7 +300,9 @@ function Execute({ wo }: { wo: WorkOrderListItem }) {
           wo={wo}
           events={events.data ?? []}
           checklist={checklist.data ?? []}
+          lookups={pkg.lookups}
           onClose={() => setDialog(null)}
+          onCompleted={onCompleted}
         />
       )}
     </section>

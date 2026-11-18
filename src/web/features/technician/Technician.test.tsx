@@ -1,14 +1,21 @@
 // @vitest-environment jsdom
+import 'fake-indexeddb/auto';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { DEFAULT_COMPLETION_SETTINGS } from '../../../shared/domain/completion.ts';
+import { DEFAULT_INVENTORY_SETTINGS } from '../../../shared/domain/inventory.ts';
 import type { UserRole } from '../../../shared/domain/permissions.ts';
-import type { AssetPart, StockMovement } from '../../../shared/schemas/inventory.ts';
+import { DEFAULT_WORK_ORDER_SETTINGS } from '../../../shared/domain/workorder.ts';
+import type { AssetPart, Part, StockMovement } from '../../../shared/schemas/inventory.ts';
 import type { Lookup } from '../../../shared/schemas/lookups.ts';
+import type { SyncPull } from '../../../shared/schemas/sync.ts';
 import type {
   ChecklistItem,
   WoEvent,
   WorkOrderListItem,
 } from '../../../shared/schemas/work-orders.ts';
+import { closeOfflineDb } from '../../offline/db.ts';
 import { apiError, type FakeRequest, fakeServer, json, renderApp } from '../../testing.tsx';
 import { SITE_A } from '../assets/fake.ts';
 import { LABOR_CATEGORY_KEY } from './quick.ts';
@@ -122,7 +129,60 @@ const LINKED: AssetPart = {
   },
 };
 
-/** A fake API around one work order; `answer` may take over any request. */
+/** A catalog part that is not linked to the asset. */
+const BOLT: Part = {
+  id: '019a8c7e-0000-7000-8000-0000000000b1',
+  code: 'BOLT-M8',
+  name: 'Hex bolt M8',
+  unit_id: 'u1',
+  unit_code: 'PCS',
+  unit_label: 'Pieces',
+  version: 1,
+  archived_at: null,
+  created_at: STAMP,
+  updated_at: STAMP,
+  stock: [{ ...(LINKED.stock as NonNullable<AssetPart['stock']>), on_hand: 12 }],
+};
+
+/** The work package GET /sync/pull answers: the work order while it is open and mine. */
+function workPackage(
+  role: UserRole,
+  workOrder: WorkOrderListItem,
+  rows: { checklist: ChecklistItem[]; events: WoEvent[]; movements: StockMovement[] },
+): SyncPull {
+  const mine =
+    workOrder.assignee_id === ME && ['open', 'in_progress', 'on_hold'].includes(workOrder.status);
+  return {
+    server_time: STAMP,
+    user: {
+      id: ME,
+      email: `${role}@example.test`,
+      name: `Test ${role}`,
+      role,
+      site_ids: [SITE_A.id],
+      is_password_temporary: false,
+    },
+    sites: [SITE_A],
+    settings: {
+      work_orders: DEFAULT_WORK_ORDER_SETTINGS,
+      completion: DEFAULT_COMPLETION_SETTINGS,
+      inventory: DEFAULT_INVENTORY_SETTINGS,
+    },
+    work_orders: mine ? [{ ...workOrder }] : [],
+    checklist_items: mine ? rows.checklist : [],
+    events: mine ? rows.events : [],
+    part_movements: mine ? rows.movements : [],
+    assets: [],
+    asset_parts: [{ ...LINKED, asset_id: ASSET }],
+    parts: [BOLT],
+    lookups: [MECH],
+  };
+}
+
+/**
+ * A fake API around one work order; `answer` may take over any request. `offline`: the work
+ * package cannot be fetched (the network is gone; the session check still answers).
+ */
 function server(
   options: {
     role?: UserRole;
@@ -130,16 +190,28 @@ function server(
     checklist?: ChecklistItem[];
     events?: WoEvent[];
     movements?: StockMovement[];
+    offline?: boolean;
     answer?: (req: FakeRequest) => Response | undefined;
   } = {},
 ) {
+  const role = options.role ?? 'technician';
   const workOrder = options.workOrder ?? wo();
   return fakeServer(
-    options.role ?? 'technician',
+    role,
     (req) => {
       const answer = options.answer?.(req);
       if (answer) return answer;
       const { url, method } = req;
+      if (url === '/api/v1/sync/pull') {
+        if (options.offline) return Promise.reject(new TypeError('Failed to fetch'));
+        return json(
+          workPackage(role, workOrder, {
+            checklist: options.checklist ?? [],
+            events: options.events ?? [],
+            movements: options.movements ?? [],
+          }),
+        );
+      }
       if (url.startsWith('/api/v1/sites')) return json({ items: [SITE_A], total: 1 });
       if (url.startsWith('/api/v1/lookups?category=labor_category')) {
         return json({ items: [MECH], total: 1 });
@@ -160,7 +232,9 @@ function server(
       if (rest === '/transition') {
         const { transition } = req.body as { transition: string };
         Object.assign(workOrder, {
-          status: { start: 'in_progress', resume: 'in_progress' }[transition] ?? workOrder.status,
+          status:
+            { start: 'in_progress', resume: 'in_progress', complete: 'completed' }[transition] ??
+            workOrder.status,
         });
         return json(workOrder);
       }
@@ -176,11 +250,15 @@ function server(
 const posts = (requests: FakeRequest[], suffix: string) =>
   requests.filter((r) => r.method === 'POST' && r.url.endsWith(suffix));
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
+  // A device with nothing stored yet.
+  await closeOfflineDb();
+  vi.stubGlobal('indexedDB', new IDBFactory());
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  await closeOfflineDb();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -192,9 +270,33 @@ describe('my work', () => {
     const link = await screen.findByRole('link', { name: /Replace seal/ });
     expect(link.getAttribute('href')).toBe(`/my-work/${WO_ID}`);
     expect(await within(link).findByText(/Overdue/)).toBeTruthy();
-    expect(
-      requests.some((r) => r.url.includes('assignee_id=me&status=open,in_progress,on_hold')),
-    ).toBe(true);
+    expect(requests.some((r) => r.url === '/api/v1/sync/pull')).toBe(true);
+  });
+
+  test('nothing on this device and no connection: says so', async () => {
+    server({ offline: true });
+    renderApp('/my-work');
+    expect(await screen.findByText(/isn’t on this device yet/)).toBeTruthy();
+  });
+
+  test('the stored work is shown when the work package cannot be fetched', async () => {
+    server({ checklist: [step('s1', 'Check the seal')] });
+    renderApp('/my-work');
+    await screen.findByRole('link', { name: /Replace seal/ });
+    cleanup();
+    // The page is opened again without a connection: the store answers.
+    const requests = server({ offline: true });
+    renderApp('/my-work');
+    fireEvent.click(await screen.findByRole('link', { name: /Replace seal/ }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Replace seal' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'OK: Check the seal' })).toBeTruthy();
+    const others = requests.filter(
+      (r) =>
+        !['/api/v1/auth/me', '/api/v1/sync/pull'].includes(r.url) &&
+        // The app shell's notification bell, not the technician screens.
+        !r.url.startsWith('/api/v1/notifications'),
+    );
+    expect(others).toEqual([]);
   });
 });
 
@@ -262,10 +364,17 @@ describe('the execute screen', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/work-orders/${WO_ID}`));
   });
 
-  test('an unknown work order says so', async () => {
-    fakeServer('technician', () => apiError(404, 'NOT_FOUND'), { siteIds: [SITE_A.id] });
+  test('a work order that is not in my work package goes to the full page', async () => {
+    server();
+    const other = '019a8c7e-0000-7000-8000-0000000000ff';
+    const router = renderApp(`/my-work/${other}`);
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/work-orders/${other}`));
+  });
+
+  test('opened offline with nothing stored: says so, with the way back', async () => {
+    server({ offline: true });
     renderApp(`/my-work/${WO_ID}`);
-    expect(await screen.findByRole('heading', { name: 'Work order not found' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: /isn’t on this device yet/ })).toBeTruthy();
     expect(within(screen.getByRole('main')).getByRole('link', { name: 'My work' })).toBeTruthy();
   });
 
@@ -279,14 +388,31 @@ describe('the execute screen', () => {
     );
   });
 
-  test('completed work shows who completed it and the way back', async () => {
-    server({
-      workOrder: wo({ status: 'completed' }),
-      events: [{ ...started(STAMP), id: 'c1', to_status: 'completed' }],
+  test('after completing, it shows who completed it and the way back', async () => {
+    const labor: WoEvent = {
+      ...started(STAMP),
+      id: 'l1',
+      event_type: 'labor',
+      from_status: null,
+      to_status: null,
+      minutes: 30,
+    };
+    const requests = server({
+      workOrder: wo({ status: 'in_progress', kind: 'preventive' }),
+      events: [started(STAMP), labor],
     });
     renderApp(`/my-work/${WO_ID}`);
+    const bar = await screen.findByRole('toolbar', { name: 'Work order actions' });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Complete' }));
+    const dialog = await screen.findByRole('dialog', { name: /Complete: WO-000007/ });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Complete' }));
+    // Completed work leaves the work package; the screen keeps what it showed.
     const done = await screen.findByText(/Completed by Test technician/);
     expect(within(done).getByRole('link', { name: 'My work' })).toBeTruthy();
+    await waitFor(() =>
+      expect(requests.filter((r) => r.url === '/api/v1/sync/pull').length).toBeGreaterThan(1),
+    );
+    expect(screen.getByText(/Completed by Test technician/)).toBeTruthy();
   });
 });
 
@@ -463,14 +589,14 @@ describe('parts', () => {
     expect(await screen.findByRole('button', { name: 'Use part' })).toBeTruthy();
   });
 
-  test('a search finds other parts; Cancel closes the picker', async () => {
-    const requests = server();
+  test('a search finds other parts in the stored catalog; Cancel closes the picker', async () => {
+    server();
     renderApp(`/my-work/${WO_ID}`);
     fireEvent.click(await screen.findByRole('button', { name: 'Use part' }));
     fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'bolt' } });
-    await waitFor(() =>
-      expect(requests.some((r) => r.url.includes('/parts?limit=20&q=bolt'))).toBe(true),
-    );
+    expect(await screen.findByRole('button', { name: /BOLT-M8 — Hex bolt M8/ })).toBeTruthy();
+    expect(screen.getByText(/12 PCS/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'pump' } });
     expect(await screen.findByText('No parts found.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByLabelText('Search')).toBeNull();

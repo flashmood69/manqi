@@ -1,13 +1,13 @@
 // The parts picker of the execute screen (INV-03, B-03, B-63, B-77): what was used, with Return;
 // the asset's linked parts as large rows, a search for any other part, and a − / + stepper
 // (default 1, in the part's unit) before "Use". The use keeps its op_id until it is saved.
+// What was used, the linked parts and the catalog come from the offline store (B-82).
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { addQuantity } from '../../../shared/domain/inventory.ts';
 import { t } from '../../../shared/i18n/index.ts';
 import { newId } from '../../../shared/ids.ts';
-import type { ListResponse } from '../../../shared/schemas/common.ts';
 import type {
   AssetPart,
   Part,
@@ -19,13 +19,23 @@ import { Input, Label } from '../../components/ui/input.tsx';
 import { api } from '../../lib/api.ts';
 import { formatQuantity, PARTS_KEY, parseQuantity, partsError } from '../parts/common.tsx';
 import { netUse, ReturnDialog } from '../parts/WorkOrderPartsPanel.tsx';
+import { searchParts } from './quick.ts';
 
 type Choice = { id: string; code: string; name: string; unit_code: string; on_hand: number | null };
 
 export function TechParts({
   wo,
+  used,
+  linked,
+  catalog,
 }: {
   wo: { id: string; site_id: string; asset_id: string | null };
+  /** The work order's part movements (offline store). */
+  used: readonly StockMovement[];
+  /** The asset's linked parts with stock in its site (offline store). */
+  linked: readonly AssetPart[];
+  /** The active parts catalog with stock in the user's sites (offline store). */
+  catalog: readonly Part[];
 }) {
   const queryClient = useQueryClient();
   const [picking, setPicking] = useState(false);
@@ -36,25 +46,11 @@ export function TechParts({
   const [error, setError] = useState<string | null>(null);
   const [returning, setReturning] = useState<ReturnType<typeof netUse>[number] | null>(null);
 
-  const used = useQuery({
-    queryKey: [...PARTS_KEY, 'wo', wo.id],
-    queryFn: () => api<ListResponse<StockMovement>>(`/work-orders/${wo.id}/parts`),
-  });
-  const linked = useQuery({
-    queryKey: [...PARTS_KEY, 'asset', wo.asset_id],
-    queryFn: () => api<ListResponse<AssetPart>>(`/assets/${wo.asset_id}/parts`),
-    enabled: picking && wo.asset_id !== null,
-  });
   const search = q.trim();
-  const path = `/parts?limit=20&q=${encodeURIComponent(search)}`;
-  const found = useQuery({
-    queryKey: [...PARTS_KEY, path],
-    queryFn: () => api<ListResponse<Part>>(path),
-    enabled: picking && search !== '',
-  });
+  const found = searchParts(catalog, search);
   const choices: Choice[] =
     search === ''
-      ? (linked.data?.items ?? [])
+      ? linked
           .filter((p) => p.stock !== null || p.archived_at === null)
           .map((p) => ({
             id: p.part_id,
@@ -63,7 +59,7 @@ export function TechParts({
             unit_code: p.unit_code,
             on_hand: p.stock?.on_hand ?? null,
           }))
-      : (found.data?.items ?? []).map((p) => ({
+      : found.map((p) => ({
           id: p.id,
           code: p.code,
           name: p.name,
@@ -105,19 +101,14 @@ export function TechParts({
     if (next > 0) setQuantity(String(next));
   }
 
-  const totals = netUse(used.data?.items ?? []);
+  const totals = netUse([...used]);
 
   return (
     <section className="mt-6" aria-labelledby="tech-parts">
       <h2 id="tech-parts" className="text-lg font-semibold">
         {t('parts.wo_title')}
       </h2>
-      {used.isError && (
-        <p role="alert" className="text-destructive">
-          {t('common.load_error')}
-        </p>
-      )}
-      {used.data && totals.length === 0 && (
+      {totals.length === 0 && (
         <p className="text-sm text-muted-foreground">{t('parts.wo_empty')}</p>
       )}
       {totals.length > 0 && (
@@ -247,12 +238,7 @@ export function TechParts({
           {search === '' && wo.asset_id && (
             <h3 className="text-sm font-medium">{t('parts.for_this_asset')}</h3>
           )}
-          {(linked.isError || found.isError) && (
-            <p role="alert" className="text-destructive">
-              {t('common.load_error')}
-            </p>
-          )}
-          {choices.length === 0 && (search !== '' ? found.data : true) && (
+          {choices.length === 0 && (
             <p className="text-sm text-muted-foreground">
               {search === '' ? t('parts.use_search_first') : t('parts.empty')}
             </p>

@@ -6,13 +6,14 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { t } from '../../../shared/i18n/index.ts';
 import { newId } from '../../../shared/ids.ts';
+import type { Lookup } from '../../../shared/schemas/lookups.ts';
 import { LABOR_MAX_MINUTES, type WoEvent } from '../../../shared/schemas/work-orders.ts';
 import { Button } from '../../components/ui/button.tsx';
 import { Input, Label } from '../../components/ui/input.tsx';
 import { api } from '../../lib/api.ts';
 import { SELECT_CLASS } from '../assets/common.tsx';
 import { WO_KEY } from '../workorders/common.tsx';
-import { formatMinutes, useLaborCategories } from '../workorders/LaborSection.tsx';
+import { formatMinutes } from '../workorders/LaborSection.tsx';
 import { transitionError } from '../workorders/WorkOrderDetailPage.tsx';
 import {
   minutesSinceStart,
@@ -28,16 +29,18 @@ export function QuickLabor({
   events,
   userId,
   working,
+  categories,
 }: {
   woId: string;
   events: WoEvent[] | undefined;
   userId: string;
   /** In progress: "Since start" is offered. */
   working: boolean;
+  /** Labor categories from the offline store (B-82). */
+  categories: readonly Lookup[];
 }) {
   const queryClient = useQueryClient();
-  const categories = useLaborCategories();
-  const active = (categories.data?.items ?? []).filter((c) => c.archived_at === null);
+  const active = categories.filter((c) => c.archived_at === null);
   const [chosen, setChosen] = useState(readLaborCategory);
   // A remembered category that was archived since is not offered.
   const categoryId = active.some((c) => c.id === chosen) ? chosen : '';
