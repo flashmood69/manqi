@@ -512,7 +512,7 @@ Implements the photos of WO-04 and WO-05 on top of the file store (B-47): `attac
 - **Statuses:** like notes (B-42), photos are taken in every status but verified and cancelled (`409 WO_CLOSED`); a completed WO still takes them. Attaching does not bump the WO's `version`.
 - **Never removed** in release 1, like notes: a wrong photo stays in the timeline. No captions; a note can explain a photo.
 - **In the browser:** *Add photos* (several at once; `accept="image/*"`, which offers the camera on phones) for those who execute the work. Each photo is decoded with `createImageBitmap` (camera rotation applied), drawn on a white canvas at most 1600 px on its longest side (`fitWithin`) and saved as JPEG at quality 0.85 — which also drops EXIF metadata such as GPS position — then uploaded under a new id and attached. Images the browser cannot decode (e.g. HEIC outside Safari) get a message asking for a JPEG or PNG. The gallery is a grid of thumbnails, each opening the full image in a new tab. No CSP change: the images come from ManQI's own origin.
-- **Not yet:** photos on in-app and portal requests (B-43, B-45), and queuing photos offline (M11).
+- **Not yet:** photos on in-app and portal requests (B-43, B-45), and queuing photos offline (M11). (M10 adds the camera button, upload progress and per-photo retry: B-79.)
 
 ### B-50 Labor entries and checklist results — Proposed (2026-11-16)
 
@@ -876,3 +876,15 @@ Implements PRD MOB-04 (QR part) for M10 (`src/web/features/scan/`, page `/scan`,
 - **When the camera cannot be used** the page says why, and typing the code stays available below: *not supported* (no secure context or no camera API: HTTPS needed), *not allowed* (how to allow it in the browser settings, *Try again*), *no camera*, *in use by another app* (*Try again*), *could not start* (e.g. the decoder failed to load; *Try again*). The camera is released on every failure.
 - **Typing the code:** *Asset code* (upper-cased as typed) and *Open*; a pasted label URL works too; anything else says "Enter the asset code as printed on the label, e.g. PUMP-101."
 - **Not in this task:** scanning while offline resolves through the server (M11 reads the local store), and a torch switch.
+
+### B-79 Photo capture: camera button, upload progress, failures per photo — Proposed (2026-11-18)
+
+Implements the photo part of PRD MOB-04 for M10, on top of B-47 and B-49 (no server change): `src/web/features/workorders/PhotoGallery.tsx`, `photoUploads.ts`, `uploadFile()` in `src/web/lib/api.ts`. Used by the execute screen (B-77) and the full work-order page.
+
+- **Two buttons** for those who execute the work: *Take photo* (`accept="image/*" capture="environment"`: the rear camera opens directly, one photo) and *Choose photos* (`accept="image/*" multiple`: the gallery, several at once). On computers both open the file picker.
+- **One row per new photo** with a preview and its state: *Waiting…*, *Preparing…* (resized as in B-49: ≤ 1600 px JPEG, EXIF dropped), *Uploading… 45 %* with a progress bar, *Saving…* (attached), then the row goes and the photo is in the gallery. One photo at a time, to keep memory low on phones. More photos can be added while others upload, and the rest of the screen (checklist, note, labor, parts) stays usable.
+- **Failures stop only that photo**; the others go on (before, a failure dropped the rest of the batch). The row says why: no connection (*Retry when you are back online*), the photo is too large or cannot be read (JPEG or PNG wanted), the work order is closed, or the server's message. *Retry* (not offered when it cannot help: unreadable, too large, closed) reuses the resized photo, the file id and the `op_id`, so the server stores the file once (same id and content → `200`, B-47) and attaches it once (same `op_id`, B-49). *Discard* drops it. An upload that succeeded but whose attach failed and is then discarded stays an unattached file (B-48).
+- **Upload progress:** `uploadFile()` uses `XMLHttpRequest` instead of `fetch`, because only it reports upload progress; same request, errors (`NETWORK` when no answer arrives) and idempotency.
+- **Preview from memory:** the CSP gains `img-src 'self' blob:` (planned in ARCHITECTURE §9). A `blob:` URL can only point to data the page itself made, so no outside image is allowed. Previews are released when the photo is saved or discarded and when the page is left.
+- **MOB-07 timing:** taking a photo costs one tap plus the camera, and the technician goes on with the next step while it uploads. The completion check counts saved photos only, so where a photo is required (`wo.require_photo`, B-04, default off) *Complete* waits for the upload. A resized photo is typically 150–400 kB, a few seconds on a mobile network; the usability test (MOB-07) records the network state.
+- **Not in this task:** photos survive neither a page reload nor going offline before they are saved; the outbox of M11 queues them (ARCHITECTURE §10).

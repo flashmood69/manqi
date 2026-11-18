@@ -1,38 +1,104 @@
-// Photos of a work order (PRD WO-04, WO-05, DECISIONS B-49): a gallery of the timeline's photo
-// events, and "Add photos" for those who execute the work. Each photo is resized in the
-// browser (≤ 1600 px JPEG), uploaded under a new id (`PUT /files/:id`, B-47) and then attached
-// (`POST /work-orders/:id/photos`).
+// Photos of a work order (PRD WO-04, WO-05, MOB-04, DECISIONS B-49, B-79): a gallery of the
+// timeline's photo events, and for those who execute the work *Take photo* (straight to the
+// rear camera, `capture`) and *Choose photos* (several at once). Each new photo is a row with a
+// preview and its state — preparing, uploading with progress, saving, or failed with the reason,
+// Retry and Discard — until it is saved and shows in the gallery (photoUploads.ts).
 
-import { useQueryClient } from '@tanstack/react-query';
-import { type ChangeEvent, useState } from 'react';
+import { Camera, ImagePlus } from 'lucide-react';
+import type { ChangeEvent } from 'react';
 import { t } from '../../../shared/i18n/index.ts';
-import { newId } from '../../../shared/ids.ts';
 import type { WoEvent } from '../../../shared/schemas/work-orders.ts';
-import { saveErrorMessage } from '../../admin/errors.ts';
-import { ApiError, api, uploadFile } from '../../lib/api.ts';
-import { formatInstant } from '../../lib/format.ts';
-import { PhotoReadError, resizePhoto } from '../../lib/image.ts';
+import { Button } from '../../components/ui/button.tsx';
+import { formatInstant, formatPercent } from '../../lib/format.ts';
 import { cn } from '../../lib/utils.ts';
-import { WO_KEY } from './common.tsx';
+import { type PhotoUpload, usePhotoUploads } from './photoUploads.ts';
 
 /** The URL a photo is shown from (the server checks who may see it). */
 export function photoUrl(fileId: string): string {
   return `/api/v1/files/${fileId}`;
 }
 
-function photoError(err: unknown): string {
-  if (err instanceof PhotoReadError) return t('wo.photo.error_read');
-  if (err instanceof ApiError) {
-    switch (err.code) {
-      case 'PAYLOAD_TOO_LARGE':
-        return t('wo.photo.error_too_large');
-      case 'UNSUPPORTED_MEDIA_TYPE':
-        return t('wo.photo.error_read');
-      case 'WO_CLOSED':
-        return t('wo.error.closed');
-    }
+const PICKER_CLASS = cn(
+  'inline-flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-md border bg-background px-4 text-base font-medium shadow-xs hover:bg-accent',
+  'has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50',
+);
+
+function stageText(upload: PhotoUpload): string {
+  switch (upload.stage) {
+    case 'waiting':
+      return t('wo.photo.waiting');
+    case 'preparing':
+      return t('wo.photo.preparing');
+    case 'uploading':
+      return t('wo.photo.uploading_progress', { percent: formatPercent(upload.progress) });
+    case 'saving':
+      return t('wo.photo.saving');
+    case 'failed':
+      return upload.error ?? '';
   }
-  return saveErrorMessage(err, t('common.error.generic'));
+}
+
+function UploadRow({
+  upload,
+  onRetry,
+  onDiscard,
+}: {
+  upload: PhotoUpload;
+  onRetry: () => void;
+  onDiscard: () => void;
+}) {
+  const name = t('wo.photo.new', { number: upload.number });
+  const failed = upload.stage === 'failed';
+  return (
+    <li className="flex items-center gap-3 rounded-md border p-2">
+      {upload.preview ? (
+        <img src={upload.preview} alt={name} className="size-14 shrink-0 rounded object-cover" />
+      ) : (
+        <span
+          aria-hidden
+          className="flex size-14 shrink-0 items-center justify-center rounded bg-muted"
+        >
+          <Camera className="size-5 text-muted-foreground" />
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">{name}</p>
+        <p className={cn('text-sm', failed ? 'text-destructive' : 'text-muted-foreground')}>
+          {stageText(upload)}
+        </p>
+        {upload.stage === 'uploading' && (
+          <progress
+            className="mt-1 h-1.5 w-full"
+            max={1}
+            value={upload.progress}
+            aria-label={t('wo.photo.progress_for', { name })}
+          />
+        )}
+      </div>
+      {failed && (
+        <div className="flex shrink-0 flex-col gap-1">
+          {upload.retryable && (
+            <Button
+              variant="outline"
+              className="h-11"
+              onClick={onRetry}
+              aria-label={t('wo.photo.retry_for', { name })}
+            >
+              {t('tech.retry')}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            className="h-11"
+            onClick={onDiscard}
+            aria-label={t('wo.photo.discard_for', { name })}
+          >
+            {t('wo.photo.discard')}
+          </Button>
+        </div>
+      )}
+    </li>
+  );
 }
 
 export function PhotoGallery({
@@ -46,75 +112,55 @@ export function PhotoGallery({
   timeZone: string;
   mayAdd: boolean;
 }) {
-  const queryClient = useQueryClient();
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { uploads, add, retry, discard } = usePhotoUploads(woId);
   const photos = (events ?? []).filter(
     (e): e is WoEvent & { file_id: string } => e.event_type === 'photo' && e.file_id !== null,
   );
 
-  async function addPhotos(event: ChangeEvent<HTMLInputElement>) {
+  function choose(event: ChangeEvent<HTMLInputElement>) {
     const files = [...(event.target.files ?? [])];
-    // Allows choosing the same file again after a failure.
+    // Allows choosing the same file again later.
     event.target.value = '';
-    if (files.length === 0) return;
-    setError(null);
-    setProgress({ done: 0, total: files.length });
-    try {
-      for (const [index, file] of files.entries()) {
-        const photo = await resizePhoto(file);
-        const fileId = newId();
-        await uploadFile(fileId, photo);
-        await api(`/work-orders/${woId}/photos`, {
-          method: 'POST',
-          body: { op_id: newId(), file_id: fileId },
-        });
-        setProgress({ done: index + 1, total: files.length });
-      }
-    } catch (err) {
-      setError(photoError(err));
-    } finally {
-      setProgress(null);
-      void queryClient.invalidateQueries({ queryKey: [...WO_KEY, woId, 'events'] });
-    }
+    if (files.length > 0) add(files);
   }
 
   return (
     <section className="mt-8">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{t('wo.photos')}</h2>
-        {mayAdd && (
-          <label
-            className={cn(
-              'inline-flex h-11 cursor-pointer items-center rounded-md border bg-background px-4 text-sm font-medium shadow-xs hover:bg-accent',
-              'has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50',
-              progress && 'pointer-events-none opacity-50',
-            )}
-          >
+      <h2 className="text-lg font-semibold">{t('wo.photos')}</h2>
+      {mayAdd && (
+        <div className="mt-2 flex gap-2">
+          <label className={PICKER_CLASS}>
             <input
               type="file"
               accept="image/*"
-              multiple
+              capture="environment"
               className="sr-only"
-              disabled={progress !== null}
-              onChange={(e) => void addPhotos(e)}
+              onChange={choose}
             />
-            {t('wo.photo.add')}
+            <Camera className="size-5" aria-hidden />
+            {t('wo.photo.take')}
           </label>
-        )}
-      </div>
-      {progress && (
-        <p role="status" className="mt-2 text-sm text-muted-foreground">
-          {t('wo.photo.uploading', { done: progress.done, total: progress.total })}
-        </p>
+          <label className={PICKER_CLASS}>
+            <input type="file" accept="image/*" multiple className="sr-only" onChange={choose} />
+            <ImagePlus className="size-5" aria-hidden />
+            {t('wo.photo.choose')}
+          </label>
+        </div>
       )}
-      {error && (
-        <p role="alert" className="mt-2 text-sm text-destructive">
-          {error}
-        </p>
+      {uploads.length > 0 && (
+        <ul aria-label={t('wo.photo.adding')} aria-live="polite" className="mt-3 grid gap-2">
+          {uploads.map((upload) => (
+            <UploadRow
+              key={upload.key}
+              upload={upload}
+              onRetry={() => retry(upload.key)}
+              onDiscard={() => discard(upload.key)}
+            />
+          ))}
+        </ul>
       )}
       {photos.length === 0 ? (
-        <p className="mt-2 text-muted-foreground">{t('wo.photos_empty')}</p>
+        uploads.length === 0 && <p className="mt-2 text-muted-foreground">{t('wo.photos_empty')}</p>
       ) : (
         <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {photos.map((p) => {

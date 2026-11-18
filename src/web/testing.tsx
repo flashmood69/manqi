@@ -51,7 +51,43 @@ export function fakeServer(
     }
     return (await handler(req)) ?? apiError(404, 'NOT_FOUND');
   });
+  // Uploads use XMLHttpRequest for progress (uploadFile): send them through the same fake.
+  vi.stubGlobal('XMLHttpRequest', FakeXhr);
   return requests;
+}
+
+/** An XMLHttpRequest that answers through the stubbed fetch, with one progress event at 100 %. */
+class FakeXhr {
+  status = 0;
+  responseText = '';
+  upload: { onprogress: ((event: Partial<ProgressEvent>) => void) | null } = { onprogress: null };
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onabort: (() => void) | null = null;
+  ontimeout: (() => void) | null = null;
+  private method = 'GET';
+  private url = '';
+  private headers: Record<string, string> = {};
+  open(method: string, url: string) {
+    this.method = method;
+    this.url = url;
+  }
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value;
+  }
+  send(body: Blob) {
+    void (async () => {
+      try {
+        const res = await fetch(this.url, { method: this.method, headers: this.headers, body });
+        this.upload.onprogress?.({ lengthComputable: true, loaded: body.size, total: body.size });
+        this.status = res.status;
+        this.responseText = await res.text();
+        this.onload?.();
+      } catch {
+        this.onerror?.();
+      }
+    })();
+  }
 }
 
 export function renderApp(path: string) {

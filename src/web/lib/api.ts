@@ -44,20 +44,32 @@ export async function api<T>(
 
 /**
  * Uploads a file under the client-chosen `id` (`PUT /files/:id`, DECISIONS B-47): the raw
- * content with its own type. A retry with the same id and content is safe.
+ * content with its own type. A retry with the same id and content is safe. XMLHttpRequest
+ * rather than fetch, because only it reports upload progress (`onProgress`: 0–1, B-79).
  */
-export async function uploadFile<T>(id: string, file: Blob): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`/api/v1/files/${id}`, {
-      method: 'PUT',
-      headers: { 'content-type': file.type },
-      body: file,
-    });
-  } catch {
-    throw new ApiError(0, 'NETWORK', 'The server cannot be reached.');
-  }
-  return result<T>(res);
+export function uploadFile<T>(
+  id: string,
+  file: Blob,
+  onProgress?: (fraction: number) => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const unreachable = () => reject(new ApiError(0, 'NETWORK', 'The server cannot be reached.'));
+    xhr.open('PUT', `/api/v1/files/${id}`);
+    xhr.setRequestHeader('content-type', file.type);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total);
+    };
+    xhr.onload = () => {
+      // Status 0 means no answer arrived (e.g. the connection dropped).
+      if (xhr.status === 0) return unreachable();
+      result<T>(new Response(xhr.responseText, { status: xhr.status })).then(resolve, reject);
+    };
+    xhr.onerror = unreachable;
+    xhr.onabort = unreachable;
+    xhr.ontimeout = unreachable;
+    xhr.send(file);
+  });
 }
 
 /** The JSON body of a successful answer, or the server's error as ApiError. */

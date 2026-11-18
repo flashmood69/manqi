@@ -207,7 +207,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] PWA manifest, icons (generated from `src/web/assets/brand/manqi.svg`), service worker (`injectManifest`) caching the app shell; install prompt guidance. (DECISIONS B-69 decided as (b): hand-built worker, no `vite-plugin-pwa`; B-76: `npm run icons`, `public/`, `src/web/sw-cache.ts`, `src/web/install/`.)
 - [x] Technician mode UI: "my work" list, WO execute screen (big buttons, one-handed, minimal typing), checklist, quick notes, labor quick-picks, parts picker. (DECISIONS B-77: `/my-work/:id`, `src/web/features/technician/`; e2e `tests/e2e/technician.spec.ts`.)
 - [x] In-app QR scan (`BarcodeDetector` + ponyfill) with manual code entry fallback; camera-denied handling. (DECISIONS B-78: `/scan`, `src/web/features/scan/`, `barcode-detector` 3.2.3, CSP `'wasm-unsafe-eval'`; e2e `tests/e2e/scan.spec.ts` films a label with Chromium's fake camera.)
-- [ ] Photo capture via `<input type="file" accept="image/*" capture>` with resize and upload progress/failure states.
+- [x] Photo capture via `<input type="file" accept="image/*" capture>` with resize and upload progress/failure states. (DECISIONS B-79: *Take photo* / *Choose photos*, one row per photo with progress, Retry with the same ids, CSP `img-src blob:`; e2e in `tests/e2e/technician.spec.ts`.)
 - [ ] Playwright mobile-viewport tests; axe checks on technician screens.
 
 **Done when:** e2e passes in WebKit mobile viewport; a timed run of the representative completion is recorded.

@@ -37,6 +37,20 @@ async function insertTechnician(email: string, name: string, siteId: string): Pr
   }
 }
 
+/** A small photo drawn by the browser, as a camera picture stand-in. */
+async function photoFile(page: Page, color: string): Promise<Buffer> {
+  const dataUrl = await page.evaluate((fill) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 800;
+    canvas.height = 600;
+    const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+    context.fillStyle = fill;
+    context.fillRect(0, 0, 800, 600);
+    return canvas.toDataURL('image/png');
+  }, color);
+  return Buffer.from(dataUrl.split(',')[1] ?? '', 'base64');
+}
+
 async function signedInPage(browser: Browser, testInfo: TestInfo, email: string): Promise<Page> {
   // The project's device (phone size, touch) with no stored session.
   const { viewport, isMobile, hasTouch, userAgent } = testInfo.project.use;
@@ -155,6 +169,36 @@ test('a technician completes assigned work on the execute screen with taps', asy
     await fay.getByRole('button', { name: 'Use', exact: true }).click();
     await expect(fay.getByText(`2 PCS${run} used`)).toBeVisible();
 
+    // Two photos; the first upload fails (B-79): the second is still saved, and Retry saves
+    // the first once. The failed photo's preview is shown from memory (CSP img-src blob:).
+    let failUpload = true;
+    await fay.route('**/api/v1/files/*', async (route) => {
+      if (route.request().method() === 'PUT' && failUpload) {
+        failUpload = false;
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: 'x', details: {} } }),
+        });
+      } else {
+        await route.fallback();
+      }
+    });
+    await fay.getByLabel('Choose photos').setInputFiles([
+      { name: 'one.png', mimeType: 'image/png', buffer: await photoFile(fay, '#3366cc') },
+      { name: 'two.png', mimeType: 'image/png', buffer: await photoFile(fay, '#cc6633') },
+    ]);
+    const photos = fay.getByRole('img', { name: new RegExp(`^Photo by Fay ${run}`) });
+    await expect(photos).toHaveCount(1);
+    const preview = fay.getByRole('img', { name: 'Photo 1', exact: true });
+    await expect(preview).toHaveAttribute('src', /^blob:/);
+    expect(
+      await preview.evaluate((img: HTMLImageElement) => img.decode().then(() => img.naturalWidth)),
+    ).toBe(800);
+    await fay.getByRole('button', { name: 'Retry Photo 1' }).click();
+    await expect(photos).toHaveCount(2);
+    await expect(fay.getByRole('list', { name: 'Photos being added' })).toHaveCount(0);
+
     await bar.getByRole('button', { name: 'Complete' }).click();
     const complete = fay.getByRole('dialog', { name: `Complete: ${number}` });
     await complete.getByLabel('Problem').selectOption({ label: `Leak ${run}` });
@@ -169,6 +213,7 @@ test('a technician completes assigned work on the execute screen with taps', asy
       await fay.request.get(`/api/v1/work-orders/${wo.id}/events`)
     ).json()) as { event_type: string; minutes: number | null; body: string | null }[];
     expect(events.filter((e) => e.event_type === 'labor').map((e) => e.minutes)).toEqual([30]);
+    expect(events.filter((e) => e.event_type === 'photo')).toHaveLength(2);
     expect(events.filter((e) => e.event_type === 'note').map((e) => e.body)).toEqual([
       'Done as planned.',
     ]);

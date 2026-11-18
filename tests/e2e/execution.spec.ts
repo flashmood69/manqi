@@ -144,7 +144,7 @@ test('execute, complete with photo, labor and codes, verify, and see it in the a
     await tim.getByRole('button', { name: 'OK: Check the seal', exact: true }).click();
     await expect(tim.getByText('Required steps done: 1 of 1')).toBeVisible();
 
-    await tim.getByLabel('Add photos').setInputFiles({
+    await tim.getByLabel('Choose photos').setInputFiles({
       name: 'pump.png',
       mimeType: 'image/png',
       buffer: await photoFile(tim),

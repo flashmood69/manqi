@@ -391,7 +391,8 @@ describe('a work order', () => {
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     expect(screen.queryByLabelText('Note')).toBeNull();
-    expect(screen.queryByLabelText('Add photos')).toBeNull();
+    expect(screen.queryByLabelText('Choose photos')).toBeNull();
+    expect(screen.queryByLabelText('Take photo')).toBeNull();
   });
 
   test('photos: the gallery shows them; the assignee adds one (upload, then attach)', async () => {
@@ -431,7 +432,7 @@ describe('a work order', () => {
     expect(screen.getByText('Added a photo')).toBeTruthy();
 
     const file = new File(['raw'], 'pump.jpg', { type: 'image/jpeg' });
-    fireEvent.change(screen.getByLabelText('Add photos'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('Choose photos'), { target: { files: [file] } });
     await waitFor(() => expect(requests.some((r) => r.url.endsWith('/photos'))).toBe(true));
     expect(resizePhoto).toHaveBeenCalledWith(file);
     const put = requests.find((r) => r.method === 'PUT');
@@ -445,7 +446,7 @@ describe('a work order', () => {
     // An image the browser cannot read is explained, and nothing is sent.
     const sent = requests.length;
     vi.mocked(resizePhoto).mockRejectedValueOnce(new PhotoReadError());
-    fireEvent.change(screen.getByLabelText('Add photos'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('Choose photos'), { target: { files: [file] } });
     expect(
       await screen.findByText('This image cannot be read. Choose a JPEG or PNG photo.'),
     ).toBeTruthy();
@@ -456,7 +457,8 @@ describe('a work order', () => {
     woServer('technician', { workOrders: [wo({ status: 'in_progress' })] });
     renderApp(`/work-orders/${wo().id}`);
     expect(await screen.findByText('No photos yet.')).toBeTruthy();
-    expect(screen.queryByLabelText('Add photos')).toBeNull();
+    expect(screen.queryByLabelText('Choose photos')).toBeNull();
+    expect(screen.queryByLabelText('Take photo')).toBeNull();
   });
 });
 
