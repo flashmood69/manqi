@@ -150,6 +150,9 @@ export const PERMISSIONS = {
   'events.subscribe': { ...EVERYONE_SITE, scope: 'global' },
   // In-app notifications (B-11, B-67): every role reads and marks its own. Not a row of PRD §13.
   'notifications.view_own': { ...EVERYONE_SITE, scope: 'global' },
+  // Offline sync (ARCHITECTURE §10, B-81): the work package and the outbox of those who execute
+  // work. Each pushed command is checked again by the service it calls. Not a row of PRD §13.
+  'sync.use': { ...STAFF_SITE, scope: 'global' },
 } as const satisfies Record<string, Entry>;
 
 export type Action = keyof typeof PERMISSIONS;

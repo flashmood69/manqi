@@ -40,6 +40,7 @@ import { requestsRoutes } from './modules/requests/routes.ts';
 import { setupRoutes } from './modules/setup/routes.ts';
 import type { SetupState } from './modules/setup/service.ts';
 import { sitesRoutes } from './modules/sites/routes.ts';
+import { syncRoutes } from './modules/sync/routes.ts';
 import { usersRoutes } from './modules/users/routes.ts';
 import { workOrdersRoutes } from './modules/workorders/routes.ts';
 import type { PushSender } from './push/sender.ts';
@@ -184,6 +185,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(dashboardRoutes, { prefix: '/api/v1', db: options.db });
   app.register(reportsRoutes, { prefix: '/api/v1', db: options.db, pdf });
   app.register(notificationsRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(syncRoutes, { prefix: '/api/v1', db: options.db });
   app.register(pushRoutes, {
     prefix: '/api/v1',
     db: options.db,

@@ -66,6 +66,7 @@ const EXPECTED: Record<Action, { global: boolean; cells: [Cell, Cell, Cell] }> =
   'files.upload': { global: true, cells: ['y', 'y', 'y'] },
   'files.view': { global: true, cells: ['y', 'y', 'y'] },
   'audit.view': { global: false, cells: ['y', '-', '-'] },
+  'sync.use': { global: true, cells: ['y', 'y', '-'] },
 };
 
 const NON_ADMIN = ['manager', 'technician', 'requester'] as const;

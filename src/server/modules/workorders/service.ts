@@ -33,7 +33,16 @@ import type { Db } from '../../db/connection.ts';
 import type { WorkOrdersTable } from '../../db/schema.ts';
 import { notifyWorkOrder } from './notify.ts';
 
-export type WorkOrdersContext = { db: Db; now: Date; user: SessionUser };
+export type WorkOrdersContext = {
+  db: Db;
+  now: Date;
+  user: SessionUser;
+  /**
+   * When the change happened, for `occurred_at` of the timeline entry it writes: set by the
+   * offline push to the device's time (`offlineOccurredAt()`, B-81); `now` otherwise.
+   */
+  occurredAt?: Date;
+};
 
 type WorkOrderRow = Selectable<WorkOrdersTable>;
 
@@ -606,7 +615,7 @@ export async function transitionWorkOrder(
         to_status: result.to,
         hold_reason: result.hold_reason,
         body: result.reason,
-        occurred_at: ctx.now,
+        occurred_at: ctx.occurredAt ?? ctx.now,
         created_at: ctx.now,
       })
       .execute();

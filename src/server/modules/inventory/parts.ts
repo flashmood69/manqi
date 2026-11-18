@@ -29,7 +29,13 @@ import type { PartStockTable, PartsTable } from '../../db/schema.ts';
 import { likeContains } from '../../db/sql.ts';
 import { siteScope } from '../../http/authorize.ts';
 
-export type InventoryContext = { db: Db; now: Date; user: SessionUser };
+export type InventoryContext = {
+  db: Db;
+  now: Date;
+  user: SessionUser;
+  /** `occurred_at` of the movement: the offline push's device time (B-81); `now` otherwise. */
+  occurredAt?: Date;
+};
 
 type PartRow = Selectable<PartsTable> & { unit_code: string; unit_label: string };
 

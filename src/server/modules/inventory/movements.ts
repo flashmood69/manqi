@@ -205,7 +205,7 @@ async function applyMovement(
       reason: m.reason,
       wo_id: m.wo_id,
       user_id: ctx.user.id,
-      occurred_at: ctx.now,
+      occurred_at: ctx.occurredAt ?? ctx.now,
       created_at: ctx.now,
     })
     .execute();

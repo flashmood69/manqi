@@ -203,6 +203,9 @@ const ACCESS: Record<string, Access> = {
   'PUT /api/v1/push/subscription': ALL,
   'POST /api/v1/push/unsubscribe': ALL,
   'PUT /api/v1/push/mutes': ALL,
+  // Offline sync (B-81): those who execute work; each pushed op is checked by its service.
+  'GET /api/v1/sync/pull': STAFF,
+  'POST /api/v1/sync/push': STAFF,
 };
 
 /** Routes that answer with a stream that never ends: read only until the status is known. */
@@ -600,6 +603,8 @@ const AUDITED_ELSEWHERE: Record<string, string> = {
   'PUT /api/v1/push/subscription': 'no audit: personal push preference',
   'POST /api/v1/push/unsubscribe': 'no audit: personal push preference',
   'PUT /api/v1/push/mutes': 'no audit: personal push preference',
+  // Each op runs the service of its online route, which audits; sync.test.ts checks the events.
+  'POST /api/v1/sync/push': 'sync.test.ts: the audit event of each op’s own service',
 };
 
 /** The ACCESS key ("METHOD /path/:param") of a request, or undefined. */

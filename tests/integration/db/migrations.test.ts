@@ -70,6 +70,7 @@ const ALL_MIGRATIONS = [
   '0015_low_stock',
   '0016_notifications',
   '0017_push',
+  '0018_sync_ops',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -121,6 +122,7 @@ describe('0001_platform', () => {
       'settings',
       'sites',
       'stock_movements',
+      'sync_ops',
       'user_sites',
       'users',
       'wo_checklist_items',
@@ -183,6 +185,7 @@ describe('0001_platform', () => {
       'stock_movements_op_id_key',
       'stock_movements_stock_idx',
       'stock_movements_wo_idx',
+      'sync_ops_user_idx',
       'user_sites_site_idx',
       'users_email_key',
       'users_op_id_key',
@@ -2028,5 +2031,77 @@ describe('0017_push', () => {
       select indexdef from pg_indexes where indexname = 'notifications_push_idx'
     `.execute(fresh.db);
     expect(rows[0]?.indexdef).toContain('WHERE (pushed_at IS NULL)');
+  });
+});
+
+describe('0018_sync_ops', () => {
+  async function failure(insert: Promise<unknown>): Promise<unknown> {
+    return insert.then(
+      () => null,
+      (e: unknown) => e,
+    );
+  }
+
+  test('one row per op id; known types and results; an error exactly when rejected', async () => {
+    const user = await insertUser(fresh.db);
+    const base = {
+      user_id: user.id,
+      op_type: 'add_note' as const,
+      wo_id: newId(),
+      result: 'applied' as const,
+      error: null,
+      client_created_at: new Date('2026-11-18T08:00:00.000Z'),
+    };
+    const opId = newId();
+    await fresh.db
+      .insertInto('sync_ops')
+      .values({ ...base, op_id: opId })
+      .execute();
+    const again = await failure(
+      fresh.db
+        .insertInto('sync_ops')
+        .values({ ...base, op_id: opId })
+        .execute(),
+    );
+    expect(isUniqueViolation(again)).toBe(true);
+    await fresh.db
+      .insertInto('sync_ops')
+      .values({
+        ...base,
+        op_id: newId(),
+        result: 'rejected',
+        error: JSON.stringify({ code: 'WO_CLOSED', message: 'Closed.', details: {} }),
+      })
+      .execute();
+    await fresh.db
+      .insertInto('sync_ops')
+      .values({ ...base, op_id: newId(), op_type: 'create_request', wo_id: null })
+      .execute();
+
+    const checks: [Record<string, unknown>, string][] = [
+      [{ op_type: 'verify' }, 'sync_ops_op_type_check'],
+      [{ result: 'duplicate' }, 'sync_ops_result_check'],
+      [{ result: 'rejected', error: null }, 'sync_ops_error_check'],
+      [{ error: JSON.stringify({ code: 'X' }) }, 'sync_ops_error_check'],
+      [{ result: 'rejected', error: JSON.stringify(['x']) }, 'sync_ops_error_check'],
+      [{ wo_id: null }, 'sync_ops_wo_check'],
+      [{ op_type: 'create_request' }, 'sync_ops_wo_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(
+        fresh.db
+          .insertInto('sync_ops')
+          .values({ ...base, op_id: newId(), ...overrides } as never)
+          .execute(),
+      );
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+    const unknownUser = await failure(
+      fresh.db
+        .insertInto('sync_ops')
+        .values({ ...base, op_id: newId(), user_id: newId() })
+        .execute(),
+    );
+    expect(isForeignKeyViolation(unknownUser, 'sync_ops_user_id_fkey')).toBe(true);
   });
 });

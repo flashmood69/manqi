@@ -282,7 +282,7 @@ export async function setChecklistResult(
         checklist_item_id: itemId,
         result: input.result,
         value,
-        occurred_at: ctx.now,
+        occurred_at: ctx.occurredAt ?? ctx.now,
         created_at: ctx.now,
       })
       .execute();

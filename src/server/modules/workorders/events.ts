@@ -84,7 +84,7 @@ export async function addNote(
           user_id: ctx.user.id,
           event_type: 'note',
           body: input.body,
-          occurred_at: ctx.now,
+          occurred_at: ctx.occurredAt ?? ctx.now,
           created_at: ctx.now,
         })
         .execute();
@@ -168,7 +168,7 @@ export async function attachPhoto(
           user_id: ctx.user.id,
           event_type: 'photo',
           file_id: file.id,
-          occurred_at: ctx.now,
+          occurred_at: ctx.occurredAt ?? ctx.now,
           created_at: ctx.now,
         })
         .execute();
@@ -231,7 +231,7 @@ export async function logLabor(
           event_type: 'labor',
           minutes: input.minutes,
           labor_category_id: categoryId,
-          occurred_at: ctx.now,
+          occurred_at: ctx.occurredAt ?? ctx.now,
           created_at: ctx.now,
         })
         .execute();

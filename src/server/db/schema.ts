@@ -17,6 +17,7 @@ import type {
 } from '../../shared/schemas/notifications.ts';
 import type { PmIntervalUnit, PmRecurrence, PmTriggerType } from '../../shared/schemas/pm.ts';
 import type { RequestSource, RequestStatus } from '../../shared/schemas/requests.ts';
+import type { SyncOpError, SyncOpType, SyncStoredResult } from '../../shared/schemas/sync.ts';
 import type {
   ChecklistResult,
   WoEventType,
@@ -57,6 +58,7 @@ export type Database = {
   notifications: NotificationsTable;
   push_subscriptions: PushSubscriptionsTable;
   push_mutes: PushMutesTable;
+  sync_ops: SyncOpsTable;
 };
 
 export type SettingsTable = {
@@ -514,4 +516,18 @@ export type PushMutesTable = {
   user_id: string;
   kind: NotificationKind;
   created_at: WithDefault<Date>;
+};
+
+/** Offline commands the server has processed (0018, ARCHITECTURE §10, B-81). */
+export type SyncOpsTable = {
+  op_id: string;
+  user_id: string;
+  op_type: SyncOpType;
+  /** Null exactly for `create_request`. */
+  wo_id: string | null;
+  result: SyncStoredResult;
+  /** `{ code, message, details }` exactly when rejected. */
+  error: ColumnType<SyncOpError | null, string | null, string | null>;
+  client_created_at: Date;
+  processed_at: WithDefault<Date>;
 };

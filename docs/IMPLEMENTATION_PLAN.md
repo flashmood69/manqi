@@ -219,8 +219,8 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 **PRD:** MOB-02, MOB-03, NFR-02, NFR-03. **Decisions:** A-13, B-06. **Read ARCHITECTURE §10 fully before starting.**
 
-- [ ] Migration: `sync_ops`. Server: `GET /sync/pull` (work package) and `POST /sync/push` (ordered ops, per-op result `applied|duplicate|rejected`).
-- [ ] Server command handlers reuse the same service functions as the online API (no duplicate business logic).
+- [x] Migration: `sync_ops`. Server: `GET /sync/pull` (work package) and `POST /sync/push` (ordered ops, per-op result `applied|duplicate|rejected`). (DECISIONS B-81: migration `0018_sync_ops`, `src/server/modules/sync`, matrix action `sync.use`; device time for `occurred_at` via `offlineOccurredAt()`; rejections stored and answered again, one `sync_rejected` notification; `tests/integration/sync.test.ts`.)
+- [x] Server command handlers reuse the same service functions as the online API (no duplicate business logic). (Done with the task above, B-81 point 1: each op calls its online route's service with that route's schema.)
 - [ ] Client offline store (`idb`): snapshot tables, outbox, photo blobs; technician screens read only from it.
 - [ ] Sync engine: pull triggers (start, reconnect, 5 min, SSE), push with retry/backoff, photo-first ordering, optimistic local apply.
 - [ ] UI: online/offline indicator, pending count, "Needs attention" list for rejected ops (copy/discard), outbox size/age warnings.
