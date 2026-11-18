@@ -1,9 +1,11 @@
 // M11 offline operation (ARCHITECTURE §10, PRD MOB-02, MOB-03, NFR-02; DECISIONS B-83): a
 // technician completes assigned work with no connection — status steps, a checklist result, a
 // note, labor, a photo — and everything reaches the server once, in order, when the connection
-// is back. The full list of offline scenarios is the M11 tests task.
+// is back; and changes refused because the work was cancelled meanwhile show under "Needs
+// attention" (B-85). The full list of offline scenarios is the M11 tests task.
 
 import { expect, test } from '@playwright/test';
+import { expectAccessible } from './a11y.ts';
 import { photoFile, prepareFieldWork, signedInPage } from './fieldwork.ts';
 
 test('work completed while offline reaches the server once the connection is back', async ({
@@ -58,6 +60,55 @@ test('work completed while offline reaches the server once the connection is bac
     expect(
       events.map((e) => (e.event_type === 'status_change' ? e.to_status : e.event_type)),
     ).toEqual(['in_progress', 'checklist_result', 'note', 'labor', 'photo', 'completed']);
+  } finally {
+    await fay.context().close();
+  }
+});
+
+test('a work order cancelled while the technician was offline: the changes need attention', async ({
+  page,
+  browser,
+}, testInfo) => {
+  const { run, wo, technicianEmail } = await prepareFieldWork(page, testInfo);
+  const fay = await signedInPage(browser, testInfo, technicianEmail);
+  const origin = new URL(testInfo.project.use.baseURL ?? 'http://localhost:3210').origin;
+  try {
+    await fay.goto(`/my-work/${wo.id}`);
+    await expect(fay.getByRole('heading', { level: 1, name: `Replace seal ${run}` })).toBeVisible();
+
+    await fay.context().setOffline(true);
+    await fay.getByRole('button', { name: 'Done as planned.' }).click();
+    await fay.getByRole('button', { name: 'Add note' }).click();
+    await expect(fay.getByText('Note added.')).toBeVisible();
+
+    // Meanwhile a manager cancels the work.
+    const cancel = await page.request.post(`/api/v1/work-orders/${wo.id}/transition`, {
+      headers: { origin },
+      data: { op_id: crypto.randomUUID(), transition: 'cancel', reason: 'Asset replaced.' },
+    });
+    expect(cancel.status(), await cancel.text()).toBe(200);
+
+    await fay.context().setOffline(false);
+    const indicator = fay.getByRole('link', { name: 'Sync: 1 change needs attention' });
+    await expect(indicator.first()).toBeVisible({ timeout: 20_000 });
+    await indicator.first().click();
+    await expect(fay).toHaveURL('/sync');
+    const item = fay.getByRole('list', { name: 'Needs attention' }).getByRole('listitem');
+    await expect(item.getByText('Note: Done as planned.')).toBeVisible();
+    await expect(item.getByText('Why: The work order was closed or cancelled.')).toBeVisible();
+    await expect(item.getByText('Work order now: Cancelled')).toBeVisible();
+    await expectAccessible(fay, 'the Sync page with a change that needs attention');
+
+    await item.getByRole('button', { name: 'Copy: Note: Done as planned.' }).click();
+    // Copied, or the hint to select the text where the browser allows no clipboard.
+    await expect(item.getByRole('status')).toBeVisible();
+
+    await item.getByRole('button', { name: 'Discard: Note: Done as planned.' }).click();
+    const confirm = fay.getByRole('dialog', { name: 'Discard this change?' });
+    await expectAccessible(fay, 'the discard confirmation', '[role="dialog"]');
+    await confirm.getByRole('button', { name: 'Discard' }).click();
+    await expect(fay.getByText('Nothing needs attention.')).toBeVisible();
+    await expect(fay.getByRole('link', { name: 'Sync: everything saved' }).first()).toBeVisible();
   } finally {
     await fay.context().close();
   }

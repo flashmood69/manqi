@@ -8,6 +8,7 @@ import { type WorkOrderListItem, woNumber } from '../../../shared/schemas/work-o
 import { todayIn } from '../../lib/calendar.ts';
 import { formatDay } from '../../lib/format.ts';
 import { useSyncStatus, useWorkPackage } from '../../offline/useWorkPackage.ts';
+import { OutboxWarning } from '../sync/OutboxWarning.tsx';
 import { PRIORITY_LABEL, WoStatusBadge } from './common.tsx';
 
 export function MyWorkPage() {
@@ -25,6 +26,7 @@ export function MyWorkPage() {
   return (
     <section className="mx-auto max-w-3xl p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{t('my_work.title')}</h1>
+      {sync.running && <OutboxWarning withLink />}
       {loading ? (
         <p className="mt-4 text-muted-foreground">{t('common.loading')}</p>
       ) : work.isError ? (

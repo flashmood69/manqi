@@ -28,6 +28,7 @@ import { ReportsPage } from './features/reports/ReportsPage.tsx';
 import { RequestDetailPage } from './features/requests/RequestDetailPage.tsx';
 import { NewRequestPage, RequestsPage } from './features/requests/RequestsPage.tsx';
 import { ScanQrPage } from './features/scan/ScanQrPage.tsx';
+import { SyncPage } from './features/sync/SyncPage.tsx';
 import { ExecutePage } from './features/technician/ExecutePage.tsx';
 import { MyWorkPage } from './features/workorders/MyWorkPage.tsx';
 import { WorkOrderDetailPage } from './features/workorders/WorkOrderDetailPage.tsx';
@@ -93,6 +94,7 @@ export const routes: RouteObject[] = [
           { path: '/pm/templates', element: <PmTemplatesPage /> },
           { path: '/parts/low-stock', element: <LowStockPage /> },
           { path: '/notifications', element: <NotificationsPage /> },
+          { path: '/sync', element: <SyncPage /> },
           { path: '/parts/:id', element: <PartDetailPage /> },
           { path: '/requests/new', element: <NewRequestPage /> },
           { path: '/requests/:id', element: <RequestDetailPage /> },

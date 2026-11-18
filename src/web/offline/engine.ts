@@ -35,6 +35,8 @@ export type SyncStatus = {
   retry_at: number | null;
   /** The server answered 401: the user must sign in again. */
   signed_out: boolean;
+  /** When the last cycle succeeded in this session (ISO); null before. */
+  last_synced_at: string | null;
 };
 
 const IDLE: SyncStatus = {
@@ -45,6 +47,7 @@ const IDLE: SyncStatus = {
   failures: 0,
   retry_at: null,
   signed_out: false,
+  last_synced_at: null,
 };
 
 let status: SyncStatus = IDLE;
@@ -87,8 +90,14 @@ function isOnline(): boolean {
 }
 
 function onOnline(): void {
+  setStatus({ online: true });
+  syncNow();
+}
+
+/** "Sync now": forgets the wait of a failed cycle and runs a cycle at once. */
+export function syncNow(): void {
   clearRetry();
-  setStatus({ online: true, failures: 0, retry_at: null });
+  setStatus({ failures: 0, retry_at: null });
   requestSync();
 }
 
@@ -156,7 +165,7 @@ async function cycle(mine: object): Promise<void> {
       await pullWorkPackage();
       if (session !== mine) return;
       clearRetry();
-      setStatus({ failures: 0, retry_at: null });
+      setStatus({ failures: 0, retry_at: null, last_synced_at: new Date().toISOString() });
       notifyStoreChanged();
     } while (again && session === mine);
   } catch (err) {

@@ -223,7 +223,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Server command handlers reuse the same service functions as the online API (no duplicate business logic). (Done with the task above, B-81 point 1: each op calls its online route's service with that route's schema.)
 - [x] Client offline store (`idb`): snapshot tables, outbox, photo blobs; technician screens read only from it. (DECISIONS B-82: `src/web/offline/`, `idb` 8.0.4, test-only `fake-indexeddb` 6.2.7; `useWorkPackage()` pulls then reads the store; saving stays online until the sync engine task, each save pulls again.)
 - [x] Sync engine: pull triggers (start, reconnect, 5 min, SSE), push with retry/backoff, photo-first ordering, optimistic local apply. (DECISIONS B-83: `engine.ts`, `overlay.ts` replayed over the snapshot, `queueOp()` checks the shared rules first; execute-screen photos through the outbox; first offline e2e `tests/e2e/offline.spec.ts`. Offline work requests are Open as B-84.)
-- [ ] UI: online/offline indicator, pending count, "Needs attention" list for rejected ops (copy/discard), outbox size/age warnings.
+- [x] UI: online/offline indicator, pending count, "Needs attention" list for rejected ops (copy/discard), outbox size/age warnings. (DECISIONS B-85: `SyncIndicator`, `/sync`, `OutboxWarning`; B-48 decided: nothing is removed in release 1; e2e: work cancelled while offline → needs attention → discard.)
 - [ ] Logout/user-switch wipe with unsynced-ops confirmation.
 - [ ] Tests: unit tests for outbox ordering/retry (100% for `offline/` logic); e2e with `context.setOffline` covering complete-while-offline, app reload while offline, duplicate push, WO cancelled by manager while technician offline (→ rejected and visible).
 

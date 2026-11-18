@@ -499,9 +499,11 @@ Implements the file store of A-08 and ARCHITECTURE §9, §10 (`src/server/files/
 - **Download:** `GET /api/v1/files/:id` (matrix action `files.view`, every role) streams the file with its stored type, `Content-Disposition` (`inline` for images, `attachment` for PDFs, named `<id>.<ext>`), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` and `Cache-Control: private, max-age=3600`. Readable by the uploader while the file is not attached; once attached (`owner_type`, `owner_id`, `site_id`), by whoever may view the owner on that site (`work_order` → `work_orders.view`; owner types are added with their features). Everyone else, archived files and unknown ids get `404`.
 - **Not yet:** the portal photo of B-05/B-45 needs an upload without a session under `/api/v1/public/*` and comes with its own task; the cleanup of files that are never attached is B-48.
 
-### B-48 Files that are never attached — Open (2026-11-16, before M11)
+### B-48 Files that are never attached — Accepted (2026-11-18: option c)
 
 An upload that is never attached (a photo the user abandoned, or uploaded by a client that then failed) stays in `files` and on disk. Should a job remove unattached files after some days (e.g. 30, longer than the offline outbox's 24-hour warning), and is that a hard delete of row and file, or archiving? Until decided, nothing is removed. The product owner decides before offline sync (M11).
+
+**Decided 2026-11-18: nothing is removed in release 1** (put to the developer with the M11 "Needs attention" task, B-85, where discarding a refused photo that was already uploaded leaves such a file). Options considered: (a) a daily job deleting unattached files older than 30 days, row and file; (b) the same job archiving them; (c) nothing. The volume is small (a few resized photos), and a deleting job would need its own review. Revisit if pilot installations show unattached files piling up.
 
 ### B-49 Photos on work orders — Proposed (2026-11-16)
 
@@ -943,3 +945,13 @@ Implements the push, pull triggers, photo-first ordering and optimistic local ap
 ### B-84 Creating work requests offline — Open (2026-11-18, before the end of M11)
 
 B-06 lists "create work request" among the offline actions, and the server accepts `create_request` ops (B-81). The request form, however, needs the user's sites, the assets of a site and the active work categories (B-30, B-43), while the work package carries only the assets of the user's work orders (ARCHITECTURE §10). Options: (a) a technician can report offline only against the assets in their work package (or no asset), with the categories already in the package's lookups; (b) the package also carries every active asset of the user's sites (code and name only), which can be large; (c) requests stay online in release 1 and B-06 is amended. Until decided, requests are created online only. The product owner decides before M11 is accepted.
+
+### B-85 Sync status, "Needs attention" and the outbox warnings — Proposed (2026-11-18; points 1–5 approved by the developer)
+
+Implements the M11 UI task of ARCHITECTURE §10 (`src/web/features/sync/`, `src/web/offline/indicator.ts`, `op-summary.ts`, `useOutbox.ts`). The five points below were put to the developer before coding and approved as written.
+
+1. **One indicator, one page.** A sync indicator next to the notification bell (sidebar on desktop, header on phones), only for users who may work offline (`sync.use`): "changes need attention" with their count, "offline" (with the waiting count), "saving", "changes waiting" with their count, or "everything saved", each as the link's accessible name. It opens `/sync`, which shows online or offline, how many changes wait, the next retry, the last successful sync in this session, *Sync now*, the warnings and *Needs attention*. Others are sent from `/sync` to `/`.
+2. **A "Needs attention" entry** shows the work order (number and title), the change in words (`opSummary()`: "Note: …", "Labor: 30 min · Mechanical", "Status: Complete (…)", "Part used: 2 PCS SEAL-20", "Check the seal: Not OK", the photo itself), when it was made (the site's time zone), why it was refused (`rejectionReason()`: closed or cancelled, status no longer allows it, no longer allowed, no longer available, not enough stock, completion incomplete, not valid, photo too large or unreadable; otherwise the server's message), the work order's status on the server now, and a link to its full page. *Copy* puts the work order, the change and its time on the clipboard as text (a hint to select the text when the browser refuses); a photo has *Save photo* (a download from the device) instead.
+3. **Warnings** (§10: more than 200 MB, or an op waiting more than 24 hours; and changes needing attention) are a banner on the Sync page and at the top of *My work* (with the way to the Sync page); the indicator takes the warning style.
+4. **Unattached files** (B-48): decided (c), nothing is removed in release 1.
+5. **Discard is local only.** After a confirmation, the op and its photo are removed from the device (`discardOp()`); the server is not told — it already refused the change and keeps its record of that (`sync_ops`, B-81). Discarding cannot be undone, as the confirmation says.

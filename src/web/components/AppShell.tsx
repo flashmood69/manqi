@@ -1,6 +1,6 @@
 // App shell: sidebar on desktop (≥ 768 px), bottom bar on phones (PRD MOB-05: large targets,
 // one-handed use). "More" opens the full section list in a dialog. The notification bell sits
-// next to the logo on both (B-67).
+// next to the logo on both (B-67), with the sync indicator for those who work offline (B-85).
 
 import { KeyRound, LogOut, Menu, X } from 'lucide-react';
 import { Dialog } from 'radix-ui';
@@ -9,6 +9,7 @@ import { Link, NavLink, Outlet } from 'react-router';
 import { t } from '../../shared/i18n/index.ts';
 import logoUrl from '../assets/brand/manqi.svg';
 import { NotificationBell } from '../features/notifications/common.tsx';
+import { SyncIndicator } from '../features/sync/SyncIndicator.tsx';
 import { InstallApp } from '../install/InstallApp.tsx';
 import { cn } from '../lib/utils.ts';
 import {
@@ -138,7 +139,10 @@ export function AppShell() {
       <aside className="hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex md:w-64 md:shrink-0 md:flex-col">
         <div className="flex h-16 items-center justify-between pr-3 pl-6">
           <Logo />
-          <NotificationBell />
+          <div className="flex items-center">
+            <SyncIndicator />
+            <NotificationBell />
+          </div>
         </div>
         <nav aria-label={t('nav.main')} className="px-3">
           <ul className="grid gap-1">
@@ -156,7 +160,10 @@ export function AppShell() {
 
       <header className="flex h-14 items-center justify-between border-b pr-2 pl-4 md:hidden">
         <Logo />
-        <NotificationBell />
+        <div className="flex items-center">
+          <SyncIndicator />
+          <NotificationBell />
+        </div>
       </header>
 
       <main id="main" className="flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
