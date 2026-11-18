@@ -14,6 +14,8 @@
 import { SYNC_PUSH_MAX_OPS, type SyncPushResponse } from '../../shared/schemas/sync.ts';
 import { ApiError, api, uploadFile } from '../lib/api.ts';
 import type { OutboxEntry, OutboxRejection } from './db.ts';
+import { readDevice } from './device.ts';
+import { mayPushFor } from './device-rules.ts';
 import { getPhoto, listOutbox, markRejected, removeOps } from './outbox.ts';
 import { pullWorkPackage } from './pull.ts';
 
@@ -37,6 +39,8 @@ export type SyncStatus = {
   signed_out: boolean;
   /** When the last cycle succeeded in this session (ISO); null before. */
   last_synced_at: string | null;
+  /** The outbox holds another user's changes: nothing is sent or pulled (B-86). */
+  foreign_outbox: boolean;
 };
 
 const IDLE: SyncStatus = {
@@ -48,13 +52,15 @@ const IDLE: SyncStatus = {
   retry_at: null,
   signed_out: false,
   last_synced_at: null,
+  foreign_outbox: false,
 };
 
 let status: SyncStatus = IDLE;
 const statusListeners = new Set<() => void>();
 const storeListeners = new Set<() => void>();
 
-let session: object | null = null;
+/** The running engine's session: whose changes it may send (B-86). */
+let session: { userId: string } | null = null;
 let busy = false;
 let again = false;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -111,9 +117,9 @@ function clearRetry(): void {
 }
 
 /** Starts the engine for the signed-in user; returns the function that stops it. */
-export function startSync(): () => void {
+export function startSync(userId: string): () => void {
   stopSync();
-  const mine = {};
+  const mine = { userId };
   session = mine;
   setStatus({ ...IDLE, running: true, online: isOnline() });
   if (typeof window !== 'undefined') {
@@ -150,7 +156,7 @@ export function requestSync(): void {
   void cycle(session);
 }
 
-async function cycle(mine: object): Promise<void> {
+async function cycle(mine: { userId: string }): Promise<void> {
   busy = true;
   setStatus({ syncing: true });
   try {
@@ -158,6 +164,11 @@ async function cycle(mine: object): Promise<void> {
       again = false;
       if (!isOnline()) {
         setStatus({ online: false });
+        break;
+      }
+      // Never send (or pull over) another user's unsent changes with this session (B-86).
+      if (!mayPushFor(await readDevice(), mine.userId)) {
+        setStatus({ foreign_outbox: true });
         break;
       }
       await pushPending(mine);
@@ -172,7 +183,8 @@ async function cycle(mine: object): Promise<void> {
     // A failed cycle waits for its retry (or coming back online), not for queued requests.
     again = false;
     if (session !== mine) return;
-    if (err instanceof ApiError && err.status === 401) {
+    // 401: signed out. 403 on a push: this browser's session is now someone else's (B-86).
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
       clearRetry();
       setStatus({ signed_out: true, retry_at: null });
     } else {
@@ -203,7 +215,7 @@ function scheduleRetry(): void {
 class PushStopped extends Error {}
 
 /** Pushes every pending op, photos first; throws when something must be retried later. */
-async function pushPending(mine: object): Promise<void> {
+async function pushPending(mine: { userId: string }): Promise<void> {
   for (;;) {
     const pending = (await listOutbox()).filter((e) => e.rejected === undefined);
     if (pending.length === 0) return;
@@ -227,15 +239,15 @@ async function pushPending(mine: object): Promise<void> {
       batch.push(entry);
     }
     if (session !== mine) return;
-    if (batch.length > 0) await pushBatch(batch);
+    if (batch.length > 0) await pushBatch(batch, mine.userId);
     if (later !== null) throw later;
   }
 }
 
-async function pushBatch(batch: readonly OutboxEntry[]): Promise<void> {
+async function pushBatch(batch: readonly OutboxEntry[], userId: string): Promise<void> {
   const answer = await api<SyncPushResponse>('/sync/push', {
     method: 'POST',
-    body: { ops: batch.map((e) => e.op) },
+    body: { user_id: userId, ops: batch.map((e) => e.op) },
   });
   const done: string[] = [];
   for (const result of answer.results) {

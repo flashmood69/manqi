@@ -828,6 +828,26 @@
   "sync.reason.photo_unreadable": "The photo cannot be read.",
   "sync.reason.photo_taken": "The photo could not be stored.",
   "nav.sync": "Sync",
+  "session.sign_out_title": "Sign out?",
+  "session.sign_out_wipe": "Signing out removes your work and these changes from this device. They cannot be sent later.",
+  "session.sign_out_unsent": {
+    "one": "{count} change has not been sent yet.",
+    "other": "{count} changes have not been sent yet."
+  },
+  "session.sign_out_attention": {
+    "one": "{count} change needs attention.",
+    "other": "{count} changes need attention."
+  },
+  "session.sign_out_all_sent": "Everything has been sent. Signing out removes your work from this device.",
+  "session.sign_out_confirm": "Remove and sign out",
+  "device.title": "Changes of another user on this device",
+  "device.text": {
+    "one": "This device holds {count} change of {name} that has not been sent.",
+    "other": "This device holds {count} changes of {name} that have not been sent."
+  },
+  "device.choice": "They are never sent with your account. Remove them to continue, or sign out so that {name} can sign in and send them.",
+  "device.remove": "Remove them and continue",
+  "device.sign_out": "Sign out",
   "offline.waiting_to_sync": "Waiting to sync",
   "offline.not_on_device": "Your work isn’t on this device yet. Connect to download it.",
   "tech.back": "My work",

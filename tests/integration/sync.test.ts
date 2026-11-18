@@ -73,7 +73,7 @@ function push(who: SignedIn | null, ops: unknown[]) {
     method: 'POST',
     url: '/api/v1/sync/push',
     headers: who ? who.headers : SAME_ORIGIN,
-    payload: { ops },
+    payload: { user_id: who?.user.id ?? newId(), ops },
   });
 }
 
@@ -523,5 +523,27 @@ describe('POST /sync/push', () => {
       )
       .execute();
     expect(stored).toEqual([]);
+  });
+});
+
+describe('whose changes (B-86)', () => {
+  test('changes of another user are refused under this session and nothing is recorded', async () => {
+    const wo = await workOrder('in_progress');
+    const before = [await rows('sync_ops'), await rows('wo_events')];
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/api/v1/sync/push',
+      headers: technician.headers,
+      payload: {
+        user_id: otherTechnician.user.id,
+        ops: [op('add_note', wo.id, { body: 'Made by the other technician.' })],
+      },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toMatchObject({
+      code: 'FORBIDDEN',
+      details: { reason: 'user_changed' },
+    });
+    expect([await rows('sync_ops'), await rows('wo_events')]).toEqual(before);
   });
 });

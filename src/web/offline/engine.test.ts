@@ -18,7 +18,7 @@ import {
   stopSync,
 } from './engine.ts';
 import { enqueueOp, getPhoto, listOutbox } from './outbox.ts';
-import { readWorkPackage } from './snapshot.ts';
+import { readWorkPackage, replaceSnapshot } from './snapshot.ts';
 
 const ME = '019a8c7e-0000-7000-8000-0000000000e1';
 const WO = '019a8c7e-0000-7000-8000-0000000000d1';
@@ -103,6 +103,8 @@ beforeEach(async () => {
   await closeOfflineDb();
   vi.stubGlobal('indexedDB', new IDBFactory());
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
+  // The device holds this user's package: their outbox may be sent (B-86).
+  await replaceSnapshot(pkg(), NOW);
 });
 afterEach(async () => {
   stopSync();
@@ -116,7 +118,7 @@ describe('start', () => {
     const requests = server();
     const changed = vi.fn();
     const off = onStoreChange(changed);
-    const stop = startSync();
+    const stop = startSync(ME);
     expect(getSyncStatus()).toMatchObject({ running: true, settled: false });
     await settled();
     off();
@@ -131,7 +133,7 @@ describe('start', () => {
   test('offline at start: nothing is sent, the engine has settled', async () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
     const requests = server();
-    startSync();
+    startSync(ME);
     await settled();
     expect(requests).toEqual([]);
     expect(getSyncStatus()).toMatchObject({ online: false, settled: true });
@@ -139,9 +141,9 @@ describe('start', () => {
 
   test('a stopped engine ignores requests; the stopper of an old start does nothing', async () => {
     const requests = server();
-    const first = startSync();
+    const first = startSync(ME);
     await settled();
-    const second = startSync();
+    const second = startSync(ME);
     await settled();
     first();
     expect(getSyncStatus().running).toBe(true);
@@ -172,7 +174,7 @@ describe('push', () => {
         : undefined,
     );
     for (const o of [a, b, c]) await enqueueOp(o, NOW);
-    startSync();
+    startSync(ME);
     await settled();
     expect(calls(requests)).toEqual(['POST /api/v1/sync/push', 'GET /api/v1/sync/pull']);
     expect(pushed(requests)).toEqual([[a.op_id, b.op_id, c.op_id]]);
@@ -190,7 +192,7 @@ describe('push', () => {
   test('more than 100 ops go in batches', async () => {
     const requests = server();
     for (let i = 0; i < 101; i += 1) await enqueueOp(op(), NOW);
-    startSync();
+    startSync(ME);
     await settled();
     expect(pushed(requests).map((batch) => batch.length)).toEqual([100, 1]);
     expect(await listOutbox()).toEqual([]);
@@ -204,7 +206,7 @@ describe('push', () => {
       file_id: 'f1',
       blob: new Blob(['jpeg'], { type: 'image/jpeg' }),
     });
-    startSync();
+    startSync(ME);
     await settled();
     expect(calls(requests)).toEqual([
       'PUT /api/v1/files/f1',
@@ -226,7 +228,7 @@ describe('push', () => {
     await enqueueOp(before, NOW);
     await enqueueOp(photo, NOW, { file_id: 'f1', blob: new Blob(['jpeg']) });
     await enqueueOp(after, NOW);
-    startSync();
+    startSync(ME);
     await settled();
     expect(pushed(requests)).toEqual([[before.op_id]]);
     expect((await listOutbox()).map((e) => e.op.op_id)).toEqual([photo.op_id, after.op_id]);
@@ -251,7 +253,7 @@ describe('push', () => {
     await enqueueOp(missing, NOW, { file_id: 'f2', blob: new Blob(['jpeg']) });
     const db = await (await import('./db.ts')).offlineDb();
     await db.delete('photos', 'f2');
-    startSync();
+    startSync(ME);
     await settled();
     expect(pushed(requests)).toEqual([[after.op_id]]);
     const left = await listOutbox();
@@ -271,7 +273,7 @@ describe('push', () => {
     );
     await enqueueOp(a, NOW);
     await enqueueOp(b, NOW);
-    startSync();
+    startSync(ME);
     await settled();
     expect((await listOutbox()).map((e) => e.op.op_id)).toEqual([b.op_id]);
     expect(getSyncStatus().failures).toBe(1);
@@ -288,7 +290,7 @@ describe('retries', () => {
       req.url === '/api/v1/sync/pull' && failing ? apiError(503, 'INTERNAL_ERROR') : undefined,
     );
     const timeouts = vi.spyOn(globalThis, 'setTimeout');
-    startSync();
+    startSync(ME);
     await settled();
     const delays: number[] = [];
     for (let i = 0; i < 8; i += 1) {
@@ -318,7 +320,7 @@ describe('retries', () => {
     const requests = server((req) =>
       req.url === '/api/v1/sync/pull' && failing ? apiError(500, 'INTERNAL_ERROR') : undefined,
     );
-    startSync();
+    startSync(ME);
     await settled();
     failing = false;
     await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS);
@@ -332,7 +334,7 @@ describe('retries', () => {
     const requests = server(() =>
       failing ? Promise.reject(new TypeError('Failed to fetch')) : undefined,
     );
-    startSync();
+    startSync(ME);
     await settled();
     expect(getSyncStatus().failures).toBe(1);
     setOnline(false);
@@ -347,7 +349,7 @@ describe('retries', () => {
   test('every 5 minutes a cycle pulls the package', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const requests = server();
-    startSync();
+    startSync(ME);
     await settled();
     await vi.advanceTimersByTimeAsync(PULL_INTERVAL_MS);
     await settled();
@@ -356,7 +358,7 @@ describe('retries', () => {
 
   test('requests during a cycle run one more cycle after it', async () => {
     const requests = server();
-    startSync();
+    startSync(ME);
     requestSync();
     requestSync();
     await settled();
@@ -369,10 +371,45 @@ describe('retries', () => {
     const requests = server((req) =>
       req.url === '/api/v1/sync/pull' ? apiError(401, 'UNAUTHENTICATED') : undefined,
     );
-    startSync();
+    startSync(ME);
     await settled();
     expect(getSyncStatus()).toMatchObject({ signed_out: true, retry_at: null });
     await sync();
     expect(requests.filter((r) => r.url === '/api/v1/sync/pull')).toHaveLength(1);
+  });
+});
+
+describe('whose changes', () => {
+  test('another user’s unsent changes are never sent or pulled over with this session', async () => {
+    const requests = server();
+    await enqueueOp(op(), NOW);
+    startSync('019a8c7e-0000-7000-8000-0000000000e2');
+    await settled();
+    expect(requests).toEqual([]);
+    expect(getSyncStatus().foreign_outbox).toBe(true);
+    expect(await listOutbox()).toHaveLength(1);
+  });
+
+  test('with nothing unsent, another user may pull their own package', async () => {
+    const requests = server();
+    startSync('019a8c7e-0000-7000-8000-0000000000e2');
+    await settled();
+    expect(requests.map((r) => r.url)).toEqual(['/api/v1/sync/pull']);
+  });
+});
+
+describe('the session changed underneath', () => {
+  test('a push names its user; refused under another session, the engine stops', async () => {
+    const requests = server((req) =>
+      req.url === '/api/v1/sync/push'
+        ? apiError(403, 'FORBIDDEN', { reason: 'user_changed' })
+        : undefined,
+    );
+    await enqueueOp(op(), NOW);
+    startSync(ME);
+    await settled();
+    expect(requests[0]?.body).toMatchObject({ user_id: ME });
+    expect(getSyncStatus()).toMatchObject({ signed_out: true, retry_at: null });
+    expect(await listOutbox()).toHaveLength(1);
   });
 });

@@ -13,6 +13,7 @@ import type { SyncOp, SyncPull } from '../../../shared/schemas/sync.ts';
 import type { WorkOrderListItem } from '../../../shared/schemas/work-orders.ts';
 import { closeOfflineDb, offlineDb } from '../../offline/db.ts';
 import { enqueueOp, listOutbox, markRejected } from '../../offline/outbox.ts';
+import { replaceSnapshot } from '../../offline/snapshot.ts';
 import { type FakeRequest, fakeServer, json, renderApp } from '../../testing.tsx';
 import { SITE_A } from '../assets/fake.ts';
 
@@ -106,6 +107,8 @@ function server(
 beforeEach(async () => {
   await closeOfflineDb();
   vi.stubGlobal('indexedDB', new IDBFactory());
+  // The signed-in technician's own package: their outbox is theirs (B-86).
+  await replaceSnapshot(pkg(), new Date());
   vi.stubGlobal(
     'URL',
     Object.assign(URL, {

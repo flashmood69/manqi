@@ -10,7 +10,11 @@ import { newId } from '../../src/shared/ids.ts';
 import { databaseUrl } from '../helpers/testDatabase.ts';
 import { E2E_PASSWORD } from './users.ts';
 
-async function insertTechnician(email: string, name: string, siteId: string): Promise<string> {
+export async function insertTechnician(
+  email: string,
+  name: string,
+  siteId: string,
+): Promise<string> {
   const db = createDb({ databaseUrl: databaseUrl('manqi_e2e'), onPoolError: () => undefined });
   try {
     const id = newId();
@@ -56,6 +60,7 @@ export async function signedInPage(
   browser: Browser,
   testInfo: TestInfo,
   email: string,
+  options: { serviceWorkers?: 'allow' | 'block' } = {},
 ): Promise<Page> {
   const { viewport, isMobile, hasTouch, userAgent } = testInfo.project.use;
   const context = await browser.newContext({
@@ -63,7 +68,7 @@ export async function signedInPage(
     // These tests intercept requests with page.route(), which does not see the requests of a
     // page controlled by a service worker in WebKit (Playwright docs). The worker's own
     // behaviour is tested in shell.spec.ts.
-    serviceWorkers: 'block',
+    serviceWorkers: options.serviceWorkers ?? 'block',
     ...(viewport ? { viewport } : {}),
     ...(isMobile !== undefined ? { isMobile } : {}),
     ...(hasTouch !== undefined ? { hasTouch } : {}),

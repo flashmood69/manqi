@@ -134,12 +134,11 @@ test('the service worker caches the app shell, which opens without a network', a
 
   await context.setOffline(true);
   try {
-    // A deep link: the worker answers with the cached index.html, the app starts and reports
-    // that it cannot reach the server (offline data comes with M11).
+    // A deep link: the worker answers with the cached index.html and the app starts from the
+    // device as the stored user (B-86); this online-only page reports that it cannot load.
     await page.goto('/work-orders');
-    await expect(page.getByRole('alert')).toHaveText(
-      'Sign-in failed. Check your connection and try again.',
-    );
+    await expect(page.getByRole('heading', { level: 1, name: 'Work orders' })).toBeVisible();
+    await expect(page.getByRole('alert').first()).toBeVisible();
   } finally {
     await context.setOffline(false);
   }

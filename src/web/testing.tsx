@@ -23,13 +23,16 @@ export function apiError(status: number, code: string, details: Record<string, u
 }
 
 /**
- * Stubs fetch: /auth/me answers a user of `role` assigned to `options.siteIds`; everything else
- * goes to `handler`.
+ * Stubs fetch: /auth/me answers a user of `role` assigned to `options.siteIds` (or `options.me`
+ * answers it, e.g. with no connection); everything else goes to `handler`.
  */
 export function fakeServer(
   role: UserRole,
   handler: FakeHandler = () => undefined,
-  options: { siteIds?: string[] } = {},
+  options: {
+    siteIds?: string[];
+    me?: (req: FakeRequest) => Response | Promise<Response> | undefined;
+  } = {},
 ) {
   const requests: FakeRequest[] = [];
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -40,6 +43,8 @@ export function fakeServer(
     };
     requests.push(req);
     if (url === '/api/v1/auth/me') {
+      const own = await options.me?.(req);
+      if (own) return own;
       return json({
         user: {
           id: '019a8c7e-0000-7000-8000-0000000000e1',

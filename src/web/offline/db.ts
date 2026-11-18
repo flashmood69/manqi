@@ -105,6 +105,10 @@ export function offlineDb(): Promise<IDBPDatabase<OfflineSchema>> {
       );
       db.createObjectStore('photos', { keyPath: 'file_id' });
     },
+    // Another tab wipes the device (sign-out, user switch): let go, so its deletion goes through.
+    blocking() {
+      void closeOfflineDb();
+    },
   });
   return opening;
 }

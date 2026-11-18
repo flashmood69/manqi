@@ -3,6 +3,7 @@
 // pushed op is checked again by the service it calls, against the server state at push time.
 
 import type { FastifyInstance } from 'fastify';
+import { AppError } from '../../../shared/errors.ts';
 import { syncPushSchema } from '../../../shared/schemas/sync.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
@@ -21,6 +22,12 @@ export async function syncRoutes(app: FastifyInstance, options: { db: Db }): Pro
   app.post('/sync/push', async (request) => {
     const user = authorize(request, 'sync.use');
     const body = syncPushSchema.parse(request.body);
+    // The changes of another user are never recorded under this session (B-86).
+    if (body.user_id !== user.id) {
+      throw new AppError('FORBIDDEN', 'These changes belong to another user.', {
+        reason: 'user_changed',
+      });
+    }
     return pushOps({ db, now: request.now, user }, body.ops, (fields, message) =>
       request.log.error(fields, message),
     );

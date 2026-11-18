@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { t } from '../shared/i18n/index.ts';
 import { Button } from './components/ui/button.tsx';
+import { clearPendingLogout, endPendingLogout } from './lib/pending-logout.ts';
 import { safeNext } from './lib/redirect.ts';
 import { fetchSessionUser } from './session.tsx';
 
@@ -51,12 +52,15 @@ export function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
+      // A sign-out made offline earlier ends that session before a new one starts (B-86).
+      await endPendingLogout();
       const res = await fetch('/api/v1/auth/login', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
       if (res.ok) {
+        clearPendingLogout();
         navigate(next, { replace: true });
         return;
       }

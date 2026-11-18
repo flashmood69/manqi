@@ -3,6 +3,7 @@ import { newId } from '../ids.ts';
 import { SYNC_PUSH_MAX_OPS, syncOpSchema, syncPushSchema } from './sync.ts';
 
 const CREATED = '2026-11-18T08:30:00.000Z';
+const USER = '019a8c7e-0000-7000-8000-0000000000e1';
 
 function op(overrides: Record<string, unknown> = {}) {
   return {
@@ -42,12 +43,12 @@ describe('syncOpSchema', () => {
 
 describe('syncPushSchema', () => {
   test('one to SYNC_PUSH_MAX_OPS ops, each op_id once', () => {
-    expect(syncPushSchema.safeParse({ ops: [] }).success).toBe(false);
-    expect(syncPushSchema.safeParse({ ops: [op(), op()] }).success).toBe(true);
+    expect(syncPushSchema.safeParse({ user_id: USER, ops: [] }).success).toBe(false);
+    expect(syncPushSchema.safeParse({ user_id: USER, ops: [op(), op()] }).success).toBe(true);
     const many = Array.from({ length: SYNC_PUSH_MAX_OPS + 1 }, () => op());
-    expect(syncPushSchema.safeParse({ ops: many }).success).toBe(false);
+    expect(syncPushSchema.safeParse({ user_id: USER, ops: many }).success).toBe(false);
     const twice = op();
-    const result = syncPushSchema.safeParse({ ops: [twice, op(), twice] });
+    const result = syncPushSchema.safeParse({ user_id: USER, ops: [twice, op(), twice] });
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]).toMatchObject({
       path: ['ops', 2, 'op_id'],

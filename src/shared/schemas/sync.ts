@@ -71,9 +71,13 @@ export const syncOpSchema = z
   });
 export type SyncOp = z.infer<typeof syncOpSchema>;
 
-/** `POST /sync/push`: the outbox in order, each `op_id` once. */
+/**
+ * `POST /sync/push`: the outbox in order, each `op_id` once. `user_id` names whose changes
+ * they are: the server refuses them under another user's session (B-86), e.g. when someone
+ * else signed in on this browser while the first user's page was still open.
+ */
 export const syncPushSchema = z
-  .object({ ops: z.array(syncOpSchema).min(1).max(SYNC_PUSH_MAX_OPS) })
+  .object({ user_id: z.uuid(), ops: z.array(syncOpSchema).min(1).max(SYNC_PUSH_MAX_OPS) })
   .strict()
   .superRefine((body, ctx) => {
     const seen = new Set<string>();

@@ -72,7 +72,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       // src/shared, plus the QR label token, which needs node:crypto (DECISIONS B-28), and the
-      // pure rules of the offline store: outbox, local apply, summaries, indicator (B-82, B-83, B-85).
+      // pure rules of the offline store: outbox, local apply, summaries, indicator,
+      // device ownership (B-82, B-83, B-85, B-86).
       include: [
         'src/shared/**',
         'src/server/qr/token.ts',
@@ -80,6 +81,7 @@ export default defineConfig({
         'src/web/offline/overlay.ts',
         'src/web/offline/op-summary.ts',
         'src/web/offline/indicator.ts',
+        'src/web/offline/device-rules.ts',
       ],
       exclude: ['src/**/*.test.{ts,tsx}'],
       thresholds: {
@@ -90,6 +92,12 @@ export default defineConfig({
           statements: 100,
         },
         'src/web/offline/op-summary.ts': {
+          lines: 100,
+          branches: 100,
+          functions: 100,
+          statements: 100,
+        },
+        'src/web/offline/device-rules.ts': {
           lines: 100,
           branches: 100,
           functions: 100,
