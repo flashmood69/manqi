@@ -43,10 +43,17 @@ test('a technician completes assigned work on the execute screen with taps', asy
 
     // Two photos (B-83): kept on the device with their ops and shown from there (CSP img-src
     // blob:) until synced; each is uploaded before its op. The first upload fails once: the
-    // sync engine retries it (after 5 s), so both are saved once, in order.
+    // sync engine retries it (after 5 s), so both are saved once, in order. Uploads are held
+    // until the waiting photos have been checked, so the check does not race the sync.
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let failUpload = true;
     await fay.route('**/api/v1/files/*', async (route) => {
-      if (route.request().method() === 'PUT' && failUpload) {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      await released;
+      if (failUpload) {
         failUpload = false;
         await route.fulfill({
           status: 500,
@@ -63,12 +70,14 @@ test('a technician completes assigned work on the execute screen with taps', asy
     ]);
     const photos = fay.getByRole('img', { name: new RegExp(`^Photo by Fay ${run}`) });
     await expect(photos).toHaveCount(2);
-    await expect(fay.getByText('Waiting to sync').first()).toBeVisible();
+    await expect(fay.getByText('Waiting to sync')).toHaveCount(2);
+    await expect(photos.first()).toHaveAttribute('src', /^blob:/);
     expect(
       await photos
         .first()
         .evaluate((img: HTMLImageElement) => img.decode().then(() => img.naturalWidth)),
     ).toBe(800);
+    release();
     await expect(fay.getByText('Waiting to sync')).toHaveCount(0, { timeout: 20_000 });
     await expect(photos).toHaveCount(2);
     await expect(fay.getByRole('list', { name: 'Photos being added' })).toHaveCount(0);
