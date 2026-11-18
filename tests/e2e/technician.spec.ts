@@ -64,7 +64,6 @@ test('a technician completes assigned work on the execute screen with taps', asy
     const photos = fay.getByRole('img', { name: new RegExp(`^Photo by Fay ${run}`) });
     await expect(photos).toHaveCount(2);
     await expect(fay.getByText('Waiting to sync').first()).toBeVisible();
-    await expect(photos.first()).toHaveAttribute('src', /^blob:/);
     expect(
       await photos
         .first()

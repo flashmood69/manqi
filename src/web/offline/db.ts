@@ -47,7 +47,14 @@ export type OutboxRejection = {
   at: string;
 };
 
+/** A photo to queue with its op. */
 export type StoredPhoto = { file_id: string; blob: Blob };
+
+/**
+ * A queued photo as stored: its bytes and MIME type rather than a Blob, because WebKit (Safari,
+ * every iPhone browser) cannot store a Blob in IndexedDB.
+ */
+export type PhotoRecord = { file_id: string; type: string; data: ArrayBuffer };
 
 export type AssetPartRow = AssetPart & { asset_id: string };
 
@@ -62,7 +69,7 @@ export interface OfflineSchema extends DBSchema {
   parts: { key: string; value: Part };
   lookups: { key: string; value: Lookup };
   outbox: { key: number; value: OutboxEntry; indexes: { op_id: string } };
-  photos: { key: string; value: StoredPhoto };
+  photos: { key: string; value: PhotoRecord };
 }
 
 /** The tables replaced by a pull, in one transaction with `meta`. */

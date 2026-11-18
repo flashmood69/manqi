@@ -144,6 +144,11 @@ test('the service worker caches the app shell, which opens without a network', a
   }
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: 'Work orders' })).toBeVisible();
-  // Only the failed API call while offline may have logged an error.
-  expect(errors.filter((e) => !e.includes('Failed to load resource'))).toEqual([]);
+  // Only the API calls that failed while offline may have logged errors (Chromium and WebKit word
+  // them differently).
+  expect(
+    errors.filter(
+      (e) => !e.includes('Failed to load resource') && !e.includes('due to access control checks'),
+    ),
+  ).toEqual([]);
 });

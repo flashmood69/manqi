@@ -5,14 +5,26 @@
 // marked, for "Needs attention".
 
 import type { SyncOp } from '../../shared/schemas/sync.ts';
-import { type OutboxEntry, type OutboxRejection, offlineDb, type StoredPhoto } from './db.ts';
+import {
+  type OutboxEntry,
+  type OutboxRejection,
+  offlineDb,
+  type PhotoRecord,
+  type StoredPhoto,
+} from './db.ts';
 import { inQueueOrder, type OutboxSummary, opSize, summarizeOutbox } from './outbox-rules.ts';
 
 /**
  * Queues `op` (and the photo it attaches) at `now`. Queuing the same `op_id` again changes
- * nothing: the outbox keeps the first.
+ * nothing: the outbox keeps the first. The photo is stored as bytes (PhotoRecord), read before
+ * the transaction opens: awaiting anything else inside it would end it.
  */
 export async function enqueueOp(op: SyncOp, now: Date, photo?: StoredPhoto): Promise<void> {
+  const record: PhotoRecord | undefined = photo && {
+    file_id: photo.file_id,
+    type: photo.blob.type,
+    data: await photo.blob.arrayBuffer(),
+  };
   const db = await offlineDb();
   const tx = db.transaction(['outbox', 'photos'], 'readwrite');
   const outbox = tx.objectStore('outbox');
@@ -20,11 +32,11 @@ export async function enqueueOp(op: SyncOp, now: Date, photo?: StoredPhoto): Pro
     const entry: OutboxEntry = {
       op,
       photo_file_id: photo?.file_id ?? null,
-      size_bytes: opSize(op, photo?.blob.size ?? 0),
+      size_bytes: opSize(op, record?.data.byteLength ?? 0),
       queued_at: now.toISOString(),
     };
     await outbox.add(entry);
-    if (photo) await tx.objectStore('photos').put(photo);
+    if (record) await tx.objectStore('photos').put(record);
   }
   await tx.done;
 }
@@ -66,7 +78,8 @@ export async function markRejected(opId: string, rejection: OutboxRejection): Pr
 /** A queued photo's image, or null. */
 export async function getPhoto(fileId: string): Promise<Blob | null> {
   const db = await offlineDb();
-  return (await db.get('photos', fileId))?.blob ?? null;
+  const record = await db.get('photos', fileId);
+  return record ? new Blob([record.data], { type: record.type }) : null;
 }
 
 /** Count, size and age of the outbox at `now` (for the pending count and warnings). */

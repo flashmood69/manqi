@@ -146,7 +146,11 @@ describe('the outbox', () => {
     const [withPhoto] = await listOutbox();
     expect(withPhoto?.photo_file_id).toBe('f1');
     expect(withPhoto?.size_bytes).toBeGreaterThan(1000);
-    expect((await getPhoto('f1'))?.size).toBe(1000);
+    // Stored as bytes and type (WebKit stores no Blob), read back as an image again.
+    const stored = await getPhoto('f1');
+    expect(stored?.size).toBe(1000);
+    expect(stored?.type).toBe('image/jpeg');
+    expect(await stored?.text()).toBe('x'.repeat(1000));
 
     await removeOps([op(1).op_id, 'not-queued']);
     expect((await listOutbox()).map((e) => e.op.op_id)).toEqual([op(2).op_id]);
