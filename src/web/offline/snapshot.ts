@@ -65,7 +65,8 @@ export async function readWorkPackage(userId: string): Promise<WorkPackage | nul
   return {
     ...rest,
     // Stores return rows by key; screens expect the server's order.
-    work_orders: workOrders.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0)),
+    // Every stored work order is in `work_order_ids` (written together).
+    work_orders: workOrders.sort((a, b) => (rank.get(a.id) as number) - (rank.get(b.id) as number)),
     checklist_items: checklist.sort((a, b) => a.sort_order - b.sort_order || cmp(a.id, b.id)),
     events: events.sort((a, b) => cmp(a.occurred_at, b.occurred_at) || cmp(a.id, b.id)),
     part_movements: movements.sort((a, b) => cmp(a.occurred_at, b.occurred_at) || cmp(a.id, b.id)),

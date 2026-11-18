@@ -29,7 +29,7 @@ export function SyncIndicator({ className }: { className?: string }) {
       ? t('sync.indicator.attention', { count: state.count })
       : state.kind === 'offline'
         ? state.count > 0
-          ? `${t('sync.indicator.offline')} · ${t('sync.indicator.waiting', { count: state.count })}`
+          ? t('sync.indicator.offline_waiting', { count: state.count })
           : t('sync.indicator.offline')
         : state.kind === 'synced'
           ? t('sync.indicator.synced')

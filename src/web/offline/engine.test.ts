@@ -16,6 +16,7 @@ import {
   requestSync,
   startSync,
   stopSync,
+  whenIdle,
 } from './engine.ts';
 import { enqueueOp, getPhoto, listOutbox } from './outbox.ts';
 import { readWorkPackage, replaceSnapshot } from './snapshot.ts';
@@ -60,7 +61,7 @@ function op(type: SyncOp['type'] = 'add_note'): SyncOp {
   };
 }
 
-type Answer = (req: FakeRequest) => Response | Promise<Response> | undefined;
+type Answer = (req: FakeRequest) => Response | Promise<Response | undefined> | undefined;
 
 /** A server that answers pulls and applies every pushed op, unless `answer` says otherwise. */
 function server(answer: Answer = () => undefined) {
@@ -411,5 +412,62 @@ describe('the session changed underneath', () => {
     expect(requests[0]?.body).toMatchObject({ user_id: ME });
     expect(getSyncStatus()).toMatchObject({ signed_out: true, retry_at: null });
     expect(await listOutbox()).toHaveLength(1);
+  });
+});
+
+describe('stopped mid-cycle', () => {
+  test('a cycle stopped while a photo uploads sends nothing more', async () => {
+    let release: () => void = () => undefined;
+    const uploading = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const requests = server(async (req) => {
+      if (req.method !== 'PUT') return undefined;
+      await uploading;
+      return json({}, 201);
+    });
+    await enqueueOp(op('attach_photo'), NOW, { file_id: 'f1', blob: new Blob(['jpeg']) });
+    startSync(ME);
+    await vi.waitFor(() => expect(requests.some((r) => r.method === 'PUT')).toBe(true));
+    stopSync();
+    release();
+    await whenIdle();
+    expect(requests.some((r) => r.url === '/api/v1/sync/push')).toBe(false);
+    expect(await listOutbox()).toHaveLength(1);
+  });
+});
+
+describe('stopped while a request fails', () => {
+  test('a failure after the stop schedules no retry', async () => {
+    let fail: () => void = () => undefined;
+    const failing = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    const requests = server(async (req) => {
+      if (req.url !== '/api/v1/sync/pull') return undefined;
+      await failing;
+      throw new TypeError('Failed to fetch');
+    });
+    startSync(ME);
+    await vi.waitFor(() => expect(requests.some((r) => r.url === '/api/v1/sync/pull')).toBe(true));
+    stopSync();
+    fail();
+    await vi.waitFor(() => expect(getSyncStatus().syncing).toBe(false));
+    expect(getSyncStatus()).toMatchObject({ running: false, failures: 0, retry_at: null });
+  });
+});
+
+describe('a photo first in the queue', () => {
+  test('when it cannot be uploaded now, nothing is pushed and the cycle retries', async () => {
+    const requests = server((req) =>
+      req.method === 'PUT' ? Promise.reject(new TypeError('Failed to fetch')) : undefined,
+    );
+    await enqueueOp(op('attach_photo'), NOW, { file_id: 'f1', blob: new Blob(['jpeg']) });
+    await enqueueOp(op(), NOW);
+    startSync(ME);
+    await settled();
+    expect(pushed(requests)).toEqual([]);
+    expect(getSyncStatus().failures).toBe(1);
+    expect(await listOutbox()).toHaveLength(2);
   });
 });

@@ -764,6 +764,10 @@
   "sync.indicator.synced": "Sync: everything saved",
   "sync.indicator.syncing": "Sync: saving changes",
   "sync.indicator.offline": "Sync: offline",
+  "sync.indicator.offline_waiting": {
+    "one": "Sync: offline · {count} change waiting",
+    "other": "Sync: offline · {count} changes waiting"
+  },
   "sync.indicator.waiting": {
     "one": "Sync: {count} change waiting",
     "other": "Sync: {count} changes waiting"

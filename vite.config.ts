@@ -71,18 +71,9 @@ export default defineConfig({
     ],
     coverage: {
       provider: 'v8',
-      // src/shared, plus the QR label token, which needs node:crypto (DECISIONS B-28), and the
-      // pure rules of the offline store: outbox, local apply, summaries, indicator,
-      // device ownership (B-82, B-83, B-85, B-86).
-      include: [
-        'src/shared/**',
-        'src/server/qr/token.ts',
-        'src/web/offline/outbox-rules.ts',
-        'src/web/offline/overlay.ts',
-        'src/web/offline/op-summary.ts',
-        'src/web/offline/indicator.ts',
-        'src/web/offline/device-rules.ts',
-      ],
+      // src/shared, the QR label token, which needs node:crypto (DECISIONS B-28), and the whole
+      // offline store and sync engine of the technician module (M11, B-82–B-86).
+      include: ['src/shared/**', 'src/server/qr/token.ts', 'src/web/offline/**'],
       exclude: ['src/**/*.test.{ts,tsx}'],
       thresholds: {
         'src/shared/domain/**': {
@@ -91,31 +82,7 @@ export default defineConfig({
           functions: 100,
           statements: 100,
         },
-        'src/web/offline/op-summary.ts': {
-          lines: 100,
-          branches: 100,
-          functions: 100,
-          statements: 100,
-        },
-        'src/web/offline/device-rules.ts': {
-          lines: 100,
-          branches: 100,
-          functions: 100,
-          statements: 100,
-        },
-        'src/web/offline/indicator.ts': {
-          lines: 100,
-          branches: 100,
-          functions: 100,
-          statements: 100,
-        },
-        'src/web/offline/overlay.ts': {
-          lines: 100,
-          branches: 100,
-          functions: 100,
-          statements: 100,
-        },
-        'src/web/offline/outbox-rules.ts': {
+        'src/web/offline/**': {
           lines: 100,
           branches: 100,
           functions: 100,

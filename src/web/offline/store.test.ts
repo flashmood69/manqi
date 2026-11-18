@@ -6,7 +6,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SyncOp, SyncPull } from '../../shared/schemas/sync.ts';
 import type { WorkOrderListItem } from '../../shared/schemas/work-orders.ts';
 import { closeOfflineDb } from './db.ts';
-import { enqueueOp, getPhoto, listOutbox, outboxSummary, removeOps } from './outbox.ts';
+import {
+  enqueueOp,
+  getPhoto,
+  listOutbox,
+  markRejected,
+  outboxSummary,
+  removeOps,
+} from './outbox.ts';
 import { readWorkPackage, replaceSnapshot } from './snapshot.ts';
 
 const ME = '019a8c7e-0000-7000-8000-0000000000e1';
@@ -70,6 +77,7 @@ describe('the snapshot', () => {
     // The server's order (most urgent first) differs from the key order.
     const pulled = pkg(ME, {
       work_orders: [wo('w2', 2), wo('w1', 1)],
+      assets: [{ id: 'a1', code: 'P-101' }] as SyncPull['assets'],
       checklist_items: [
         { id: 'c2', wo_id: 'w1', sort_order: 2 },
         { id: 'c1', wo_id: 'w1', sort_order: 1 },
@@ -96,6 +104,7 @@ describe('the snapshot', () => {
     expect(stored?.events.map((e) => e.id)).toEqual(['e1', 'e2']);
     expect(stored?.lookups.map((l) => l.id)).toEqual(['l1', 'l2']);
     expect(stored?.parts.map((p) => p.id)).toEqual(['p2', 'p1']);
+    expect(stored?.assets.map((a) => a.id)).toEqual(['a1']);
     expect(stored).not.toHaveProperty('work_order_ids');
   });
 
@@ -166,5 +175,70 @@ describe('the outbox', () => {
     await closeOfflineDb();
     expect((await listOutbox()).map((e) => e.op.op_id)).toEqual([op(1).op_id]);
     expect((await readWorkPackage(ME))?.work_orders).toHaveLength(1);
+  });
+});
+
+describe('edge cases', () => {
+  test('markRejected leaves unknown and already rejected ops alone', async () => {
+    await enqueueOp(op(1), NOW);
+    const first = {
+      error: { code: 'WO_CLOSED', message: 'Closed.', details: {} },
+      work_order: null,
+      at: NOW.toISOString(),
+    };
+    await markRejected(op(1).op_id, first);
+    await markRejected(op(1).op_id, { ...first, error: { ...first.error, code: 'FORBIDDEN' } });
+    await markRejected('019a8c7e-0000-7000-8000-000000000999', first);
+    const entries = await listOutbox();
+    expect(entries.map((e) => e.rejected?.error.code)).toEqual(['WO_CLOSED']);
+  });
+
+  test('rows with the same sort key are ordered by id', async () => {
+    await replaceSnapshot(
+      pkg(ME, {
+        checklist_items: [
+          { id: 'c2', wo_id: 'w1', sort_order: 1 },
+          { id: 'c1', wo_id: 'w1', sort_order: 1 },
+        ] as SyncPull['checklist_items'],
+        events: [
+          { id: 'e2', wo_id: 'w1', occurred_at: NOW.toISOString() },
+          { id: 'e1', wo_id: 'w1', occurred_at: NOW.toISOString() },
+        ] as SyncPull['events'],
+        part_movements: [
+          { id: 'm2', wo_id: 'w1', occurred_at: '2026-11-18T09:00:00.000Z' },
+          { id: 'm3', wo_id: 'w1', occurred_at: NOW.toISOString() },
+          { id: 'm1', wo_id: 'w1', occurred_at: NOW.toISOString() },
+        ] as SyncPull['part_movements'],
+        lookups: [
+          { id: 'l2', category: 'unit', sort_order: 1, code: 'B' },
+          { id: 'l1', category: 'unit', sort_order: 1, code: 'A' },
+          { id: 'l3', category: 'unit', sort_order: 0, code: 'C' },
+        ] as SyncPull['lookups'],
+        asset_parts: [
+          { asset_id: 'a1', part_id: 'p2', code: 'Z' },
+          { asset_id: 'a1', part_id: 'p1', code: 'A' },
+        ] as SyncPull['asset_parts'],
+      }),
+      NOW,
+    );
+    const stored = await readWorkPackage(ME);
+    expect(stored?.checklist_items.map((c) => c.id)).toEqual(['c1', 'c2']);
+    expect(stored?.events.map((e) => e.id)).toEqual(['e1', 'e2']);
+    expect(stored?.part_movements.map((m) => m.id)).toEqual(['m2', 'm1', 'm3']);
+    expect(stored?.lookups.map((l) => l.id)).toEqual(['l3', 'l1', 'l2']);
+    expect(stored?.asset_parts.map((a) => a.part_id)).toEqual(['p1', 'p2']);
+  });
+
+  test('another tab’s wipe is not blocked by this tab’s open database', async () => {
+    await enqueueOp(op(1), NOW);
+    // Another tab deletes the database while this one holds it open (B-86).
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase('manqi');
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error('blocked'));
+    });
+    // This tab opens it again, empty.
+    expect(await listOutbox()).toEqual([]);
   });
 });

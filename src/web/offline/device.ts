@@ -1,6 +1,7 @@
 // The device's offline data as a whole (ARCHITECTURE §10, DECISIONS B-86): who it belongs to,
 // and wiping it at sign-out or when another user takes over the device.
 
+import { deleteDB } from 'idb';
 import type { SessionUser } from '../../shared/schemas/auth.ts';
 import { closeOfflineDb, OFFLINE_DB_NAME, offlineDb } from './db.ts';
 import type { StoredDevice } from './device-rules.ts';
@@ -31,11 +32,7 @@ export async function readDevice(): Promise<DeviceState> {
 export async function wipeDevice(): Promise<void> {
   stopSync();
   await closeOfflineDb();
-  await new Promise<void>((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(OFFLINE_DB_NAME);
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
-  });
+  await deleteDB(OFFLINE_DB_NAME);
   // The screens are not told: they are left (sign-out) or not shown yet (a session starting);
   // reading the store now would only create it again, empty.
 }

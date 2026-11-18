@@ -278,3 +278,19 @@ describe('the Sync page and warnings', () => {
     expect(screen.getByRole('link', { name: 'Open Sync' }).getAttribute('href')).toBe('/sync');
   });
 });
+
+describe('the indicator offline', () => {
+  test('names the waiting changes once', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+    try {
+      await enqueueOp(op('add_note', { body: 'Waiting.' }), new Date());
+      server();
+      renderApp('/my-work');
+      expect(
+        (await screen.findAllByRole('link', { name: 'Sync: offline · 1 change waiting' })).length,
+      ).toBeGreaterThan(0);
+    } finally {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
+    }
+  });
+});

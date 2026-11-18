@@ -225,9 +225,9 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Sync engine: pull triggers (start, reconnect, 5 min, SSE), push with retry/backoff, photo-first ordering, optimistic local apply. (DECISIONS B-83: `engine.ts`, `overlay.ts` replayed over the snapshot, `queueOp()` checks the shared rules first; execute-screen photos through the outbox; first offline e2e `tests/e2e/offline.spec.ts`. Offline work requests are Open as B-84.)
 - [x] UI: online/offline indicator, pending count, "Needs attention" list for rejected ops (copy/discard), outbox size/age warnings. (DECISIONS B-85: `SyncIndicator`, `/sync`, `OutboxWarning`; B-48 decided: nothing is removed in release 1; e2e: work cancelled while offline → needs attention → discard.)
 - [x] Logout/user-switch wipe with unsynced-ops confirmation. (DECISIONS B-86: sign-out confirmation and `wipeDevice()`; device check when a session starts; pushes name their user and the server refuses another session's; the app opens from the device without a connection (14-day limit); e2e `tests/e2e/device.spec.ts`.)
-- [ ] Tests: unit tests for outbox ordering/retry (100% for `offline/` logic); e2e with `context.setOffline` covering complete-while-offline, app reload while offline, duplicate push, WO cancelled by manager while technician offline (→ rejected and visible).
+- [x] Tests: unit tests for outbox ordering/retry (100% for `offline/` logic); e2e with `context.setOffline` covering complete-while-offline, app reload while offline, duplicate push, WO cancelled by manager while technician offline (→ rejected and visible). (The whole `src/web/offline/**` is held to 100% in `vite.config.ts`; e2e in `tests/e2e/offline.spec.ts` and `device.spec.ts`, ARCHITECTURE §15 "Offline scenarios". WebKit (iPhone 15) runs them in CI only: Playwright's WebKit does not run on Windows.)
 
-**Done when:** all offline e2e scenarios pass; no scenario loses a note or photo.
+**Done when:** all offline e2e scenarios pass; no scenario loses a note or photo. (Locally on desktop and Pixel 7 Chromium, 2026-11-18; WebKit in CI. Each scenario checks the server's timeline or the outbox. B-84, offline work requests, is still Open.)
 **Human checkpoint:** field test in a real low-connectivity area; developer reviews sync code line by line.
 
 ---

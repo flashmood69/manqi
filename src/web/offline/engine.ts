@@ -62,6 +62,8 @@ const storeListeners = new Set<() => void>();
 /** The running engine's session: whose changes it may send (B-86). */
 let session: { userId: string } | null = null;
 let busy = false;
+/** The cycle in progress, for whenIdle(). */
+let current: Promise<void> = Promise.resolve();
 let again = false;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let pullTimer: ReturnType<typeof setInterval> | null = null;
@@ -153,7 +155,12 @@ export function requestSync(): void {
     again = true;
     return;
   }
-  void cycle(session);
+  current = cycle(session);
+}
+
+/** Resolves when no cycle is running (tests; nothing in the app waits for a cycle). */
+export async function whenIdle(): Promise<void> {
+  while (busy) await current;
 }
 
 async function cycle(mine: { userId: string }): Promise<void> {

@@ -2,9 +2,10 @@
 // technician completes assigned work with no connection — status steps, a checklist result, a
 // note, labor, a photo — and everything reaches the server once, in order, when the connection
 // is back; and changes refused because the work was cancelled meanwhile show under "Needs
-// attention" (B-85). The full list of offline scenarios is the M11 tests task.
+// attention" (B-85); a push whose answer is lost is recorded once; unsent work survives a reload
+// without a connection. No scenario loses a note or a photo.
 
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { expectAccessible } from './a11y.ts';
 import { photoFile, prepareFieldWork, signedInPage } from './fieldwork.ts';
 
@@ -108,6 +109,93 @@ test('a work order cancelled while the technician was offline: the changes need 
     await expectAccessible(fay, 'the discard confirmation', '[role="dialog"]');
     await confirm.getByRole('button', { name: 'Discard' }).click();
     await expect(fay.getByText('Nothing needs attention.')).toBeVisible();
+    await expect(fay.getByRole('link', { name: 'Sync: everything saved' }).first()).toBeVisible();
+  } finally {
+    await fay.context().close();
+  }
+});
+
+/** The server's timeline of a work order, by entry type. */
+async function timeline(page: Page, woId: string): Promise<string[]> {
+  const events = (await (await page.request.get(`/api/v1/work-orders/${woId}/events`)).json()) as {
+    event_type: string;
+    to_status: string | null;
+  }[];
+  return events.map((e) => (e.event_type === 'status_change' ? (e.to_status ?? '') : e.event_type));
+}
+
+test('a push whose answer is lost is sent again and recorded once (duplicate)', async ({
+  page,
+  browser,
+}, testInfo) => {
+  const { run, wo, technicianEmail } = await prepareFieldWork(page, testInfo);
+  const fay = await signedInPage(browser, testInfo, technicianEmail);
+  try {
+    // The first push reaches the server, but its answer never reaches the device.
+    let lose = true;
+    await fay.route('**/api/v1/sync/push', async (route) => {
+      if (!lose) return route.fallback();
+      lose = false;
+      await route.fetch();
+      await route.abort();
+    });
+    const answers: string[] = [];
+    fay.on('response', async (response) => {
+      if (!response.url().endsWith('/api/v1/sync/push')) return;
+      const body = (await response.json()) as { results: { result: string }[] };
+      answers.push(...body.results.map((r) => r.result));
+    });
+    await fay.goto(`/my-work/${wo.id}`);
+    await expect(fay.getByRole('heading', { level: 1, name: `Replace seal ${run}` })).toBeVisible();
+    await fay.getByRole('button', { name: 'Done as planned.' }).click();
+    await fay.getByRole('button', { name: 'Add note' }).click();
+    await expect(fay.getByText('Note added.')).toBeVisible();
+
+    // The engine tries again (after 5 s); the server knows the op and answers duplicate.
+    await expect(fay.getByRole('link', { name: 'Sync: everything saved' }).first()).toBeVisible({
+      timeout: 20_000,
+    });
+    expect(answers).toEqual(['duplicate']);
+    expect(await timeline(page, wo.id)).toEqual(['note']);
+  } finally {
+    await fay.context().close();
+  }
+});
+
+test('unsent work survives reloading the app without a connection, then syncs once', async ({
+  page,
+  browser,
+}, testInfo) => {
+  const { run, wo, technicianEmail } = await prepareFieldWork(page, testInfo);
+  const fay = await signedInPage(browser, testInfo, technicianEmail, { serviceWorkers: 'allow' });
+  try {
+    await fay.goto(`/my-work/${wo.id}`);
+    await expect(fay.getByRole('heading', { level: 1, name: `Replace seal ${run}` })).toBeVisible();
+    // The app shell is cached by the service worker (B-76), so it loads without a network.
+    await fay.waitForFunction(() => navigator.serviceWorker.controller !== null);
+
+    await fay.context().setOffline(true);
+    await fay.getByRole('button', { name: 'Done as planned.' }).click();
+    await fay.getByRole('button', { name: 'Add note' }).click();
+    await expect(fay.getByText('Note added.')).toBeVisible();
+    await fay.getByLabel('Take photo').setInputFiles({
+      name: 'seal.png',
+      mimeType: 'image/png',
+      buffer: await photoFile(fay, '#3366cc'),
+    });
+    await expect(fay.getByText('Waiting to sync')).toBeVisible();
+
+    // The app is closed and opened again, still offline: the changes are still there.
+    await fay.reload();
+    await expect(fay.getByRole('heading', { level: 1, name: `Replace seal ${run}` })).toBeVisible();
+    await expect(fay.getByText('Waiting to sync')).toBeVisible();
+    await expect(
+      fay.getByRole('link', { name: 'Sync: offline · 2 changes waiting' }).first(),
+    ).toBeVisible();
+    expect(await timeline(page, wo.id)).toEqual([]);
+
+    await fay.context().setOffline(false);
+    await expect.poll(() => timeline(page, wo.id), { timeout: 20_000 }).toEqual(['note', 'photo']);
     await expect(fay.getByRole('link', { name: 'Sync: everything saved' }).first()).toBeVisible();
   } finally {
     await fay.context().close();
