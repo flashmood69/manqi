@@ -111,6 +111,21 @@ export function checkReadingTime(
 }
 
 /**
+ * Raw readings are kept this many days longer than ingestion accepts them (B-92), so a late
+ * reading near the edge always finds its whole hour and day still stored, and recomputing a
+ * rollup never shrinks it.
+ */
+export const RETENTION_MARGIN_DAYS = 2;
+
+/** Raw readings before this instant are deleted by `telemetry.retention` (B-92). */
+export function retentionCutoff(
+  now: Date,
+  settings: Pick<IotSettings, 'raw_retention_days'>,
+): Date {
+  return new Date(now.getTime() - (settings.raw_retention_days + RETENTION_MARGIN_DAYS) * DAY_MS);
+}
+
+/**
  * The newest reading per sensor that is in order, i.e. later than the sensor's latest stored
  * reading (`lastAt`, null before the first). Out-of-order readings are stored but do not
  * become the sensor's latest value (contracts/iot.md §1.4). Ties keep the first reading.

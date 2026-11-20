@@ -73,6 +73,7 @@ const ALL_MIGRATIONS = [
   '0017_push',
   '0018_sync_ops',
   '0019_telemetry',
+  '0020_rollup_pending',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -185,6 +186,7 @@ describe('0001_platform', () => {
       'request_routes_user_idx',
       'sensors_asset_key_key',
       'sensors_op_id_key',
+      'sensors_rollup_idx',
       'sensors_site_idx',
       'sessions_expires_idx',
       'sessions_token_hash_key',
@@ -2324,5 +2326,18 @@ describe('0019_telemetry', () => {
         .execute(),
     );
     expect(isForeignKeyViolation(unknown, 'reading_rollups_sensor_id_fkey')).toBe(true);
+  });
+});
+
+describe('0020_rollup_pending', () => {
+  test('sensors.rollup_from is empty by default and indexed only where set', async () => {
+    const site = await insertSite(fresh.db);
+    const asset = await insertAsset(fresh.db, { site_id: site.id });
+    const sensor = await insertSensor(fresh.db, { site_id: site.id, asset_id: asset.id });
+    expect(sensor.rollup_from).toBeNull();
+    const { rows } = await sql<{ indexdef: string }>`
+      select indexdef from pg_indexes where indexname = 'sensors_rollup_idx'
+    `.execute(fresh.db);
+    expect(rows[0]?.indexdef).toContain('WHERE (rollup_from IS NOT NULL)');
   });
 });

@@ -3,5 +3,6 @@
 import { lowStockJob } from './low-stock.ts';
 import { pmGenerateJob } from './pm-generate.ts';
 import type { Job } from './scheduler.ts';
+import { telemetryRetentionJob, telemetryRollupJob } from './telemetry.ts';
 
-export const JOBS: Job[] = [pmGenerateJob, lowStockJob];
+export const JOBS: Job[] = [pmGenerateJob, lowStockJob, telemetryRollupJob, telemetryRetentionJob];

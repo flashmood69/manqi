@@ -149,17 +149,32 @@ export async function ingest(
       inserted = result.rows;
     }
 
+    // One update per sensor that got readings, in id order: its rollups are stale from its
+    // earliest new reading on (B-92), and its newest in-order reading becomes the latest value.
     const lastAt = new Map(sensors.map((s) => [s.id, s.last_at]));
-    const latest = [...latestInOrder(inserted, lastAt).values()].sort((a, b) =>
-      a.sensor_id.localeCompare(b.sensor_id),
-    );
-    for (const reading of latest) {
-      // Guarded again in SQL: a concurrent call may have stored a newer reading meanwhile.
+    const latest = latestInOrder(inserted, lastAt);
+    const earliest = new Map<string, Date>();
+    for (const r of inserted) {
+      const seen = earliest.get(r.sensor_id);
+      if (!seen || r.at.getTime() < seen.getTime()) earliest.set(r.sensor_id, r.at);
+    }
+    for (const sensorId of [...earliest.keys()].sort()) {
+      const from = earliest.get(sensorId) as Date;
+      const newest = latest.get(sensorId);
+      // The latest value is guarded again in SQL: a concurrent call may have stored a newer one.
+      const newer = newest
+        ? sql<boolean>`(last_at is null or last_at < ${newest.at})`
+        : sql<boolean>`false`;
       await trx
         .updateTable('sensors')
-        .set({ last_value: reading.value, last_at: reading.at })
-        .where('id', '=', reading.sensor_id)
-        .where((eb) => eb.or([eb('last_at', 'is', null), eb('last_at', '<', reading.at)]))
+        .set({
+          rollup_from: sql<Date>`least(coalesce(rollup_from, ${from}), ${from})`,
+          last_value: sql<
+            number | null
+          >`case when ${newer} then ${newest?.value ?? null}::float8 else last_value end`,
+          last_at: sql<Date | null>`case when ${newer} then ${newest?.at ?? null}::timestamptz else last_at end`,
+        })
+        .where('id', '=', sensorId)
         .execute();
     }
 

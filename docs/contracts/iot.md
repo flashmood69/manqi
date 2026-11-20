@@ -250,4 +250,4 @@ The report never contains payloads or values beyond the identifiers above. It is
 
 ## 7. Retention
 
-Raw readings are kept `iot.raw_retention_days` (default 90). Hourly and daily rollups (min, max, sum, count per sensor) are computed by the `telemetry.rollup` job and kept forever (ARCHITECTURE §11, §12, PRD IOT-07).
+Raw readings are accepted for `iot.raw_retention_days` (default 90) and kept 2 days longer, so rollups always see whole hours and days. Hourly and daily rollups (min, max, sum, count per sensor) are computed by the `telemetry.rollup` job in UTC hours and UTC days, also for readings that arrive late, and kept forever (ARCHITECTURE §11, §12, PRD IOT-07).

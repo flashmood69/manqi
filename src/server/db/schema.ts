@@ -551,6 +551,8 @@ export type SensorsTable = {
   /** The newest in-order reading; both null until the first one. */
   last_value: WithDefault<number | null>;
   last_at: WithDefault<Date | null>;
+  /** Rollups are stale from this instant on; null when up to date (0020, B-92). */
+  rollup_from: WithDefault<Date | null>;
   version: WithDefault<number>;
   created_at: WithDefault<Date>;
   updated_at: WithDefault<Date>;

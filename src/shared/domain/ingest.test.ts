@@ -8,6 +8,8 @@ import {
   normalizeSensorKey,
   parseInstant,
   READING_REJECTIONS,
+  RETENTION_MARGIN_DAYS,
+  retentionCutoff,
 } from './ingest.ts';
 
 describe('identifiers (contracts/iot.md §1.1)', () => {
@@ -102,6 +104,22 @@ describe('checkReadingTime (B-07)', () => {
   test('the retention window comes from the settings', () => {
     const at = new Date('2026-11-18T12:00:00.000Z');
     expect(checkReadingTime(at, now, { raw_retention_days: 1 })).toBe('AT_TOO_OLD');
+  });
+});
+
+describe('retentionCutoff (B-92)', () => {
+  test('the retention window plus the margin, so accepted readings keep their whole day', () => {
+    const now = new Date('2026-11-20T12:00:00.000Z');
+    expect(retentionCutoff(now, DEFAULT_IOT_SETTINGS).toISOString()).toBe(
+      '2026-08-20T12:00:00.000Z',
+    );
+    expect(RETENTION_MARGIN_DAYS).toBe(2);
+    // The oldest accepted reading is 2 days younger than the cutoff.
+    const oldest = new Date(now.getTime() - 90 * 86_400_000);
+    expect(checkReadingTime(oldest, now, DEFAULT_IOT_SETTINGS)).toBeNull();
+    expect(oldest.getTime() - retentionCutoff(now, DEFAULT_IOT_SETTINGS).getTime()).toBe(
+      2 * 86_400_000,
+    );
   });
 });
 
