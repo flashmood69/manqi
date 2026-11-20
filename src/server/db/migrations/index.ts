@@ -20,6 +20,7 @@ import * as m0015 from './0015_low_stock.ts';
 import * as m0016 from './0016_notifications.ts';
 import * as m0017 from './0017_push.ts';
 import * as m0018 from './0018_sync_ops.ts';
+import * as m0019 from './0019_telemetry.ts';
 
 export const migrations: Record<string, Migration> = {
   '0001_platform': m0001,
@@ -40,4 +41,5 @@ export const migrations: Record<string, Migration> = {
   '0016_notifications': m0016,
   '0017_push': m0017,
   '0018_sync_ops': m0018,
+  '0019_telemetry': m0019,
 };

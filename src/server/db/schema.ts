@@ -18,6 +18,7 @@ import type {
 import type { PmIntervalUnit, PmRecurrence, PmTriggerType } from '../../shared/schemas/pm.ts';
 import type { RequestSource, RequestStatus } from '../../shared/schemas/requests.ts';
 import type { SyncOpError, SyncOpType, SyncStoredResult } from '../../shared/schemas/sync.ts';
+import type { RollupPeriod, SensorKind } from '../../shared/schemas/telemetry.ts';
 import type {
   ChecklistResult,
   WoEventType,
@@ -59,6 +60,9 @@ export type Database = {
   push_subscriptions: PushSubscriptionsTable;
   push_mutes: PushMutesTable;
   sync_ops: SyncOpsTable;
+  sensors: SensorsTable;
+  readings: ReadingsTable;
+  reading_rollups: ReadingRollupsTable;
 };
 
 export type SettingsTable = {
@@ -530,4 +534,44 @@ export type SyncOpsTable = {
   error: ColumnType<SyncOpError | null, string | null, string | null>;
   client_created_at: Date;
   processed_at: WithDefault<Date>;
+};
+
+/** Sensors configured on assets (0019, ARCHITECTURE §11, B-88). */
+export type SensorsTable = {
+  id: string;
+  op_id: WithDefault<string | null>;
+  /** The asset's site (composite foreign key). */
+  site_id: string;
+  asset_id: string;
+  /** Lower-case `[a-z0-9][a-z0-9_-]{0,31}`; unique per asset, archived rows included. */
+  sensor_key: string;
+  /** Free text, 1–16 characters, e.g. `°C`. */
+  unit: string;
+  kind: SensorKind;
+  /** The newest in-order reading; both null until the first one. */
+  last_value: WithDefault<number | null>;
+  last_at: WithDefault<Date | null>;
+  version: WithDefault<number>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+  archived_at: Date | null;
+};
+
+/** Raw readings; primary key `(sensor_id, at)`. Finite values only. */
+export type ReadingsTable = {
+  sensor_id: string;
+  at: Date;
+  value: number;
+};
+
+/** Hourly and daily aggregates; primary key `(sensor_id, period, bucket_at)`. */
+export type ReadingRollupsTable = {
+  sensor_id: string;
+  period: RollupPeriod;
+  /** The instant the bucket starts. */
+  bucket_at: Date;
+  min: number;
+  max: number;
+  sum: number;
+  count: number;
 };

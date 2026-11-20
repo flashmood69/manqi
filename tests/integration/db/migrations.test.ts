@@ -35,6 +35,7 @@ import {
   insertPushMute,
   insertPushSubscription,
   insertRequestRoute,
+  insertSensor,
   insertSession,
   insertSite,
   insertStockMovement,
@@ -71,6 +72,7 @@ const ALL_MIGRATIONS = [
   '0016_notifications',
   '0017_push',
   '0018_sync_ops',
+  '0019_telemetry',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -117,7 +119,10 @@ describe('0001_platform', () => {
       'pm_templates',
       'push_mutes',
       'push_subscriptions',
+      'reading_rollups',
+      'readings',
       'request_routes',
+      'sensors',
       'sessions',
       'settings',
       'sites',
@@ -176,7 +181,11 @@ describe('0001_platform', () => {
       'push_subscriptions_endpoint_key',
       'push_subscriptions_session_idx',
       'push_subscriptions_user_idx',
+      'readings_at_brin',
       'request_routes_user_idx',
+      'sensors_asset_key_key',
+      'sensors_op_id_key',
+      'sensors_site_idx',
       'sessions_expires_idx',
       'sessions_token_hash_key',
       'sessions_user_idx',
@@ -2103,5 +2112,217 @@ describe('0018_sync_ops', () => {
         .execute(),
     );
     expect(isForeignKeyViolation(unknownUser, 'sync_ops_user_id_fkey')).toBe(true);
+  });
+});
+
+describe('0019_telemetry', () => {
+  async function failure(insert: Promise<unknown>): Promise<unknown> {
+    return insert.then(
+      () => null,
+      (e: unknown) => e,
+    );
+  }
+
+  async function sensorSetup() {
+    const site = await insertSite(fresh.db);
+    const asset = await insertAsset(fresh.db, { site_id: site.id });
+    const sensor = await insertSensor(fresh.db, { site_id: site.id, asset_id: asset.id });
+    return { site, asset, sensor };
+  }
+
+  test('sensors: defaults; key unique per asset, archived included; op_id unique', async () => {
+    const { site, asset, sensor } = await sensorSetup();
+    expect(sensor).toMatchObject({
+      op_id: null,
+      unit: 'bar',
+      kind: 'gauge',
+      last_value: null,
+      last_at: null,
+      version: 1,
+      archived_at: null,
+    });
+    await fresh.db
+      .updateTable('sensors')
+      .set({ archived_at: FACTORY_NOW })
+      .where('id', '=', sensor.id)
+      .execute();
+    const sameKey = await failure(
+      insertSensor(fresh.db, {
+        site_id: site.id,
+        asset_id: asset.id,
+        sensor_key: sensor.sensor_key,
+      }),
+    );
+    expect(isUniqueViolation(sameKey, 'sensors_asset_key_key')).toBe(true);
+    // The same key on another asset is a different sensor.
+    const other = await insertAsset(fresh.db, { site_id: site.id });
+    await insertSensor(fresh.db, {
+      site_id: site.id,
+      asset_id: other.id,
+      sensor_key: sensor.sensor_key,
+    });
+
+    const opId = newId();
+    await insertSensor(fresh.db, { site_id: site.id, asset_id: asset.id, op_id: opId });
+    const sameOp = await failure(
+      insertSensor(fresh.db, { site_id: site.id, asset_id: asset.id, op_id: opId }),
+    );
+    expect(isUniqueViolation(sameOp, 'sensors_op_id_key')).toBe(true);
+  });
+
+  test('sensors: the asset must exist in the same site', async () => {
+    const { asset } = await sensorSetup();
+    const otherSite = await insertSite(fresh.db);
+    const wrongSite = await failure(
+      insertSensor(fresh.db, { site_id: otherSite.id, asset_id: asset.id }),
+    );
+    expect(isForeignKeyViolation(wrongSite, 'sensors_asset_fkey')).toBe(true);
+    const unknown = await failure(
+      insertSensor(fresh.db, { site_id: otherSite.id, asset_id: newId() }),
+    );
+    expect(isForeignKeyViolation(unknown, 'sensors_asset_fkey')).toBe(true);
+  });
+
+  test('sensors: key format, unit, kind and the latest reading are checked', async () => {
+    const { site, asset } = await sensorSetup();
+    const counter = await insertSensor(fresh.db, {
+      site_id: site.id,
+      asset_id: asset.id,
+      sensor_key: 'run_hours-2',
+      unit: '°C',
+      kind: 'counter',
+      last_value: 12.5,
+      last_at: FACTORY_NOW,
+    });
+    expect(counter).toMatchObject({ kind: 'counter', unit: '°C', last_value: 12.5 });
+    await insertSensor(fresh.db, {
+      site_id: site.id,
+      asset_id: asset.id,
+      sensor_key: 'a'.repeat(32),
+      unit: 'u'.repeat(16),
+    });
+
+    const checks: [Record<string, unknown>, string][] = [
+      [{ sensor_key: 'Pressure' }, 'sensors_key_check'],
+      [{ sensor_key: '_pressure' }, 'sensors_key_check'],
+      [{ sensor_key: 'a/b' }, 'sensors_key_check'],
+      [{ sensor_key: '' }, 'sensors_key_check'],
+      [{ sensor_key: 'a'.repeat(33) }, 'sensors_key_check'],
+      [{ unit: '' }, 'sensors_unit_check'],
+      [{ unit: ' bar' }, 'sensors_unit_check'],
+      [{ unit: 'u'.repeat(17) }, 'sensors_unit_check'],
+      [{ kind: 'meter' }, 'sensors_kind_check'],
+      [{ last_value: 1 }, 'sensors_last_check'],
+      [{ last_at: FACTORY_NOW }, 'sensors_last_check'],
+      [{ last_value: Number.NaN, last_at: FACTORY_NOW }, 'sensors_last_check'],
+      [{ last_value: Number.POSITIVE_INFINITY, last_at: FACTORY_NOW }, 'sensors_last_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(
+        insertSensor(fresh.db, { site_id: site.id, asset_id: asset.id, ...overrides } as never),
+      );
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+  });
+
+  test('readings: one value per sensor and instant, milliseconds kept; finite values only', async () => {
+    const { sensor } = await sensorSetup();
+    const at = new Date('2026-11-20T10:00:00.123Z');
+    await fresh.db
+      .insertInto('readings')
+      .values({ sensor_id: sensor.id, at, value: 4.2 })
+      .execute();
+    // A duplicate is ignored as ingestion does it: the first value wins.
+    const dup = await fresh.db
+      .insertInto('readings')
+      .values({ sensor_id: sensor.id, at, value: 9.9 })
+      .onConflict((oc) => oc.columns(['sensor_id', 'at']).doNothing())
+      .executeTakeFirst();
+    expect(dup.numInsertedOrUpdatedRows).toBe(0n);
+    const rows = await fresh.db
+      .selectFrom('readings')
+      .selectAll()
+      .where('sensor_id', '=', sensor.id)
+      .execute();
+    expect(rows).toEqual([{ sensor_id: sensor.id, at, value: 4.2 }]);
+
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const err = await failure(
+        fresh.db
+          .insertInto('readings')
+          .values({ sensor_id: sensor.id, at: new Date('2026-11-20T10:01:00Z'), value })
+          .execute(),
+      );
+      expect(isCheckViolation(err, 'readings_value_check'), String(value)).toBe(true);
+    }
+    const unknown = await failure(
+      fresh.db.insertInto('readings').values({ sensor_id: newId(), at, value: 1 }).execute(),
+    );
+    expect(isForeignKeyViolation(unknown, 'readings_sensor_id_fkey')).toBe(true);
+  });
+
+  test('reading_rollups: one row per sensor, period and bucket; consistent aggregates', async () => {
+    const { sensor } = await sensorSetup();
+    const base = {
+      sensor_id: sensor.id,
+      period: 'hour' as const,
+      bucket_at: new Date('2026-11-20T10:00:00Z'),
+      min: 1,
+      max: 3,
+      sum: 6,
+      count: 3,
+    };
+    await fresh.db.insertInto('reading_rollups').values(base).execute();
+    await fresh.db
+      .insertInto('reading_rollups')
+      .values({ ...base, period: 'day' })
+      .execute();
+    // Recomputing a bucket replaces it, as the rollup job does.
+    await fresh.db
+      .insertInto('reading_rollups')
+      .values({ ...base, max: 5, sum: 11, count: 4 })
+      .onConflict((oc) =>
+        oc.columns(['sensor_id', 'period', 'bucket_at']).doUpdateSet((eb) => ({
+          min: eb.ref('excluded.min'),
+          max: eb.ref('excluded.max'),
+          sum: eb.ref('excluded.sum'),
+          count: eb.ref('excluded.count'),
+        })),
+      )
+      .execute();
+    const rows = await fresh.db
+      .selectFrom('reading_rollups')
+      .selectAll()
+      .where('sensor_id', '=', sensor.id)
+      .orderBy('period')
+      .execute();
+    expect(rows).toEqual([
+      { ...base, period: 'day' },
+      { ...base, max: 5, sum: 11, count: 4 },
+    ]);
+
+    const checks: [Record<string, unknown>, string][] = [
+      [{ period: 'week' }, 'reading_rollups_period_check'],
+      [{ count: 0 }, 'reading_rollups_values_check'],
+      [{ min: 4, max: 3 }, 'reading_rollups_values_check'],
+      [{ sum: Number.NaN }, 'reading_rollups_values_check'],
+      [{ max: Number.POSITIVE_INFINITY }, 'reading_rollups_values_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(
+        fresh.db
+          .insertInto('reading_rollups')
+          .values({ ...base, bucket_at: new Date('2026-11-20T11:00:00Z'), ...overrides } as never)
+          .execute(),
+      );
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+    const unknown = await failure(
+      fresh.db
+        .insertInto('reading_rollups')
+        .values({ ...base, sensor_id: newId() })
+        .execute(),
+    );
+    expect(isForeignKeyViolation(unknown, 'reading_rollups_sensor_id_fkey')).toBe(true);
   });
 });

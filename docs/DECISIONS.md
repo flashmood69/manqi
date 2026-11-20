@@ -988,3 +988,15 @@ Settles what B-07 and ARCHITECTURE §11 left open, for the M12 contract [contrac
 12. **No audit:** readings write no `audit_events` and send no real-time events (B-66).
 
 Smaller details written into the contract: on the `<prefix>/<ASSET-CODE>` topic the JSON object may omit `asset`, and if present it must name the topic's asset; plain MQTT payloads are decimal numbers in text.
+
+### B-88 Telemetry tables — Proposed (2026-11-20; points 1–2 decided by the developer)
+
+Migration `0019_telemetry` (ARCHITECTURE §7, §11). Points 1 and 2 were put to the developer; the rest follows ARCHITECTURE §6 and the contract (B-87).
+
+1. **Unit is free text** (`sensors.unit`, 1–16 characters, no surrounding spaces, e.g. `bar`, `°C`, `mm/s`), not a `unit` lookup: lookup codes cannot hold `°C`, and sensor units would otherwise appear in the parts' unit picker.
+2. **No sensor name.** A sensor is shown by its key; a name can be added later with a migration.
+3. **Sensors carry `site_id`** with a composite foreign key `(asset_id, site_id)` → assets, like other site-owned tables, so lists and ingest filter by site directly. An asset's site is fixed (B-33).
+4. **A sensor key is unique per asset, archived sensors included.** Readings keep their meaning; an archived sensor is restored rather than created again. Sensors are archived, never deleted.
+5. **Readings are three columns** (`sensor_id`, `at`, `value`), primary key `(sensor_id, at)`, no id: it is the largest table. Values must be finite (a `CHECK`, since `double precision` accepts NaN and infinities). Time is kept to the millisecond by the application (B-87).
+6. **One BRIN index on `readings.at`** serves the rollup job (recent hours, all sensors) and the retention job (old rows, all sensors). BRIN is built into PostgreSQL (not an extension) and costs almost nothing on insert; readings arrive roughly in time order. Reads per sensor use the primary key.
+7. **Rollups** have `period` = `hour`/`day` and `bucket_at` = the instant the bucket starts; primary key `(sensor_id, period, bucket_at)`, recomputed with `ON CONFLICT DO UPDATE`. Whether daily buckets follow UTC days or the site's days is decided with the `telemetry.rollup` job; the columns hold either.

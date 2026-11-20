@@ -23,6 +23,7 @@ import type {
   PushMutesTable,
   PushSubscriptionsTable,
   RequestRoutesTable,
+  SensorsTable,
   SessionsTable,
   SettingsTable,
   SitesTable,
@@ -546,6 +547,27 @@ export async function insertPushMute(
   return db
     .insertInto('push_mutes')
     .values({ kind: 'low_stock', created_at: FACTORY_NOW, ...values })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+/** A gauge in bar with a unique key, on an asset of the given site. */
+export async function insertSensor(
+  db: Db,
+  values: Pick<Insertable<SensorsTable>, 'site_id' | 'asset_id'> &
+    Partial<Insertable<SensorsTable>>,
+): Promise<Selectable<SensorsTable>> {
+  return db
+    .insertInto('sensors')
+    .values({
+      id: newId(),
+      sensor_key: `s${unique().toLowerCase()}`,
+      unit: 'bar',
+      kind: 'gauge',
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...values,
+    })
     .returningAll()
     .executeTakeFirstOrThrow();
 }
