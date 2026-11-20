@@ -2,6 +2,7 @@
 // B-89): enumerations, API types and request schemas.
 
 import { z } from 'zod';
+import { SERIES_RANGES, type SeriesPoint, type SeriesRange } from '../domain/telemetry.ts';
 import { exportFormatSchema, listQuerySchema, versionSchema } from './common.ts';
 
 /** A gauge is a level (pressure, temperature); a counter only grows (hours run, strokes). */
@@ -84,3 +85,20 @@ export type UpdateSensor = z.infer<typeof updateSensorSchema>;
 
 /** The columns of the sensor CSV import and export (B-89). */
 export const SENSOR_COLUMNS = ['asset', 'sensor_key', 'unit', 'kind'] as const;
+
+/** `GET /sensors/:id/readings`: the history of one sensor for a chart range (B-93). */
+export const sensorReadingsQuerySchema = z.object({
+  range: z.enum(SERIES_RANGES).default('24h'),
+});
+
+export type { SeriesPoint, SeriesRange };
+
+/** One point per minute (24 h), UTC hour (7 d) or UTC day (90 d), oldest first. */
+export type SensorSeries = {
+  sensor_id: string;
+  unit: string;
+  range: SeriesRange;
+  from: string;
+  to: string;
+  points: SeriesPoint[];
+};

@@ -136,6 +136,7 @@ const ACCESS: Record<string, Access> = {
   'POST /api/v1/sensors/:id/archive': ADMIN_MANAGER,
   'POST /api/v1/sensors/:id/restore': ADMIN_MANAGER,
   'GET /api/v1/assets/:id/sensors': STAFF,
+  'GET /api/v1/sensors/:id/readings': STAFF,
   'POST /api/v1/assets/:id/sensors': ADMIN_MANAGER,
   'POST /api/v1/parts/:id/movements': ADMIN_MANAGER,
   'GET /api/v1/work-orders/:id/parts': STAFF,

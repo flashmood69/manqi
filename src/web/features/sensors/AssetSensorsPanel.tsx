@@ -1,15 +1,25 @@
 // The asset page's Sensors panel (PRD IOT-01, IOT-02, IOT-06; DECISIONS B-88, B-89): the
-// sensors configured on the asset with their latest reading. Admins and Managers of the site
-// add sensors, change unit and kind while a sensor has no readings, and archive or restore.
-// Charts of the readings are added by a later M12 task.
+// sensors configured on the asset with their latest reading and a chart of the last 24 hours,
+// 7 days or 90 days (B-93), refreshed every minute. Admins and Managers of the site add
+// sensors, change unit and kind while a sensor has no readings, and archive or restore.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, lazy, Suspense, useState } from 'react';
 import { can } from '../../../shared/domain/permissions.ts';
+import {
+  SERIES_RANGES,
+  type SeriesRange,
+  summarizeSeries,
+} from '../../../shared/domain/telemetry.ts';
 import { t } from '../../../shared/i18n/index.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { ListResponse } from '../../../shared/schemas/common.ts';
-import { SENSOR_KINDS, type Sensor, type SensorKind } from '../../../shared/schemas/telemetry.ts';
+import {
+  SENSOR_KINDS,
+  type Sensor,
+  type SensorKind,
+  type SensorSeries,
+} from '../../../shared/schemas/telemetry.ts';
 import { saveErrorMessage } from '../../admin/errors.ts';
 import { Button } from '../../components/ui/button.tsx';
 import {
@@ -28,6 +38,71 @@ import { SELECT_CLASS } from '../assets/common.tsx';
 export const SENSORS_KEY = ['sensors'] as const;
 
 type PanelAsset = { id: string; site_id: string; code: string; archived: boolean };
+
+/** Latest values and charts refresh this often while the page is open (B-93). */
+const REFRESH_MS = 60_000;
+
+// recharts is downloaded only when a chart is shown (B-93: keeps the PWA's first load small).
+const SeriesChart = lazy(() => import('./SeriesChart.tsx'));
+
+const RANGE_LABEL: Record<
+  SeriesRange,
+  'sensors.range.24h' | 'sensors.range.7d' | 'sensors.range.90d'
+> = {
+  '24h': 'sensors.range.24h',
+  '7d': 'sensors.range.7d',
+  '90d': 'sensors.range.90d',
+};
+
+function SensorHistory({
+  sensor,
+  range,
+  timeZone,
+}: {
+  sensor: Sensor;
+  range: SeriesRange;
+  timeZone: string;
+}) {
+  const series = useQuery({
+    queryKey: [...SENSORS_KEY, 'readings', sensor.id, range],
+    queryFn: () => api<SensorSeries>(`/sensors/${sensor.id}/readings?range=${range}`),
+    refetchInterval: REFRESH_MS,
+  });
+  if (series.isError) {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {t('common.load_error')}
+      </p>
+    );
+  }
+  if (!series.data) return <p className="text-sm text-muted-foreground">{t('common.loading')}</p>;
+  const summary = summarizeSeries(series.data.points);
+  if (!summary) return <p className="text-sm text-muted-foreground">{t('sensors.no_history')}</p>;
+  return (
+    <figure className="grid gap-1">
+      <Suspense fallback={<div className="h-40" />}>
+        <SeriesChart
+          points={series.data.points}
+          range={range}
+          from={series.data.from}
+          to={series.data.to}
+          unit={sensor.unit}
+          timeZone={timeZone}
+        />
+      </Suspense>
+      <figcaption className="text-sm text-muted-foreground">
+        {t('sensors.summary', {
+          range: t(RANGE_LABEL[range]),
+          min: formatNumber(summary.min),
+          avg: formatNumber(Number(summary.avg.toPrecision(4))),
+          max: formatNumber(summary.max),
+          unit: sensor.unit,
+          count: summary.count,
+        })}
+      </figcaption>
+    </figure>
+  );
+}
 
 export function sensorsError(err: unknown): string {
   if (err instanceof ApiError && err.code === 'SENSOR_HAS_READINGS') {
@@ -175,10 +250,12 @@ export function AssetSensorsPanel({ asset, timeZone }: { asset: PanelAsset; time
   const [showArchived, setShowArchived] = useState(false);
   const [dialog, setDialog] = useState<{ sensor: Sensor | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [range, setRange] = useState<SeriesRange>('24h');
   const path = `/assets/${asset.id}/sensors${showArchived ? '?include_archived=true' : ''}`;
   const list = useQuery({
     queryKey: [...SENSORS_KEY, 'asset', asset.id, showArchived],
     queryFn: () => api<ListResponse<Sensor>>(path),
+    refetchInterval: REFRESH_MS,
   });
   const archive = useMutation({
     mutationFn: ({ sensor, archived }: { sensor: Sensor; archived: boolean }) =>
@@ -215,6 +292,26 @@ export function AssetSensorsPanel({ asset, timeZone }: { asset: PanelAsset; time
         />
         {t('common.show_archived')}
       </label>
+      {items.length > 0 && (
+        <fieldset className="mt-3 flex flex-wrap items-center gap-2">
+          <legend className="sr-only">{t('sensors.range')}</legend>
+          <span aria-hidden="true" className="text-sm font-medium">
+            {t('sensors.range')}
+          </span>
+          {SERIES_RANGES.map((r) => (
+            <Button
+              key={r}
+              type="button"
+              size="sm"
+              variant={r === range ? 'default' : 'outline'}
+              aria-pressed={r === range}
+              onClick={() => setRange(r)}
+            >
+              {t(RANGE_LABEL[r])}
+            </Button>
+          ))}
+        </fieldset>
+      )}
       {error && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           {error}
@@ -229,44 +326,47 @@ export function AssetSensorsPanel({ asset, timeZone }: { asset: PanelAsset; time
         <p className="mt-2 text-muted-foreground">{t('sensors.asset_empty')}</p>
       )}
       {items.length > 0 && (
-        <ul className="mt-2 grid gap-2">
+        <ul className="mt-2 grid gap-6">
           {items.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-mono">{s.sensor_key}</span>
-                <span className="text-muted-foreground">
-                  {s.unit} · {t(`sensors.kind.${s.kind}`)}
+            <li key={s.id} className="grid gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-mono">{s.sensor_key}</span>
+                  <span className="text-muted-foreground">
+                    {s.unit} · {t(`sensors.kind.${s.kind}`)}
+                  </span>
+                  <span>
+                    {s.last_value !== null && s.last_at !== null
+                      ? `${t('sensors.latest')}: ${formatNumber(s.last_value)} ${s.unit}, ${formatInstant(s.last_at, timeZone)}`
+                      : t('sensors.no_readings')}
+                  </span>
+                  {s.archived_at && (
+                    <span className="text-muted-foreground">{t('common.archived')}</span>
+                  )}
                 </span>
-                <span>
-                  {s.last_value !== null && s.last_at !== null
-                    ? `${t('sensors.latest')}: ${formatNumber(s.last_value)} ${s.unit}, ${formatInstant(s.last_at, timeZone)}`
-                    : t('sensors.no_readings')}
-                </span>
-                {s.archived_at && (
-                  <span className="text-muted-foreground">{t('common.archived')}</span>
+                {manage && (
+                  <span className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setDialog({ sensor: s })}
+                      aria-label={`${t('common.edit')} ${s.sensor_key}`}
+                    >
+                      {t('common.edit')}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={archive.isPending}
+                      onClick={() => archive.mutate({ sensor: s, archived: !s.archived_at })}
+                      aria-label={`${s.archived_at ? t('common.restore') : t('common.archive')} ${s.sensor_key}`}
+                    >
+                      {s.archived_at ? t('common.restore') : t('common.archive')}
+                    </Button>
+                  </span>
                 )}
-              </span>
-              {manage && (
-                <span className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setDialog({ sensor: s })}
-                    aria-label={`${t('common.edit')} ${s.sensor_key}`}
-                  >
-                    {t('common.edit')}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={archive.isPending}
-                    onClick={() => archive.mutate({ sensor: s, archived: !s.archived_at })}
-                    aria-label={`${s.archived_at ? t('common.restore') : t('common.archive')} ${s.sensor_key}`}
-                  >
-                    {s.archived_at ? t('common.restore') : t('common.archive')}
-                  </Button>
-                </span>
-              )}
+              </div>
+              <SensorHistory sensor={s} range={range} timeZone={timeZone} />
             </li>
           ))}
         </ul>

@@ -6,6 +6,7 @@
 
 import { type Selectable, sql } from 'kysely';
 import { can } from '../../../shared/domain/permissions.ts';
+import { type SeriesRange, seriesWindow } from '../../../shared/domain/telemetry.ts';
 import { AppError } from '../../../shared/errors.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { SessionUser } from '../../../shared/schemas/auth.ts';
@@ -14,6 +15,7 @@ import type {
   CreateSensor,
   Sensor,
   SensorListQuery,
+  SensorSeries,
   UpdateSensor,
 } from '../../../shared/schemas/telemetry.ts';
 import { audit, userActor } from '../../audit.ts';
@@ -326,4 +328,55 @@ export async function setSensorArchived(
     );
     return readSensor(trx, id);
   });
+}
+
+/**
+ * A sensor's history for a chart (B-93): raw readings grouped per minute for 24 h, the hourly
+ * rollups for 7 d, the daily rollups for 90 d — one point shape for all, oldest first. Staff of
+ * the sensor's site read it, archived sensors included; others get 404.
+ */
+export async function sensorSeries(
+  ctx: SensorsContext,
+  id: string,
+  range: SeriesRange,
+): Promise<SensorSeries> {
+  const sensor = await ctx.db
+    .selectFrom('sensors')
+    .select(['id', 'site_id', 'unit'])
+    .where('id', '=', id)
+    .executeTakeFirst();
+  if (!sensor || !can(ctx.user, 'sensors.view', { site_id: sensor.site_id })) throw notFound(id);
+  const window = seriesWindow(range, ctx.now);
+  type Row = { at: Date; min: number; max: number; avg: number; count: number };
+  const { rows } =
+    window.source === 'minute'
+      ? await sql<Row>`
+          select date_bin('1 minute', at, timestamptz '2000-01-01T00:00:00Z') as at,
+                 min(value) as min, max(value) as max, avg(value) as avg, count(*)::int as count
+          from readings
+          where sensor_id = ${id} and at > ${window.from} and at <= ${window.to}
+          group by 1
+          order by 1
+        `.execute(ctx.db)
+      : await sql<Row>`
+          select bucket_at as at, min, max, sum / count as avg, count
+          from reading_rollups
+          where sensor_id = ${id} and period = ${window.source}
+            and bucket_at >= ${window.from} and bucket_at <= ${window.to}
+          order by bucket_at
+        `.execute(ctx.db);
+  return {
+    sensor_id: sensor.id,
+    unit: sensor.unit,
+    range,
+    from: window.from.toISOString(),
+    to: window.to.toISOString(),
+    points: rows.map((r) => ({
+      at: r.at.toISOString(),
+      min: r.min,
+      max: r.max,
+      avg: r.avg,
+      count: r.count,
+    })),
+  };
 }

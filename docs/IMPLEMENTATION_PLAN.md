@@ -242,7 +242,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] REST ingest with API-key auth, validation, per-key rate limit, per-key error report, duplicate-ignore.
 - [x] MQTT: embedded Aedes (auth by API key, topic ACL by site) and external-broker client mode; both feed the same ingest function.
 - [x] `telemetry.rollup` and `telemetry.retention` jobs (chunked deletes).
-- [ ] Asset sensor panel: latest values, 24 h/7 d/90 d charts (raw or rollups by range).
+- [x] Asset sensor panel: latest values, 24 h/7 d/90 d charts (raw or rollups by range).
 - [ ] Contract tests for valid/invalid REST and MQTT messages; integration test with a real MQTT client against the embedded broker.
 
 **Done when:** a sample publisher script (`scripts/simulate-sensors.ts`) streams to both REST and MQTT; readings and rollups are correct.

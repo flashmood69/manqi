@@ -11,6 +11,7 @@ import {
   createSensorSchema,
   SENSOR_COLUMNS,
   sensorListQuerySchema,
+  sensorReadingsQuerySchema,
   updateSensorSchema,
 } from '../../../shared/schemas/telemetry.ts';
 import type { Db } from '../../db/connection.ts';
@@ -23,6 +24,7 @@ import {
   createSensor,
   listAssetSensors,
   listSensors,
+  sensorSeries,
   setSensorArchived,
   updateSensor,
 } from './service.ts';
@@ -75,6 +77,14 @@ export async function sensorsRoutes(app: FastifyInstance, options: { db: Db }): 
     const user = authorize(request, 'sensors.manage');
     const { id } = idParamsSchema.parse(request.params);
     return setSensorArchived({ db, now: request.now, user }, id, false);
+  });
+
+  // A sensor's history for the asset page's charts (B-93).
+  app.get('/sensors/:id/readings', async (request) => {
+    const user = authorize(request, 'sensors.view');
+    const { id } = idParamsSchema.parse(request.params);
+    const { range } = sensorReadingsQuerySchema.parse(request.query);
+    return sensorSeries({ db, now: request.now, user }, id, range);
   });
 
   app.get('/assets/:id/sensors', async (request) => {

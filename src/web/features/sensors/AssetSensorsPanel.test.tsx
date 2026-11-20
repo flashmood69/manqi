@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { SeriesPoint } from '../../../shared/domain/telemetry.ts';
 import type { Sensor } from '../../../shared/schemas/telemetry.ts';
 import { apiError, type FakeRequest, json, renderApp } from '../../testing.tsx';
 import { assetServer, HALL, PRESS } from '../assets/fake.ts';
@@ -9,6 +10,15 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+// jsdom cannot measure a chart; the chart's props are what matters here (B-93).
+vi.mock('./SeriesChart.tsx', () => ({
+  default: (props: { points: unknown[]; range: string }) => (
+    <div data-testid="chart">
+      {props.range}: {props.points.length} points
+    </div>
+  ),
+}));
 
 function sensor(overrides: Partial<Sensor>): Sensor {
   return {
@@ -39,11 +49,15 @@ const TEMP = sensor({
 });
 const AMPS = sensor({ sensor_key: 'amps', unit: 'A', kind: 'counter' });
 
+/** History per sensor id and range; none: an empty period. */
+type Histories = Record<string, Partial<Record<string, SeriesPoint[]>>>;
+
 /** Serves the asset page with `sensors`; `onSensorWrite` answers sensor writes. */
 function serve(
   role: 'technician' | 'manager',
   sensors: Sensor[],
   onSensorWrite: (req: FakeRequest) => Response = (req) => json(req.body, 201),
+  histories: Histories = {},
 ) {
   return assetServer(role, [structuredClone(HALL), structuredClone(PRESS)], {
     onWrite: (req) => {
@@ -52,6 +66,19 @@ function serve(
         const all = url.searchParams.get('include_archived') === 'true';
         const items = sensors.filter((s) => all || !s.archived_at);
         return json({ items, total: items.length });
+      }
+      const readings = url.pathname.match(/^\/api\/v1\/sensors\/([^/]+)\/readings$/);
+      if (req.method === 'GET' && readings) {
+        const id = readings[1] as string;
+        const range = url.searchParams.get('range') ?? '24h';
+        return json({
+          sensor_id: id,
+          unit: 'x',
+          range,
+          from: '',
+          to: '',
+          points: histories[id]?.[range] ?? [],
+        });
       }
       if (req.method !== 'GET' && /sensors/.test(url.pathname)) return onSensorWrite(req);
       return undefined;
@@ -156,5 +183,62 @@ describe('Asset sensors panel', () => {
     await waitFor(() =>
       expect(requests.some((r) => r.url === `/api/v1/sensors/${AMPS.id}/archive`)).toBe(true),
     );
+  });
+});
+
+describe('Asset sensors panel › history (B-93)', () => {
+  const point = (at: string, min: number, max: number, avg: number, count: number) => ({
+    at,
+    min,
+    max,
+    avg,
+    count,
+  });
+
+  test('a chart and a text summary per sensor; the period switch changes every chart', async () => {
+    const requests = serve('technician', [TEMP], undefined, {
+      [TEMP.id]: {
+        '24h': [
+          point('2026-11-20T08:00:00.000Z', 60, 60, 60, 1),
+          point('2026-11-20T08:01:00.000Z', 58, 64, 61, 3),
+        ],
+        '7d': [point('2026-11-19T00:00:00.000Z', 40, 80, 55.5, 1)],
+      },
+    });
+    renderApp(`/assets/${PRESS.id}`);
+    const section = await panel();
+    expect(await within(section).findByTestId('chart')).toBeTruthy();
+    expect(within(section).getByTestId('chart').textContent).toBe('24h: 2 points');
+    expect(
+      within(section).getByText(
+        'Last 24 hours: min 58 °C, average 60.75 °C, max 64 °C (4 readings).',
+      ),
+    ).toBeTruthy();
+    const day = within(section).getByRole('button', { name: '24 hours' });
+    expect(day.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(within(section).getByRole('button', { name: '7 days' }));
+    expect(
+      await within(section).findByText(
+        'Last 7 days: min 40 °C, average 55.5 °C, max 80 °C (1 reading).',
+      ),
+    ).toBeTruthy();
+    expect(
+      within(section).getByRole('button', { name: '7 days' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(requests.some((r) => r.url === `/api/v1/sensors/${TEMP.id}/readings?range=7d`)).toBe(
+      true,
+    );
+
+    fireEvent.click(within(section).getByRole('button', { name: '90 days' }));
+    expect(await within(section).findByText('No readings in this period.')).toBeTruthy();
+  });
+
+  test('no period switch without sensors', async () => {
+    serve('technician', []);
+    renderApp(`/assets/${PRESS.id}`);
+    const section = await panel();
+    await within(section).findByText('No sensors are configured on this asset.');
+    expect(within(section).queryByRole('button', { name: '24 hours' })).toBeNull();
   });
 });

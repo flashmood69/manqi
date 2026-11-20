@@ -1065,3 +1065,20 @@ Implements the M12 jobs task (`src/server/jobs/telemetry.ts`, migration `0020_ro
 3. **Retention keeps a 2-day margin** (`RETENTION_MARGIN_DAYS`, `retentionCutoff()`): raw readings older than `iot.raw_retention_days` + 2 days are deleted, while ingestion refuses anything older than `iot.raw_retention_days`. A late reading near the edge therefore finds its whole hour and day stored, and recomputing a bucket never shrinks it. Readings that a still-pending rollup needs (`rollup_from <= at`) are not deleted.
 4. **No new settings:** 10,000 rows per delete statement (each its own short statement through the BRIN index on `at`, until one deletes fewer), rollup every 5 minutes, retention daily.
 5. **No audit and no live events** for rollups or deletions: derived and expired measurements, not business changes. The jobs log counts only.
+
+### B-93 Sensor history on the asset page — Proposed (2026-11-20; points 1–8 approved by the developer)
+
+Implements the M12 sensor panel task (`GET /api/v1/sensors/:id/readings`, `src/shared/domain/telemetry.ts`, `src/web/features/sensors/SeriesChart.tsx`). The eight points below were put to the developer before coding and approved as written.
+
+1. **`recharts` 3.11.0** (ARCHITECTURE §3.2) draws the charts. Its tree (44 packages with peers, incl. Redux Toolkit, Immer and `victory-vendor`, "MIT AND ISC AND BSD-3-Clause") is all on the allowed list (checked 2026-11-20). The chart is loaded lazily (`React.lazy`): its chunk (about 120 KB gzipped) is fetched only when a sensor with history is shown, so the PWA's first load is unchanged (B-12). The service worker still caches it with the other built files after the first load (B-76).
+2. **One point shape for every range:** `{ at, min, max, avg, count }`. 24 h groups the raw readings per minute (`date_bin`), so at the advised one reading per minute it is the raw data and faster senders are capped at 1,440 points.
+3. **7 d and 90 d read the rollups** (B-92) and so trail the rollup job by up to 5 minutes; the 24 h view is always current.
+4. **Windows** (`seriesWindow()`): 24 h = the last 24 hours; 7 d = the last 168 UTC hours including the current one; 90 d = the last 90 UTC days including today. The chart's time axis always spans the whole window (also where there is no data), with 7 evenly spaced labels in the site's time zone.
+5. **Refresh:** the sensor list (latest values) and the charts refetch every 60 seconds while the asset page is open; readings send no live events (B-90).
+6. **Archived sensors** show their history too (with *Show archived*).
+7. **No export of readings** in this task (B-10 covers list views).
+8. **Empty periods** say "No readings in this period." instead of drawing an empty chart.
+
+- **Screen:** one *Period* switch (24 hours / 7 days / 90 days, `aria-pressed`) for all charts of the panel. Per sensor, the average as a line and the min–max range as a band; the chart is decorative for screen readers (`aria-hidden`), and the caption under it says the same in words: "Last 7 days: min 50.5 °C, average 60.08 °C, max 69.5 °C (1,005 readings)." (B-13; the average weighted by counts, 4 significant digits).
+- **Access:** `sensors.view` with the sensor's site (others `404`); requesters `403`.
+- Checked in a browser against a throwaway database with a week of readings (2026-11-20): all three ranges render; the axis labels and the average's rounding were corrected after that look.

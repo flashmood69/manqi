@@ -1016,6 +1016,15 @@
   "import.what_sensors": "sensors",
   "import.sensors_columns": "Columns: asset (an asset code), sensor_key, unit, kind (gauge or counter). An existing asset and key update that sensor. A sensor with readings keeps its unit and kind.",
   "sensors.files": "Sensors",
+  "sensors.range": "Period",
+  "sensors.range.24h": "24 hours",
+  "sensors.range.7d": "7 days",
+  "sensors.range.90d": "90 days",
+  "sensors.no_history": "No readings in this period.",
+  "sensors.summary": {
+    "one": "Last {range}: min {min} {unit}, average {avg} {unit}, max {max} {unit} ({count} reading).",
+    "other": "Last {range}: min {min} {unit}, average {avg} {unit}, max {max} {unit} ({count} readings)."
+  },
   "notifications.title": "Notifications",
   "notifications.bell": "Notifications",
   "notifications.bell_unread": "Notifications: {count} unread",
