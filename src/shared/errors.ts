@@ -43,6 +43,10 @@ export const ERROR_STATUS = {
   HAS_ACTIVE_CHILDREN: 409,
   /** An asset under an archived parent cannot be restored (B-33). */
   PARENT_ARCHIVED: 409,
+  /** An archived asset takes no new sensors (B-89). */
+  ASSET_ARCHIVED: 409,
+  /** A sensor with readings keeps its unit and kind: its history is in them (B-89). */
+  SENSOR_HAS_READINGS: 409,
   /** First-run setup was already done (a user exists). */
   SETUP_COMPLETE: 409,
   /** An admin may not disable their own account or change their own role (B-22). */

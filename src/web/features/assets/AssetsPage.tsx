@@ -28,6 +28,7 @@ import {
 } from '../../components/ui/table.tsx';
 import { api } from '../../lib/api.ts';
 import { useSession } from '../../session.tsx';
+import { SENSORS_KEY } from '../sensors/AssetSensorsPanel.tsx';
 import { AssetFormDialog } from './AssetFormDialog.tsx';
 import {
   ASSETS_KEY,
@@ -40,6 +41,9 @@ import {
   useSites,
 } from './common.tsx';
 import { PrintLabelsDialog } from './PrintLabelsDialog.tsx';
+
+/** Every sensor of the user's sites, archived too: the sensor import's template (B-89). */
+const SENSORS_EXPORT = '/sensors?include_archived=true';
 
 const PAGE_SIZE = 50;
 /** Children shown per tree level; a larger level shows a note and a link to the list. */
@@ -94,7 +98,7 @@ function AssetList() {
   const { user } = useSession();
   const [params, setParams] = useSearchParams();
   const [printing, setPrinting] = useState(false);
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<'assets' | 'sensors' | null>(null);
   const queryClient = useQueryClient();
   const sites = useSites();
   const types = useAssetTypes();
@@ -250,20 +254,44 @@ function AssetList() {
           </Button>
         )}
         {can(user, 'assets.manage') && (
-          <Button variant="outline" onClick={() => setImporting(true)}>
+          <Button variant="outline" onClick={() => setImporting('assets')}>
             {t('import.button')}
           </Button>
         )}
         <ExportButtons path={`/assets?${labelFilters(query)}`} />
       </div>
-      {importing && (
+      {can(user, 'sensors.view') && (
+        <fieldset className="mt-3 flex flex-wrap items-center gap-2">
+          <legend className="sr-only">{t('sensors.files')}</legend>
+          <span aria-hidden="true" className="text-sm font-medium">
+            {t('sensors.files')}
+          </span>
+          {can(user, 'sensors.manage') && (
+            <Button variant="outline" size="sm" onClick={() => setImporting('sensors')}>
+              {t('import.button')}
+            </Button>
+          )}
+          <ExportButtons path={SENSORS_EXPORT} />
+        </fieldset>
+      )}
+      {importing === 'assets' && (
         <ImportDialog
           what={t('import.what_assets')}
           columns={t('import.assets_columns')}
           endpoint="/assets/import"
           templatePath={`/assets?${labelFilters(query)}`}
           onImported={() => void queryClient.invalidateQueries({ queryKey: ASSETS_KEY })}
-          onClose={() => setImporting(false)}
+          onClose={() => setImporting(null)}
+        />
+      )}
+      {importing === 'sensors' && (
+        <ImportDialog
+          what={t('import.what_sensors')}
+          columns={t('import.sensors_columns')}
+          endpoint="/sensors/import"
+          templatePath={SENSORS_EXPORT}
+          onImported={() => void queryClient.invalidateQueries({ queryKey: SENSORS_KEY })}
+          onClose={() => setImporting(null)}
         />
       )}
       {printing && (

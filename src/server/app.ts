@@ -37,6 +37,7 @@ import { portalRoutes } from './modules/portal/routes.ts';
 import { pushRoutes } from './modules/push/routes.ts';
 import { reportsRoutes } from './modules/reports/routes.ts';
 import { requestsRoutes } from './modules/requests/routes.ts';
+import { sensorsRoutes } from './modules/sensors/routes.ts';
 import { setupRoutes } from './modules/setup/routes.ts';
 import type { SetupState } from './modules/setup/service.ts';
 import { sitesRoutes } from './modules/sites/routes.ts';
@@ -182,6 +183,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(requestsRoutes, { prefix: '/api/v1', db: options.db });
   app.register(pmRoutes, { prefix: '/api/v1', db: options.db, pdf });
   app.register(inventoryRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(sensorsRoutes, { prefix: '/api/v1', db: options.db });
   app.register(dashboardRoutes, { prefix: '/api/v1', db: options.db });
   app.register(reportsRoutes, { prefix: '/api/v1', db: options.db, pdf });
   app.register(notificationsRoutes, { prefix: '/api/v1', db: options.db });

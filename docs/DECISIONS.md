@@ -1000,3 +1000,21 @@ Migration `0019_telemetry` (ARCHITECTURE §7, §11). Points 1 and 2 were put to 
 5. **Readings are three columns** (`sensor_id`, `at`, `value`), primary key `(sensor_id, at)`, no id: it is the largest table. Values must be finite (a `CHECK`, since `double precision` accepts NaN and infinities). Time is kept to the millisecond by the application (B-87).
 6. **One BRIN index on `readings.at`** serves the rollup job (recent hours, all sensors) and the retention job (old rows, all sensors). BRIN is built into PostgreSQL (not an extension) and costs almost nothing on insert; readings arrive roughly in time order. Reads per sensor use the primary key.
 7. **Rollups** have `period` = `hour`/`day` and `bucket_at` = the instant the bucket starts; primary key `(sensor_id, period, bucket_at)`, recomputed with `ON CONFLICT DO UPDATE`. Whether daily buckets follow UTC days or the site's days is decided with the `telemetry.rollup` job; the columns hold either.
+
+### B-89 Sensor configuration and CSV import — Proposed (2026-11-20; points 1–10 approved by the developer)
+
+Implements the M12 sensor configuration task (`src/server/modules/sensors`, `src/web/features/sensors`) on the tables of B-88. The ten points below were put to the developer before coding and approved as written.
+
+1. **The key never changes.** Devices and MQTT topics name it. To rename, archive the sensor and add a new one; the key stays reserved on the asset (B-88).
+2. **Unit and kind are fixed once the sensor has readings or rollups** (`409 SENSOR_HAS_READINGS`): the stored history is in them. Before the first reading they can be corrected. The change locks the sensor row (`FOR UPDATE`), which makes a concurrent reading insert wait for it.
+3. **An archived asset takes no new sensors** (`409 ASSET_ARCHIVED`). Its existing sensors stay; ingestion refuses its readings (`ASSET_UNKNOWN`, B-87).
+4. **Archiving a sensor** makes ingestion refuse it (`SENSOR_UNKNOWN`); readings and rollups are kept, and restoring accepts readings again. Archiving is never refused (rules arrive in M13).
+5. **Formats:** keys are lower-cased and units trimmed by the API (B-87, B-88). A key used on the asset, archived sensors included, is `409 CODE_TAKEN`.
+6. **CSV** `asset, sensor_key, unit, kind` (`POST /sensors/import`), keyed by asset code + sensor key. Admins import for any site, Managers only for assets of their own sites (others are row errors, as B-37 and B-65). An unknown or archived asset, and a unit or kind change on a sensor with readings, are row errors. Archived sensors are updated and stay archived (B-26). Audit `sensor.create`/`sensor.update` with `via: 'import'`.
+7. **The panel shows the latest value** (`last_value`, `last_at`) now; the charts are the later sensor panel task.
+8. **Lists** are ordered by asset code, then key. `GET /sensors` leaves out archived sensors and the sensors of archived assets unless `include_archived`.
+9. **Who:** `sensors.view` (staff of the site: the panel and the export) and `sensors.manage` (its Admins and Managers: add, change, archive, restore, import). Requesters see no sensors. Another site's sensor or asset is `404`.
+10. **No sensor page.** Sensors are managed on their asset's page (*Sensors* panel); the Assets page has a *Sensors* row with *Import CSV* and *Export CSV/JSON*.
+
+- **API:** `GET /assets/:id/sensors` (`include_archived`), `POST /assets/:id/sensors` (`op_id`, `sensor_key`, `unit`, `kind`; `201`), `PATCH /sensors/:id` (`version`, `unit`, `kind`), `POST /sensors/:id/archive|restore` (repeatable, audited once), `GET /sensors` (`q` over asset code and key, `site_id`, `include_archived`, paging, `?format=csv|json`). Each sensor carries `asset_code` and `has_readings`.
+- **Audit and live events:** `sensor.create`, `sensor.update` (changed fields), `sensor.archive`, `sensor.restore`, with the site; the new live entity `sensor` (`sensor.changed`, visible with `sensors.view`) refreshes sensor screens.

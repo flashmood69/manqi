@@ -146,6 +146,10 @@ export function assetServer(
       if (req.method === 'GET' && /^\/api\/v1\/assets\/[^/]+\/parts$/.test(url.pathname)) {
         return json({ items: [], total: 0 });
       }
+      // The asset page's Sensors panel (M12).
+      if (req.method === 'GET' && /^\/api\/v1\/assets\/[^/]+\/sensors$/.test(url.pathname)) {
+        return json({ items: [], total: 0 });
+      }
       const one = url.pathname.match(/^\/api\/v1\/assets\/([^/]+)$/);
       if (req.method === 'GET' && one) {
         const found = assets.find((a) => a.id === one[1]);

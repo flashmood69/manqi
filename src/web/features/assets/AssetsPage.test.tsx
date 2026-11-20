@@ -72,15 +72,18 @@ describe('Assets › import and export', () => {
     assetServer('manager', [HALL, PRESS]);
     renderApp('/assets?q=pump&status=down');
     await screen.findByRole('link', { name: 'P-101' });
-    expect(screen.getByRole('link', { name: 'Export CSV' }).getAttribute('href')).toBe(
+    // The first export row is the assets list; the Sensors row follows it.
+    const [csv] = screen.getAllByRole('link', { name: 'Export CSV' });
+    const [jsonLink] = screen.getAllByRole('link', { name: 'Export JSON' });
+    expect(csv?.getAttribute('href')).toBe(
       '/api/v1/assets?sort=code&q=pump&status=down&format=csv',
     );
-    expect(screen.getByRole('link', { name: 'Export JSON' }).getAttribute('href')).toBe(
+    expect(jsonLink?.getAttribute('href')).toBe(
       '/api/v1/assets?sort=code&q=pump&status=down&format=json',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Import CSV' })[0] as HTMLElement);
     const dialog = screen.getByRole('dialog', { name: 'Import assets from CSV' });
-    expect(within(dialog).getByText(/cf\.<key> for the fields of the asset type/)).toBeTruthy();
+    expect(within(dialog).getByText(/cf.<key> for the fields of the asset type/)).toBeTruthy();
     expect(
       within(dialog)
         .getByRole('link', { name: 'Download the current list as a template' })
@@ -88,11 +91,24 @@ describe('Assets › import and export', () => {
     ).toBe('/api/v1/assets?sort=code&q=pump&status=down&format=csv');
   });
 
+  test('managers import and export sensors (B-89)', async () => {
+    assetServer('manager', [HALL, PRESS]);
+    renderApp('/assets');
+    await screen.findByRole('link', { name: 'P-101' });
+    const sensors = screen.getByRole('group', { name: 'Sensors' });
+    expect(within(sensors).getByRole('link', { name: 'Export CSV' }).getAttribute('href')).toBe(
+      '/api/v1/sensors?include_archived=true&format=csv',
+    );
+    fireEvent.click(within(sensors).getByRole('button', { name: 'Import CSV' }));
+    const dialog = screen.getByRole('dialog', { name: 'Import sensors from CSV' });
+    expect(within(dialog).getByText(/sensor_key, unit, kind/)).toBeTruthy();
+  });
+
   test('technicians export but do not import', async () => {
     assetServer('technician', [HALL, PRESS]);
     renderApp('/assets');
     await screen.findByRole('link', { name: 'P-101' });
-    expect(screen.getByRole('link', { name: 'Export CSV' })).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'Export CSV' })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Import CSV' })).toBeNull();
   });
 });

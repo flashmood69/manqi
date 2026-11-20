@@ -238,7 +238,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 - [x] Write `docs/contracts/iot.md` (normative REST + MQTT contract with examples and error codes) **before** code.
 - [x] Migration: `sensors`, `readings`, `reading_rollups`.
-- [ ] Sensor configuration on assets (key, unit, kind gauge/counter); CSV import.
+- [x] Sensor configuration on assets (key, unit, kind gauge/counter); CSV import.
 - [ ] REST ingest with API-key auth, validation, per-key rate limit, per-key error report, duplicate-ignore.
 - [ ] MQTT: embedded Aedes (auth by API key, topic ACL by site) and external-broker client mode; both feed the same ingest function.
 - [ ] `telemetry.rollup` and `telemetry.retention` jobs (chunked deletes).

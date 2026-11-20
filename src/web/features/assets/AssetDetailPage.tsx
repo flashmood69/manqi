@@ -16,6 +16,7 @@ import { formatDay, formatInstant, formatNumber } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
 import { AssetPartsPanel } from '../parts/AssetPartsPanel.tsx';
 import { AssetPmPanel } from '../pm/AssetPmPanel.tsx';
+import { AssetSensorsPanel } from '../sensors/AssetSensorsPanel.tsx';
 import { type AssetFormDefaults, AssetFormDialog } from './AssetFormDialog.tsx';
 import { AssetHistory } from './AssetHistory.tsx';
 import {
@@ -273,6 +274,18 @@ export function AssetDetailPage() {
 
       {can(user, 'parts.view', { site_id: asset.site_id }) && (
         <AssetPartsPanel asset={{ id: asset.id, site_id: asset.site_id, code: asset.code }} />
+      )}
+
+      {can(user, 'sensors.view', { site_id: asset.site_id }) && (
+        <AssetSensorsPanel
+          asset={{
+            id: asset.id,
+            site_id: asset.site_id,
+            code: asset.code,
+            archived: asset.archived_at !== null,
+          }}
+          timeZone={site?.time_zone ?? 'UTC'}
+        />
       )}
 
       {can(user, 'assets.view', { site_id: asset.site_id }) && (

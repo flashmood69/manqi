@@ -128,6 +128,15 @@ const ACCESS: Record<string, Access> = {
   'POST /api/v1/parts/import': ADMIN_MANAGER,
   'GET /api/v1/parts/stock': STAFF,
   'POST /api/v1/parts/stock/import': ADMIN_MANAGER,
+  // Sensors (§13 "Sensors and rules", B-89): staff of the site read, its admins and managers
+  // change and import.
+  'GET /api/v1/sensors': STAFF,
+  'POST /api/v1/sensors/import': ADMIN_MANAGER,
+  'PATCH /api/v1/sensors/:id': ADMIN_MANAGER,
+  'POST /api/v1/sensors/:id/archive': ADMIN_MANAGER,
+  'POST /api/v1/sensors/:id/restore': ADMIN_MANAGER,
+  'GET /api/v1/assets/:id/sensors': STAFF,
+  'POST /api/v1/assets/:id/sensors': ADMIN_MANAGER,
   'POST /api/v1/parts/:id/movements': ADMIN_MANAGER,
   'GET /api/v1/work-orders/:id/parts': STAFF,
   'POST /api/v1/work-orders/:id/parts': STAFF,
@@ -640,6 +649,7 @@ async function recordSite(entityType: string, entityId: string | null): Promise<
       return entityId;
     case 'asset':
     case 'part_stock':
+    case 'sensor':
     case 'pm_schedule':
     case 'stock_movement':
     case 'work_order':
@@ -648,6 +658,7 @@ async function recordSite(entityType: string, entityId: string | null): Promise<
         {
           asset: 'assets',
           part_stock: 'part_stock',
+          sensor: 'sensors',
           pm_schedule: 'pm_schedules',
           stock_movement: 'stock_movements',
           work_order: 'work_orders',
@@ -997,6 +1008,42 @@ describe('every change is audited (M2 "done when", M5 audit coverage review)', (
               .innerJoin('parts as p', 'p.id', 's.part_id')
               .select('s.id')
               .where('p.code', '=', 'IMPORTED-PART')
+              .executeTakeFirstOrThrow()
+          ).id,
+      },
+    );
+
+    // Sensors (by a manager of site A, B-89).
+    const sensorAsset = await insertAsset(t.db, { site_id: siteA.id, code: 'AUDIT-SENSORS' });
+    const sensor = await expectAudited<{ id: string }>(
+      'sensor.create',
+      manager,
+      'POST',
+      `/api/v1/assets/${sensorAsset.id}/sensors`,
+      { op_id: newId(), sensor_key: 'pressure', unit: 'bar', kind: 'gauge' },
+      // The record is the new sensor, not the asset in the path.
+      { entity: (body) => body.id },
+    );
+    await expectAudited('sensor.update', manager, 'PATCH', `/api/v1/sensors/${sensor.id}`, {
+      version: 1,
+      unit: 'kPa',
+    });
+    await expectAudited('sensor.archive', manager, 'POST', `/api/v1/sensors/${sensor.id}/archive`);
+    await expectAudited('sensor.restore', manager, 'POST', `/api/v1/sensors/${sensor.id}/restore`);
+    await expectAudited(
+      'sensor.create',
+      manager,
+      'POST',
+      '/api/v1/sensors/import',
+      { csv: 'asset,sensor_key,unit,kind\nAUDIT-SENSORS,temp,°C,gauge', dry_run: false },
+      {
+        entity: async () =>
+          (
+            await t.db
+              .selectFrom('sensors')
+              .select('id')
+              .where('asset_id', '=', sensorAsset.id)
+              .where('sensor_key', '=', 'temp')
               .executeTakeFirstOrThrow()
           ).id,
       },
