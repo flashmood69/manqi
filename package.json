@@ -14,6 +14,7 @@
     "manqi": "node --env-file-if-exists=.env src/server/cli.ts",
     "seed": "node --env-file-if-exists=.env src/server/cli.ts seed",
     "icons": "node scripts/icons.ts",
+    "simulate": "node scripts/simulate-sensors.ts",
     "build:web": "vite build && vite build --config vite.sw.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",

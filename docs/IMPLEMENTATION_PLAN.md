@@ -243,9 +243,9 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] MQTT: embedded Aedes (auth by API key, topic ACL by site) and external-broker client mode; both feed the same ingest function.
 - [x] `telemetry.rollup` and `telemetry.retention` jobs (chunked deletes).
 - [x] Asset sensor panel: latest values, 24 h/7 d/90 d charts (raw or rollups by range).
-- [ ] Contract tests for valid/invalid REST and MQTT messages; integration test with a real MQTT client against the embedded broker.
+- [x] Contract tests for valid/invalid REST and MQTT messages; integration test with a real MQTT client against the embedded broker.
 
-**Done when:** a sample publisher script (`scripts/simulate-sensors.ts`) streams to both REST and MQTT; readings and rollups are correct.
+**Done when:** a sample publisher script (`scripts/simulate-sensors.ts`) streams to both REST and MQTT; readings and rollups are correct. (2026-11-20: `tests/integration/simulate-sensors.test.ts` runs it against a listening app and the embedded broker and checks the readings and their hourly and daily rollups; the contract's examples are tested from the document, `tests/integration/iot-contract.test.ts`.)
 **Human checkpoint:** IT admin connects one real gateway or an external broker (Mosquitto/EMQX).
 
 ---
