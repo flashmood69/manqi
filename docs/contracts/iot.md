@@ -192,7 +192,7 @@ ManQI runs an Aedes broker in its own process (DECISIONS A-09).
 
 | Item | Rule |
 |---|---|
-| Port | `MANQI_MQTT_PORT` (default 1883). MQTT over TLS on 8883 when `MANQI_TLS_CERT_FILE`/`MANQI_TLS_KEY_FILE` are set. |
+| Port | `MANQI_MQTT_PORT` (default 1883). When `MANQI_TLS_CERT_FILE`/`MANQI_TLS_KEY_FILE` are set, MQTT over TLS **only**, on `MANQI_MQTTS_PORT` (default 8883): the plain port is not opened, so keys never travel in clear text (B-91). |
 | Protocol | MQTT 3.1.1. |
 | QoS | Devices **MUST** publish with QoS 0 or 1. With QoS 1 the `PUBACK` means the message was received, not that its readings were accepted. |
 | Username / password | Username = the key's 8-character prefix; password = the whole key `mq_<prefix>_<secret>`. A wrong pair, a revoked key or a key without an active site is refused at `CONNECT` (return code 5, "not authorized"). |

@@ -36,7 +36,10 @@ export type Config = {
   tls: { certFile: string; keyFile: string } | null;
   mqtt: {
     mode: MqttMode;
+    /** Plain MQTT port of the embedded broker (not opened when TLS is configured). */
     port: number;
+    /** MQTT over TLS port of the embedded broker, used when TLS certificates are set (B-91). */
+    tlsPort: number;
     topicPrefix: string;
     url: string | null;
     username: string | null;
@@ -143,6 +146,7 @@ const envSchema = z.object({
     .enum(MQTT_MODES, { error: `must be one of ${MQTT_MODES.join(', ')}` })
     .default('embedded'),
   MANQI_MQTT_PORT: portSchema(1883),
+  MANQI_MQTTS_PORT: portSchema(8883),
   MANQI_MQTT_URL: z
     .string()
     .refine(
@@ -231,6 +235,7 @@ export function parseConfig(env: Record<string, string | undefined>, cwd: string
       mqtt: {
         mode: e.MANQI_MQTT_MODE,
         port: e.MANQI_MQTT_PORT,
+        tlsPort: e.MANQI_MQTTS_PORT,
         topicPrefix: e.MANQI_MQTT_TOPIC_PREFIX,
         url: e.MANQI_MQTT_URL ?? null,
         username: e.MANQI_MQTT_USERNAME ?? null,

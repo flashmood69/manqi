@@ -93,6 +93,7 @@ describe('/health', () => {
         database: { status: 'ok' },
         data_dir: { status: 'ok', free_bytes: expect.any(Number) },
         scheduler: SCHEDULER_OK,
+        mqtt: { status: 'ok' },
       },
     });
     expect(body.checks.data_dir.free_bytes).toBeGreaterThan(0);
@@ -117,6 +118,35 @@ describe('/health', () => {
       const res = await other.inject({ method: 'GET', url: '/health/ready' });
       expect(res.statusCode).toBe(503);
       expect(res.json().checks.scheduler).toEqual({ status: 'error', last_tick_at: null });
+    } finally {
+      await other.close();
+    }
+  });
+
+  test('readiness is 503 while MQTT is not running (B-91)', async () => {
+    let listening = false;
+    const other = buildApp({
+      db,
+      databaseUrl: TEST_DATABASE_URL,
+      dataDir,
+      webDir: dataDir,
+      scheduler: ticked,
+      logLevel: 'silent',
+      https: null,
+      now: () => new Date(),
+      setup: createSetupState(),
+      publicUrl: 'http://localhost:3000',
+      portalUrl: 'http://localhost:3000',
+      trustProxy: [],
+      mqtt: { ok: () => listening },
+    });
+    try {
+      const down = await other.inject({ method: 'GET', url: '/health/ready' });
+      expect(down.statusCode).toBe(503);
+      expect(down.json().checks.mqtt).toEqual({ status: 'error' });
+      listening = true;
+      const up = await other.inject({ method: 'GET', url: '/health/ready' });
+      expect(up.statusCode).toBe(200);
     } finally {
       await other.close();
     }
@@ -150,6 +180,7 @@ describe('/health', () => {
           database: { status: 'error' },
           data_dir: { status: 'ok', free_bytes: expect.any(Number) },
           scheduler: SCHEDULER_OK,
+          mqtt: { status: 'ok' },
         },
       });
       expect(res.body).not.toMatch(/ECONNREFUSED|127\.0\.0\.1/);
@@ -186,6 +217,7 @@ describe('/health', () => {
           database: { status: 'ok' },
           data_dir: { status: 'error' },
           scheduler: SCHEDULER_OK,
+          mqtt: { status: 'ok' },
         },
       });
       // The check failure is a warning; with MANQI_LOG_LEVEL=error it must stay quiet.

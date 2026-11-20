@@ -1,5 +1,6 @@
-// Starts ManQI: configuration → HTTP app (logger) → database migrations → listen → scheduler.
-// MQTT is added by a later task. Logs are JSON lines on stdout; only an invalid
+// Starts ManQI: configuration → HTTP app (logger) → database migrations → listen → MQTT
+// (embedded broker or external client, DECISIONS B-91) → scheduler. Logs are JSON lines on
+// stdout; only an invalid
 // configuration (before the logger exists) is reported as plain text on stderr.
 
 import { mkdir, readFile } from 'node:fs/promises';
@@ -9,9 +10,12 @@ import { buildApp } from './app.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { createDb } from './db/connection.ts';
 import { migrateToLatest, pendingMigrations } from './db/migrate.ts';
+import { createIngestRuntime } from './ingest/runtime.ts';
 import { JOBS } from './jobs/index.ts';
 import { createScheduler } from './jobs/scheduler.ts';
 import { createSetupState, hasUsers, newSetupToken } from './modules/setup/service.ts';
+import { startBroker } from './mqtt/broker.ts';
+import { startExternal } from './mqtt/external.ts';
 import { createPushSender, pushJob } from './push/sender.ts';
 import { vapidKeys } from './push/vapid.ts';
 import { qrSecret } from './qr/secret.ts';
@@ -48,6 +52,10 @@ async function main(): Promise<void> {
   const push = createPushSender({ db, contact: config.pushContact, now: () => new Date() });
   // The one place that reads the real clock for the scheduler; jobs get it as ctx.now.
   const scheduler = createScheduler({ db, jobs: [...JOBS, pushJob(push)], now: () => new Date() });
+  // Rate limits and error reports per API key, shared by REST and MQTT ingestion (B-90, B-91).
+  const ingest = createIngestRuntime();
+  // Not ready until MQTT has started (below); MQTT off: no check.
+  const mqttStatus = { ok: () => false };
   // Opened after migrations if the database has no users yet.
   const setup = createSetupState();
   const server = buildApp({
@@ -66,6 +74,8 @@ async function main(): Promise<void> {
     trustProxy: config.trustProxy,
     setup,
     push: { sender: push, enabled: config.pushContact !== null },
+    ingest,
+    ...(config.mqtt.mode === 'off' ? {} : { mqtt: mqttStatus }),
   });
   app = server;
   for (const warning of warnings) server.log.warn(warning);
@@ -103,11 +113,13 @@ async function main(): Promise<void> {
 
   await mkdir(config.dataDir, { recursive: true });
 
+  let stopMqtt = async (): Promise<void> => {};
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {
       server.log.info({ signal }, 'Shutting down');
       void scheduler
         .stop()
+        .then(() => stopMqtt())
         .then(() => server.close())
         .then(() => db.destroy())
         .then(() => process.exit(0));
@@ -115,6 +127,32 @@ async function main(): Promise<void> {
   }
 
   await server.listen({ port: config.port, host: '0.0.0.0' });
+
+  const mqttLog = server.log.child({ module: 'mqtt' });
+  const mqttDeps = { db, now: () => new Date(), runtime: ingest, prefix: config.mqtt.topicPrefix };
+  if (config.mqtt.mode === 'embedded') {
+    // With TLS certificates the broker listens with TLS only: API keys are MQTT passwords.
+    const broker = await startBroker({
+      ...mqttDeps,
+      port: tls ? config.mqtt.tlsPort : config.mqtt.port,
+      tls,
+      log: mqttLog,
+    });
+    mqttStatus.ok = broker.listening;
+    stopMqtt = broker.close;
+  } else if (config.mqtt.mode === 'external') {
+    const external = startExternal({
+      ...mqttDeps,
+      url: config.mqtt.url as string,
+      username: config.mqtt.username,
+      password: config.mqtt.password,
+      log: mqttLog,
+    });
+    mqttStatus.ok = external.connected;
+    stopMqtt = external.close;
+  } else {
+    mqttLog.info('MQTT is off (MANQI_MQTT_MODE=off); REST ingestion still works.');
+  }
   scheduler.start(server.log.child({ module: 'scheduler' }));
 }
 

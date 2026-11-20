@@ -34,6 +34,7 @@ describe('parseConfig defaults', () => {
       mqtt: {
         mode: 'embedded',
         port: 1883,
+        tlsPort: 8883,
         topicPrefix: 'manqi',
         url: null,
         username: null,
@@ -270,6 +271,7 @@ describe('MQTT', () => {
     expect(config.mqtt).toEqual({
       mode: 'external',
       port: 1883,
+      tlsPort: 8883,
       topicPrefix: 'plant/manqi',
       url: 'mqtts://broker.example.com:8883',
       username: 'manqi',
@@ -286,6 +288,8 @@ describe('MQTT', () => {
   test('off mode and custom embedded port', () => {
     expect(parse({ MANQI_MQTT_MODE: 'off' }).config.mqtt.mode).toBe('off');
     expect(parse({ MANQI_MQTT_PORT: '8883' }).config.mqtt.port).toBe(8883);
+    expect(parse({}).config.mqtt.tlsPort).toBe(8883);
+    expect(parse({ MANQI_MQTTS_PORT: '9883' }).config.mqtt.tlsPort).toBe(9883);
   });
 
   test('external mode requires MANQI_MQTT_URL', () => {

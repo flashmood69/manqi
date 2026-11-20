@@ -292,6 +292,21 @@ ManQI is an installable web app (PWA, DECISIONS B-76): no app store is needed.
 - **Offline:** the installed app opens without a network, but shows data only when online
   until offline work arrives (milestone M11).
 
+## Connecting sensors over MQTT
+
+ManQI takes sensor readings over REST and MQTT; the formats are in [contracts/iot.md](contracts/iot.md). Choose one MQTT mode with `MANQI_MQTT_MODE` (DECISIONS B-91):
+
+| Mode | What runs | Who controls access |
+|---|---|---|
+| `embedded` (default) | ManQI's own broker on port 1883 (`MANQI_MQTT_PORT`) | ManQI: each device signs in with an API key (*Admin → API keys*): user name = the key's 8-character prefix, password = the whole key. It may publish only for assets of the key's sites. |
+| `external` | ManQI connects to your Mosquitto, HiveMQ or EMQX (`MANQI_MQTT_URL`, `MANQI_MQTT_USERNAME`, `MANQI_MQTT_PASSWORD`) as client `manqi` and subscribes to `<prefix>/#` | **Your broker.** ManQI cannot tell devices apart here: anything published under the prefix is accepted for any configured asset of any site. Restrict publishing under the prefix to trusted gateways in the broker's ACLs. |
+| `off` | No MQTT | REST ingestion still works. |
+
+- **TLS.** With `MANQI_TLS_CERT_FILE` and `MANQI_TLS_KEY_FILE` set, the embedded broker listens **only with TLS**, on 8883 (`MANQI_MQTTS_PORT`); the plain port stays closed, because API keys are MQTT passwords. Without certificates, keep port 1883 inside the plant network (or behind a proxy that terminates TLS). With Docker Compose, publish the port you use (`MANQI_MQTT_HOST_PORT`, default 1883).
+- **Firewall.** Open the MQTT port only to the networks where gateways are.
+- **Is it working?** `/health/ready` reports `mqtt: error` while the embedded broker is not listening or the external broker is unreachable. *Admin → API keys → Ingest report* shows what each key's devices sent and why readings were refused; the external broker's report is kept under the name `external` (shown by the admin page in M14). Reports start empty after a restart.
+- **QoS.** Use QoS 1 for readings that must not be lost: ManQI acknowledges a message only after storing it, and asks for it again (by reconnecting) when storing failed. With the external broker, its persistent session keeps QoS 1 messages while ManQI restarts.
+
 ## PDF reports
 
 Work-order lists, single work orders, PM compliance, MTTR, technician workload and asset history

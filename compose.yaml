@@ -48,11 +48,16 @@ services:
       MANQI_PUBLIC_URL: ${MANQI_PUBLIC_URL:-}
       MANQI_PORTAL_URL: ${MANQI_PORTAL_URL:-}
       MANQI_LOG_LEVEL: ${MANQI_LOG_LEVEL:-info}
-      # Not built yet (M12); the MQTT port is published when it is.
-      MANQI_MQTT_MODE: "off"
+      # The embedded MQTT broker (DECISIONS B-91); "external" also needs MANQI_MQTT_URL.
+      MANQI_MQTT_MODE: ${MANQI_MQTT_MODE:-embedded}
+      MANQI_MQTT_URL: ${MANQI_MQTT_URL:-}
+      MANQI_MQTT_USERNAME: ${MANQI_MQTT_USERNAME:-}
+      MANQI_MQTT_PASSWORD: ${MANQI_MQTT_PASSWORD:-}
     ports:
       # Reachable from the network on purpose: technicians' phones must open it.
       - "${MANQI_HOST_PORT:-3000}:3000"
+      # Sensors and gateways publish to the embedded broker (plain MQTT; see OPERATIONS.md).
+      - "${MANQI_MQTT_HOST_PORT:-1883}:1883"
     volumes:
       - manqi-data:/data
 

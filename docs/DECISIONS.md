@@ -1036,3 +1036,22 @@ Implements the M12 REST ingest task on the contract of B-87 ([contracts/iot.md](
 
 - **Asset scope:** an archived asset, or one outside the key's sites, is `ASSET_UNKNOWN`; an archived or unconfigured sensor is `SENSOR_UNKNOWN`. A set with a bad asset or instant is reported once (`sensor: null`) and its readings are not listed one by one.
 - **Access test:** `POST /ingest` is a route for no role: signed out without a key it answers 401, and any session gets 403.
+
+### B-91 MQTT ingestion in practice — Proposed (2026-11-20; points 1–10 approved by the developer)
+
+Implements the M12 MQTT task on the contract of B-87 (§3): `src/shared/domain/mqtt.ts` (pure topic and payload parsing), `src/server/mqtt/` (`messages.ts` → the shared `ingest()`, `broker.ts` = embedded Aedes, `external.ts` = client of an external broker, `packet-size.ts`), started by `main.ts`. Adds `aedes` 1.2.0 and `mqtt` 5.16.1 (both in ARCHITECTURE §3.1); all 52 packages of their dependency trees are MIT, ISC, BSD-3-Clause or 0BSD (checked 2026-11-20). The ten points below were put to the developer before coding and approved as written.
+
+1. **TLS only when certificates are set.** With `MANQI_TLS_CERT_FILE`/`MANQI_TLS_KEY_FILE`, the embedded broker listens with TLS on `MANQI_MQTTS_PORT` (new, default 8883) and the plain port is not opened: API keys are MQTT passwords. Without certificates it listens in plain on `MANQI_MQTT_PORT` (1883).
+2. **Stored before acknowledged.** Each message goes through `ingest()` before its `PUBACK` (Aedes `authorizePublish`; mqtt.js `handleMessage`). A database error disconnects the client (embedded) or drops the connection (external), so the message is delivered again.
+3. **Dropping keeps the connection:** unknown or foreign assets, bad topics or payloads and messages over the rate are dropped and written to the error report (channel `mqtt`, with the topic). Only a topic outside `<prefix>/` disconnects (embedded), as does a key that is no longer valid: **the key is re-checked for every message**, so revoking a key or archiving its sites stops a connected device at once.
+4. **QoS 2** is processed like QoS 1; devices are asked to use QoS 0 or 1 (contract).
+5. **External session:** client id `manqi`, `clean: false`, QoS 1 subscription to `<prefix>/#`, automatic reconnect every 5 s; the broker keeps QoS 1 messages while ManQI restarts.
+6. **External mode** has no rate limit and no site scope (contract §3.3); its report is kept under `external`. A message on `<prefix>` itself is `TOPIC_INVALID`.
+7. **Readiness:** `/health/ready` gains `mqtt`: ok while the embedded broker listens or the external client is connected, error otherwise (also before MQTT has started); always ok when `MANQI_MQTT_MODE=off`. No details are shown publicly.
+8. **Logging:** sign-ins (key prefix and client id), refused sign-ins (client id and user name, which is only the prefix), disconnects and storage errors. Never payloads, passwords or the external broker's credentials (the URL is logged without them).
+9. **No MQTT over WebSocket** on the embedded broker in release 1. External brokers can be reached over `ws://`/`wss://`.
+10. **The admin page's MQTT status** stays with M14.
+
+- **Subscriptions** are refused (SUBACK 0x80) and nothing is forwarded: the embedded broker is for ingestion only. The retain flag is cleared; will messages of departed clients are refused.
+- **Packet limit:** Aedes has no packet-size option, so `createPacketSizeGuard()` reads the MQTT fixed headers of the bytes Aedes reads and closes the connection as soon as a packet announces more than 256 KB (+ 1 KB for topic and ids), before its body is buffered.
+- **Docker Compose** now runs the embedded broker by default and publishes port 1883 (`MANQI_MQTT_HOST_PORT`).

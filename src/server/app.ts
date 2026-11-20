@@ -13,7 +13,7 @@ import type { Db } from './db/connection.ts';
 import { createLocalFileStore } from './files/store.ts';
 import { readSessionCookie, registerAuthentication } from './http/auth.ts';
 import { registerErrorHandling, sendError, sendNotFound } from './http/errors.ts';
-import { registerHealthRoutes, type SchedulerStatus } from './http/health.ts';
+import { type MqttStatus, registerHealthRoutes, type SchedulerStatus } from './http/health.ts';
 import { createLiveEventHub } from './http/live-events.ts';
 import { isAllowedOrigin, securityHeaders } from './http/security.ts';
 import { isPageRequest, registerWebApp } from './http/web.ts';
@@ -111,6 +111,8 @@ export type AppOptions = {
    * passes the same one; default: this app's own.
    */
   ingest?: IngestRuntime;
+  /** MQTT readiness (B-91); unset when MQTT is off. main.ts sets it once MQTT starts. */
+  mqtt?: MqttStatus;
 };
 
 export function buildApp(options: AppOptions): FastifyInstance {
@@ -168,6 +170,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     db: options.db,
     dataDir: options.dataDir,
     scheduler: options.scheduler,
+    mqtt: options.mqtt,
   });
 
   app.register(authRoutes, { prefix: '/api/v1', db: options.db, cookie });

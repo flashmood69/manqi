@@ -1,6 +1,6 @@
 // Liveness and readiness (ARCHITECTURE §14, PRD PLT-06). Public and unauthenticated, so
 // failures are reported as "error" only; details go to the log.
-// MQTT and backup checks are added by the tasks that build those parts.
+// The backup check is added by the task that builds backups (M14).
 
 import { statfs } from 'node:fs/promises';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
@@ -64,9 +64,15 @@ function checkScheduler(scheduler: SchedulerStatus): Check {
 
 export type SchedulerStatus = { lastTickAt: () => Date | null };
 
+/**
+ * MQTT (DECISIONS B-91): ok when the embedded broker listens or the external client is
+ * connected; always ok when MQTT is off (no `mqtt` given).
+ */
+export type MqttStatus = { ok: () => boolean };
+
 export function registerHealthRoutes(
   app: FastifyInstance,
-  deps: { db: Db; dataDir: string; scheduler: SchedulerStatus },
+  deps: { db: Db; dataDir: string; scheduler: SchedulerStatus; mqtt?: MqttStatus },
 ): void {
   // Probed every few seconds by Docker or a load balancer: log only problems.
   const logLevel = atLeastWarn(app.log.level);
@@ -79,7 +85,9 @@ export function registerHealthRoutes(
       checkDataDir(deps.dataDir, request.log),
     ]);
     const scheduler = checkScheduler(deps.scheduler);
-    const checks = { database, data_dir, scheduler };
+    const mqtt: Check = { status: (deps.mqtt?.ok() ?? true) ? 'ok' : 'error' };
+    if (mqtt.status === 'error') request.log.warn({ check: 'mqtt' }, 'Readiness check failed');
+    const checks = { database, data_dir, scheduler, mqtt };
     const ready = Object.values(checks).every((check) => check.status === 'ok');
     return reply.status(ready ? 200 : 503).send({ status: ready ? 'ready' : 'not_ready', checks });
   });
