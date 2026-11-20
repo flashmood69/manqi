@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-11-18 |
+| Last updated | 2026-11-20 |
 | Version | 1.0 |
 | Purpose | Single record of architecture and product decisions, including the answers to PRD §15 open decisions. |
 
@@ -969,3 +969,22 @@ Implements the device hygiene of ARCHITECTURE §10 and the offline start of §9 
 
 - **Sign-out without a connection:** the device is wiped at once; the server session (an `HttpOnly` cookie the page cannot remove) is ended at the next start or right before the next sign-in on this browser, remembered in `localStorage` (`manqi.logout_pending`). A successful sign-in clears it.
 - **Pure rules** (`device-rules.ts`, 100% covered): `deviceDecision()`, `mayPushFor()`, `offlineStartAllowed()`.
+
+### B-87 IoT ingestion contract details — Proposed (2026-11-20; points 1–12 approved by the developer)
+
+Settles what B-07 and ARCHITECTURE §11 left open, for the M12 contract [contracts/iot.md](contracts/iot.md), which is normative. The points below were put to the developer before writing and approved as written.
+
+1. **Partial acceptance (REST).** Valid readings are stored and invalid ones reported one by one: `200 { accepted, duplicates, rejected: [{ index, asset, sensor, at, code, message }] }`, also when nothing was accepted. Only a malformed request is refused as a whole: `400 VALIDATION_FAILED` (wrong shape, unknown fields, more than 500 readings), `413` (> 256 KB), `415`, `401 UNAUTHENTICATED`, `429 RATE_LIMITED` with `Retry-After`.
+2. **Reading rejection codes** (not API error codes): `ASSET_UNKNOWN`, `SENSOR_UNKNOWN`, `VALUE_INVALID`, `AT_INVALID`, `AT_IN_FUTURE`, `AT_TOO_OLD`, and for MQTT `TOPIC_INVALID`, `PAYLOAD_INVALID`, `RATE_LIMITED`. An archived asset, or one outside the key's sites, is `ASSET_UNKNOWN`, so a key cannot probe other sites.
+3. **Identifiers.** Asset codes are upper-cased (B-31); sensor keys are lower-cased, `[a-z0-9][a-z0-9_-]{0,31}`, safe as MQTT topic levels.
+4. **Values** are finite JSON numbers only (no numeric strings, booleans or `null`); gauges and counters are validated alike. Counter-specific rules belong to M13.
+5. **Duplicates:** the first value stored for a sensor at an instant wins, within one request too. Instants are kept to the millisecond; readings without `at` in one request or message share the receipt time. `at` needs an offset or `Z`.
+6. **Settings:** "too old" = older than `iot.raw_retention_days` (default 90); the per-key rate is `iot.ingest_rate_per_s` (default 10), REST and MQTT together.
+7. **Error report per API key:** in memory, the last 50 rejections and counters since start, shown to admins with the key; one more report for the external broker. No payloads or values. Lost at restart (A-02).
+8. **MQTT connection:** MQTT 3.1.1, QoS 0 or 1; username = key prefix, password = whole key; a wrong pair is refused at `CONNECT` (return code 5); packets up to 256 KB.
+9. **MQTT permissions (embedded broker):** publish only, no subscribe; the retain flag is ignored. A publish outside `<prefix>/` disconnects the client; a publish under the prefix for an unknown or foreign asset is dropped and reported, without disconnecting (no reconnect storms).
+10. **MQTT rate:** messages count against the key's rate with its REST requests; excess messages are dropped and reported.
+11. **External broker:** there is no API key, so no site scope: anything on `<prefix>/#` is accepted for any configured asset. The broker's own authentication and ACLs are the only control (operator's responsibility, IOT-03); the contract says so.
+12. **No audit:** readings write no `audit_events` and send no real-time events (B-66).
+
+Smaller details written into the contract: on the `<prefix>/<ASSET-CODE>` topic the JSON object may omit `asset`, and if present it must name the topic's asset; plain MQTT payloads are decimal numbers in text.

@@ -301,7 +301,7 @@ The snapshot is replaced as a whole in IndexedDB. Technician screens (*My work* 
 
 ## 11. IoT
 
-**Ingestion contract** (normative details in `docs/contracts/iot.md`, written in M12):
+**Ingestion contract** (normative details, response format and rejection codes in [contracts/iot.md](contracts/iot.md), DECISIONS B-87; settings `iot.raw_retention_days` and `iot.ingest_rate_per_s`):
 
 - REST: `POST /api/v1/ingest`, header `Authorization: Bearer <api key>`.
   Body: `{ "asset": "PUMP-03", "at": "2026-11-14T10:00:00Z", "readings": { "pressure": 4.2 } }` or an array of such objects (max 500 readings, 256 KB). `at` is optional (server time if absent).
