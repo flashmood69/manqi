@@ -1,14 +1,19 @@
 // /api/v1/api-keys: Admin only (PRD §13). The secret appears in the create response only.
 
 import type { FastifyInstance } from 'fastify';
+import { AppError } from '../../../shared/errors.ts';
 import { apiKeyListQuerySchema, createApiKeySchema } from '../../../shared/schemas/api-keys.ts';
 import { idParamsSchema } from '../../../shared/schemas/common.ts';
 import type { Db } from '../../db/connection.ts';
 import { authorize } from '../../http/authorize.ts';
 import { codesById, sendExport } from '../../http/export.ts';
+import type { IngestRuntime } from '../../ingest/runtime.ts';
 import { createApiKey, listApiKeys, revokeApiKey } from './service.ts';
 
-export async function apiKeysRoutes(app: FastifyInstance, options: { db: Db }): Promise<void> {
+export async function apiKeysRoutes(
+  app: FastifyInstance,
+  options: { db: Db; ingest: IngestRuntime },
+): Promise<void> {
   const { db } = options;
 
   app.get('/api-keys', async (request, reply) => {
@@ -60,5 +65,19 @@ export async function apiKeysRoutes(app: FastifyInstance, options: { db: Db }): 
     const user = authorize(request, 'api_keys.manage');
     const { id } = idParamsSchema.parse(request.params);
     return revokeApiKey({ db, now: request.now, user }, id);
+  });
+
+  // The key's ingestion error report since the server started (contracts/iot.md §5, B-90).
+  // Revoked keys too: their last rejections explain why a device stopped.
+  app.get('/api-keys/:id/ingest-report', async (request) => {
+    authorize(request, 'api_keys.manage');
+    const { id } = idParamsSchema.parse(request.params);
+    const key = await db
+      .selectFrom('api_keys')
+      .select('id')
+      .where('id', '=', id)
+      .executeTakeFirst();
+    if (!key) throw new AppError('NOT_FOUND', 'API key not found.', { id });
+    return options.ingest.report(id);
   });
 }

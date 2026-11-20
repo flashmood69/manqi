@@ -24,6 +24,7 @@ import { api } from '../lib/api.ts';
 import { useSession } from '../session.tsx';
 import { saveErrorMessage } from './errors.ts';
 import { ExportButtons } from './ImportExport.tsx';
+import { IngestReportDialog } from './IngestReportDialog.tsx';
 
 const KEYS_KEY = ['api-keys'] as const;
 
@@ -219,6 +220,7 @@ export function ApiKeysPage() {
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<CreatedApiKey | null>(null);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
+  const [reporting, setReporting] = useState<ApiKey | null>(null);
 
   const keys = useQuery({
     queryKey: [...KEYS_KEY, { showRevoked }],
@@ -305,7 +307,15 @@ export function ApiKeysPage() {
                 <TableCell>
                   {key.revoked_at ? t('api_keys.revoked') : t('api_keys.active')}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="flex justify-end gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setReporting(key)}
+                    aria-label={`${t('ingest.report')} ${key.name}`}
+                  >
+                    {t('ingest.report')}
+                  </Button>
                   {!key.revoked_at && (
                     <Button
                       variant="outline"
@@ -335,6 +345,7 @@ export function ApiKeysPage() {
       )}
       {created && <SecretDialog created={created} onClose={() => setCreated(null)} />}
       {revoking && <RevokeDialog apiKey={revoking} onClose={() => setRevoking(null)} />}
+      {reporting && <IngestReportDialog apiKey={reporting} onClose={() => setReporting(null)} />}
     </section>
   );
 }

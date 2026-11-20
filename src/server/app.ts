@@ -17,6 +17,7 @@ import { registerHealthRoutes, type SchedulerStatus } from './http/health.ts';
 import { createLiveEventHub } from './http/live-events.ts';
 import { isAllowedOrigin, securityHeaders } from './http/security.ts';
 import { isPageRequest, registerWebApp } from './http/web.ts';
+import { createIngestRuntime, type IngestRuntime } from './ingest/runtime.ts';
 import { apiKeysRoutes } from './modules/api-keys/routes.ts';
 import { assetTypesRoutes } from './modules/asset-types/routes.ts';
 import { assetsRoutes } from './modules/assets/routes.ts';
@@ -29,6 +30,7 @@ import {
   eventsRoutes,
 } from './modules/events/routes.ts';
 import { filesRoutes } from './modules/files/routes.ts';
+import { ingestRoutes } from './modules/ingest/routes.ts';
 import { inventoryRoutes } from './modules/inventory/routes.ts';
 import { lookupsRoutes } from './modules/lookups/routes.ts';
 import { notificationsRoutes } from './modules/notifications/routes.ts';
@@ -104,6 +106,11 @@ export type AppOptions = {
   liveEvents?: Partial<EventsTimings>;
   /** Log destination; default stdout. Tests pass a collector. */
   logStream?: { write: (line: string) => void };
+  /**
+   * Ingestion rate limits and error reports (B-90), shared with the MQTT broker when main.ts
+   * passes the same one; default: this app's own.
+   */
+  ingest?: IngestRuntime;
 };
 
 export function buildApp(options: AppOptions): FastifyInstance {
@@ -175,7 +182,9 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
   app.register(usersRoutes, { prefix: '/api/v1', db: options.db });
   app.register(auditRoutes, { prefix: '/api/v1', db: options.db });
-  app.register(apiKeysRoutes, { prefix: '/api/v1', db: options.db });
+  // Sensor ingestion (B-90): rate limits and error reports per API key, in memory.
+  const ingestRuntime = options.ingest ?? createIngestRuntime();
+  app.register(apiKeysRoutes, { prefix: '/api/v1', db: options.db, ingest: ingestRuntime });
   // Uploaded files in MANQI_DATA_DIR/files (DECISIONS A-08, B-47); PDFs embed photos from it.
   const files = createLocalFileStore(path.join(options.dataDir, 'files'));
   const pdf = { installationName: options.installationName ?? 'ManQI', files };
@@ -184,6 +193,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(pmRoutes, { prefix: '/api/v1', db: options.db, pdf });
   app.register(inventoryRoutes, { prefix: '/api/v1', db: options.db });
   app.register(sensorsRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(ingestRoutes, { prefix: '/api/v1', db: options.db, runtime: ingestRuntime });
   app.register(dashboardRoutes, { prefix: '/api/v1', db: options.db });
   app.register(reportsRoutes, { prefix: '/api/v1', db: options.db, pdf });
   app.register(notificationsRoutes, { prefix: '/api/v1', db: options.db });

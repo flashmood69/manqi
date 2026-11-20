@@ -152,6 +152,10 @@ const ACCESS: Record<string, Access> = {
   'GET /api/v1/api-keys': ADMIN,
   'POST /api/v1/api-keys': ADMIN,
   'POST /api/v1/api-keys/:id/revoke': ADMIN,
+  'GET /api/v1/api-keys/:id/ingest-report': ADMIN,
+  // Sensor ingestion (B-90): devices with an API key, never a session. Signed out it answers
+  // 401 without a key; any signed-in user gets 403 (contracts/iot.md §2.3).
+  'POST /api/v1/ingest': [],
   // Work orders: staff read and create (technicians corrective only, unplanned); admins and
   // managers of the site edit, assign and plan (§13 rows "Create" and "Assign, prioritize").
   'GET /api/v1/work-orders': STAFF,
@@ -569,8 +573,11 @@ describe('sessions', () => {
       disabled,
       unknown: randomBytes(32).toString('base64url'),
     };
+    // Device-only routes (no role at all) refuse any session cookie with 403 before looking at
+    // it (contracts/iot.md §2.3; ingest.test.ts).
+    const sessionRoutes = protectedRoutes().filter((key) => (ACCESS[key] as UserRole[]).length > 0);
     for (const [kind, token] of Object.entries(tokens)) {
-      for (const key of protectedRoutes()) {
+      for (const key of sessionRoutes) {
         const res = await call(key, cookieFor(token));
         expect(res.statusCode, `${kind} ${key}`).toBe(401);
         expect(res.json().error.code).toBe('UNAUTHENTICATED');
@@ -614,6 +621,9 @@ const AUDITED_ELSEWHERE: Record<string, string> = {
   'PUT /api/v1/push/mutes': 'no audit: personal push preference',
   // Each op runs the service of its online route, which audits; sync.test.ts checks the events.
   'POST /api/v1/sync/push': 'sync.test.ts: the audit event of each op’s own service',
+  // Measurements, not business changes (B-66, contracts/iot.md §6): ingest.test.ts checks that
+  // readings write no audit event.
+  'POST /api/v1/ingest': 'no audit: sensor readings',
 };
 
 /** The ACCESS key ("METHOD /path/:param") of a request, or undefined. */

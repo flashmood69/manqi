@@ -160,7 +160,9 @@ describe('Admin › API keys', () => {
     fireEvent.click(screen.getByLabelText('Show revoked'));
     const row = (await screen.findByText('Line 1 gateway')).closest('tr') as HTMLElement;
     expect(within(row).getByText('Revoked')).toBeTruthy();
-    expect(within(row).queryByRole('button')).toBeNull();
+    expect(within(row).queryByRole('button', { name: /^Revoke/ })).toBeNull();
+    // A revoked key keeps its ingest report (B-90).
+    expect(within(row).getByRole('button', { name: /^Ingest report/ })).toBeTruthy();
   });
 
   test('a failed revoke keeps the dialog with an error', async () => {
@@ -180,5 +182,66 @@ describe('Admin › API keys', () => {
     renderApp('/admin/api-keys');
     expect(await screen.findByText('You do not have access to this page.')).toBeTruthy();
     expect(requests.some((r) => r.url.startsWith('/api/v1/api-keys'))).toBe(false);
+  });
+});
+
+describe('API keys › ingest report (B-90)', () => {
+  test('shows the counts and the last problems of a key, newest first', async () => {
+    const key = apiKey();
+    keysServer([key], (req) =>
+      req.url === `/api/v1/api-keys/${key.id}/ingest-report`
+        ? json({
+            since: '2026-11-20T09:00:00.000Z',
+            accepted: 1200,
+            duplicates: 3,
+            rejected: { SENSOR_UNKNOWN: 2 },
+            rate_limited: 0,
+            recent: [
+              {
+                occurred_at: '2026-11-20T10:00:00.000Z',
+                channel: 'rest',
+                code: 'SENSOR_UNKNOWN',
+                asset: 'PUMP-03',
+                sensor: 'presure',
+                at: '2026-11-20T10:00:00.000Z',
+                topic: null,
+              },
+            ],
+          })
+        : undefined,
+    );
+    renderApp('/admin/api-keys');
+    fireEvent.click(await screen.findByRole('button', { name: 'Ingest report Line 1 gateway' }));
+    const dialog = screen.getByRole('dialog', { name: 'Ingest report of Line 1 gateway' });
+    expect(
+      await within(dialog).findByText(/1,200 readings stored, 3 duplicates ignored, 0 requests/),
+    ).toBeTruthy();
+    expect(within(dialog).getByText('Sensor not configured on the asset: 2')).toBeTruthy();
+    const row = within(dialog).getByRole('row', { name: /PUMP-03/ });
+    expect(within(row).getByText('presure')).toBeTruthy();
+    expect(within(row).getByText('REST')).toBeTruthy();
+  });
+
+  test('an empty report says so', async () => {
+    const key = apiKey({ revoked_at: '2026-11-19T09:00:00.000Z' });
+    keysServer([key], (req) =>
+      req.url.endsWith('/ingest-report')
+        ? json({
+            since: null,
+            accepted: 0,
+            duplicates: 0,
+            rejected: {},
+            rate_limited: 0,
+            recent: [],
+          })
+        : undefined,
+    );
+    renderApp('/admin/api-keys');
+    fireEvent.click(await screen.findByLabelText('Show revoked'));
+    // Revoked keys keep their report.
+    fireEvent.click(await screen.findByRole('button', { name: 'Ingest report Line 1 gateway' }));
+    expect(
+      await screen.findByText('Nothing received with this key since the server started.'),
+    ).toBeTruthy();
   });
 });

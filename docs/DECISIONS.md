@@ -1018,3 +1018,21 @@ Implements the M12 sensor configuration task (`src/server/modules/sensors`, `src
 
 - **API:** `GET /assets/:id/sensors` (`include_archived`), `POST /assets/:id/sensors` (`op_id`, `sensor_key`, `unit`, `kind`; `201`), `PATCH /sensors/:id` (`version`, `unit`, `kind`), `POST /sensors/:id/archive|restore` (repeatable, audited once), `GET /sensors` (`q` over asset code and key, `site_id`, `include_archived`, paging, `?format=csv|json`). Each sensor carries `asset_code` and `has_readings`.
 - **Audit and live events:** `sensor.create`, `sensor.update` (changed fields), `sensor.archive`, `sensor.restore`, with the site; the new live entity `sensor` (`sensor.changed`, visible with `sensors.view`) refreshes sensor screens.
+
+### B-90 REST ingestion in practice — Proposed (2026-11-20; points 1–10 approved by the developer)
+
+Implements the M12 REST ingest task on the contract of B-87 ([contracts/iot.md](contracts/iot.md)): `src/shared/domain/ingest.ts` (pure rules), `src/server/ingest/` (the shared `ingest()` and the in-memory runtime), `src/server/modules/ingest/routes.ts`, the report route and dialog on the API keys page. The ten points below were put to the developer before coding and approved as written.
+
+1. **Out of order** = at or before the sensor's latest stored reading. Such readings are stored but do not move `last_value`/`last_at`; within one request the newest reading per sensor becomes the latest (`latestInOrder()`). M13 rules see only in-order readings.
+2. **Own rate limiter, not `@fastify/rate-limit`**, because MQTT shares the budget per key: one-second windows per key in memory (A-02), no dependency. Only requests with a valid key count — refused ones (400, 413, 415) included. Over the limit: `429 RATE_LIMITED`, `Retry-After: 1`.
+3. **No limit on unauthenticated attempts:** key secrets are 256-bit, and a request without a valid key is refused before its body is read.
+4. **Settings** `iot.raw_retention_days` (90) and `iot.ingest_rate_per_s` (10) are `DEFAULT_IOT_SETTINGS` until settings are read from `settings` (as the other settings today).
+5. **A session cookie is refused with `403`** (contract §2.1), even with an allowed Origin and a valid key: a browser never ingests.
+6. **Order of checks:** session cookie (403) → key (401) → rate (429) → body (415, 413, 400 `BAD_REQUEST`) → shape (400 `VALIDATION_FAILED`) → readings.
+7. **Error report** (`GET /api/v1/api-keys/:id/ingest-report`, Admins, revoked keys too; unknown key `404`): `since` (first counted event since start, null before), `accepted`, `duplicates`, `rejected` by code, `rate_limited`, and the last 50 rejections newest first (time, channel, code, asset, sensor, `at`, topic). Never values. The *Ingest report* dialog on the API keys page shows it with *Refresh*.
+8. **One statement per request:** `INSERT … SELECT FROM unnest(…) ON CONFLICT DO NOTHING RETURNING`, then one guarded update of the latest value per sensor (`WHERE last_at IS NULL OR last_at < $at`), in one transaction. Rows are sorted by sensor and time so concurrent calls lock in the same order.
+9. **Logging:** one `info` line per request with the key's prefix and the three counts; the `Authorization` header is redacted.
+10. **No audit and no live events** for readings (B-66). The sensor panel shows a new latest value on its next load.
+
+- **Asset scope:** an archived asset, or one outside the key's sites, is `ASSET_UNKNOWN`; an archived or unconfigured sensor is `SENSOR_UNKNOWN`. A set with a bad asset or instant is reported once (`sensor: null`) and its readings are not listed one by one.
+- **Access test:** `POST /ingest` is a route for no role: signed out without a key it answers 401, and any session gets 403.
