@@ -62,7 +62,8 @@ test('create a site, import assets from CSV, open the asset from its label; othe
 
   // 2. … and imports its assets; the pump comes before the hall it sits in.
   await page.goto('/assets');
-  await page.getByRole('button', { name: 'Import CSV' }).click();
+  // The assets row comes first; the Sensors row below it has an Import CSV of its own (B-89).
+  await page.getByRole('button', { name: 'Import CSV' }).first().click();
   const importDialog = page.getByRole('dialog', { name: 'Import assets from CSV' });
   await importDialog.getByLabel('CSV file').setInputFiles({
     name: 'assets.csv',
