@@ -319,10 +319,10 @@ The snapshot is replaced as a whole in IndexedDB. Technician screens (*My work* 
 
 **Retention:** raw `readings` are accepted for `iot.raw_retention_days` (default 90) and kept 2 days longer (`retentionCutoff()`), so a late reading always finds its whole hour and day stored. The `telemetry.rollup` job computes hourly and daily rows (min, max, sum, count; UTC hours and UTC days, days built from the hours) into `reading_rollups`, which are kept forever (DECISIONS B-92).
 
-**Rules** (pure evaluation in `src/shared/domain/rules.ts`):
+**Rules** (pure evaluation in `src/shared/domain/rules.ts`: `stepRule()` per reading, `evaluateRule()` per batch; tables `rules`, `alerts`, DECISIONS B-94):
 
 - Definition: sensor, operator (`>`, `>=`, `<`, `<=`), threshold, `duration_s` (0 = immediate), `hysteresis` (default 0), action (alert only, or alert + work order with priority and optional PM template), active flag.
-- States: `normal → pending → firing → normal`. Each new in-order reading moves the state. `pending` starts at the first reading meeting the condition. It becomes `firing` at the first reading where the condition still holds and `at − pending_since ≥ duration_s`. Any reading not meeting the condition returns to `normal` (from `firing`, only once the value is beyond threshold ± hysteresis).
+- States: `normal → pending → firing → normal`. Each new in-order reading moves the state. `pending` starts at the first reading meeting the condition. It becomes `firing` at the first reading where the condition still holds and `at − pending_since ≥ duration_s`. Any reading not meeting the condition returns to `normal` (from `firing`, only once the value is beyond threshold ± hysteresis). Readings at or before the rule's `evaluated_at` are out of order and ignored; a batch is evaluated in time order. Boundaries and edge cases: DECISIONS B-95.
 - Entering `firing` creates one alert. If configured, it also creates a work order, unless an open work order from the same rule already exists. In that case, an event is added to that work order instead. Returning to `normal` sets `cleared_at` on the alert. Acknowledgement is a separate user action.
 - Condition-based PM (PRD PM-01) is a rule whose action uses a PM template.
 - Meter-based PM uses `counter` sensors (see §12).

@@ -1098,3 +1098,13 @@ Migration `0021_rules` (ARCHITECTURE §7, §11; PRD IOT-04–06, PM-01; B-08). P
 9. **Indexes:** live rules per sensor (`rules_sensor_idx`, for evaluation on ingest), the alert log per site (`site_id, fired_at, id`), unacknowledged alerts per site (partial, for the dashboard widget). `sensors` gains the unique `(id, site_id)` target for the rules' same-site key.
 
 Not decided here: what editing or deactivating a rule does to its state and open alert (M13 rules task), and the rule-configuration API and screen (IOT-04).
+
+### B-95 Rule evaluation in detail — Proposed (2026-12-18)
+
+`src/shared/domain/rules.ts` (`stepRule()`, `evaluateRule()`, `conditionMet()`) implements ARCHITECTURE §11. These points settle what §11 leaves implicit; the table-driven tests in `rules.test.ts` hold one case each.
+
+1. **Immediate rules** (`duration_s` = 0) go from `normal` to `firing` on the first reading meeting the condition (the pending stretch starts and ends on that reading).
+2. **Duration** is measured between readings: the rule fires at the first reading still meeting the condition with `at − pending_since ≥ duration_s` (equal counts). A gap without readings does not end a pending stretch; only a reading not meeting the condition does. Stale-sensor alerts stay *Later* (B-08).
+3. **Hysteresis applies only to clearing a firing rule**, never while pending. The clearing bound is the threshold moved back by the hysteresis, with the rule's own operator: `>` clears at or below threshold − hysteresis, `>=` below it, `<` at or above threshold + hysteresis, `<=` above it. With hysteresis 0 this is exactly "the condition no longer holds".
+4. **Out of order:** a reading at or before the rule's `evaluated_at` is ignored and changes nothing (B-94). A batch is evaluated in time order, whatever order it arrives in; a second reading at the same instant is ignored.
+5. **Transitions:** entering `firing` is one `fired` transition (one alert); returning to `normal` from `firing` is one `cleared` transition. A batch may hold several episodes (fired, cleared, fired), and the caller handles them in order.
