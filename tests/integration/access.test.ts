@@ -138,6 +138,12 @@ const ACCESS: Record<string, Access> = {
   'GET /api/v1/assets/:id/sensors': STAFF,
   'GET /api/v1/sensors/:id/readings': STAFF,
   'POST /api/v1/assets/:id/sensors': ADMIN_MANAGER,
+  // Rules on sensors (B-97): the same roles as sensors (PRD §13 "Sensors and rules").
+  'GET /api/v1/assets/:id/rules': STAFF,
+  'POST /api/v1/sensors/:id/rules': ADMIN_MANAGER,
+  'PATCH /api/v1/rules/:id': ADMIN_MANAGER,
+  'POST /api/v1/rules/:id/archive': ADMIN_MANAGER,
+  'POST /api/v1/rules/:id/restore': ADMIN_MANAGER,
   'POST /api/v1/parts/:id/movements': ADMIN_MANAGER,
   'GET /api/v1/work-orders/:id/parts': STAFF,
   'POST /api/v1/work-orders/:id/parts': STAFF,
@@ -662,6 +668,7 @@ async function recordSite(entityType: string, entityId: string | null): Promise<
     case 'asset':
     case 'part_stock':
     case 'sensor':
+    case 'rule':
     case 'pm_schedule':
     case 'stock_movement':
     case 'work_order':
@@ -671,6 +678,7 @@ async function recordSite(entityType: string, entityId: string | null): Promise<
           asset: 'assets',
           part_stock: 'part_stock',
           sensor: 'sensors',
+          rule: 'rules',
           pm_schedule: 'pm_schedules',
           stock_movement: 'stock_movements',
           work_order: 'work_orders',
@@ -1060,6 +1068,22 @@ describe('every change is audited (M2 "done when", M5 audit coverage review)', (
           ).id,
       },
     );
+
+    // Rules on that sensor (B-97).
+    const rule = await expectAudited<{ id: string }>(
+      'rule.create',
+      manager,
+      'POST',
+      `/api/v1/sensors/${sensor.id}/rules`,
+      { op_id: newId(), name: 'Pressure high', operator: '>', threshold: 6, action: 'alert' },
+      { entity: (body) => body.id },
+    );
+    await expectAudited('rule.update', manager, 'PATCH', `/api/v1/rules/${rule.id}`, {
+      version: 1,
+      threshold: 7,
+    });
+    await expectAudited('rule.archive', manager, 'POST', `/api/v1/rules/${rule.id}/archive`);
+    await expectAudited('rule.restore', manager, 'POST', `/api/v1/rules/${rule.id}/restore`);
 
     // Work orders (by a manager of site A).
     const wo = await expectAudited<{ id: string }>(

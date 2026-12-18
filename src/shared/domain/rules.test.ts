@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import {
+  actionConfigIssue,
+  conditionChanged,
   conditionMet,
   evaluateRule,
   INITIAL_RULE_STATE,
   type RuleCondition,
   type RuleEvaluation,
+  resetClearedAt,
+  resetRuleState,
   stepRule,
 } from './rules.ts';
 
@@ -361,5 +365,48 @@ describe('conditionMet', () => {
     ['<=', 8.6, false],
   ] as const)('%s 8.5 with %d → %s', (operator, value, expected) => {
     expect(conditionMet(rule({ operator }), value)).toBe(expected);
+  });
+});
+
+describe('actionConfigIssue (B-94)', () => {
+  const template = '019a8c7e-0000-7000-8000-000000000001';
+  test.each([
+    [{ action: 'alert', wo_priority: null, pm_template_id: null }, null],
+    [{ action: 'alert_wo', wo_priority: 'high', pm_template_id: null }, null],
+    [{ action: 'alert_wo', wo_priority: 'low', pm_template_id: template }, null],
+    [{ action: 'alert_wo', wo_priority: null, pm_template_id: null }, 'wo_priority'],
+    [{ action: 'alert_wo', wo_priority: null, pm_template_id: template }, 'wo_priority'],
+    [{ action: 'alert', wo_priority: 'high', pm_template_id: null }, 'wo_priority'],
+    [{ action: 'alert', wo_priority: null, pm_template_id: template }, 'pm_template_id'],
+  ] as const)('%o → %s', (config, path) => {
+    expect(actionConfigIssue(config)?.path ?? null).toBe(path);
+  });
+});
+
+describe('conditionChanged (B-97)', () => {
+  const base = rule({ duration_s: 60, hysteresis: 0.5 });
+  test.each([
+    [{}, false],
+    [{ operator: '>=' as const }, true],
+    [{ threshold: 9 }, true],
+    [{ duration_s: 0 }, true],
+    [{ hysteresis: 0 }, true],
+  ])('%o → %s', (change, expected) => {
+    expect(conditionChanged(base, { ...base, ...change })).toBe(expected);
+  });
+});
+
+describe('resetRuleState and resetClearedAt (B-97)', () => {
+  test('back to normal, keeping the mark', () => {
+    expect(
+      resetRuleState({ state: 'pending', pending_since: at(0), evaluated_at: at(30) }),
+    ).toEqual({ state: 'normal', pending_since: null, evaluated_at: at(30) });
+    expect(resetRuleState(INITIAL_RULE_STATE)).toEqual(INITIAL_RULE_STATE);
+  });
+
+  test('cleared at the change, never before the reading that fired', () => {
+    expect(resetClearedAt(at(100), at(40))).toEqual(at(100));
+    expect(resetClearedAt(at(100), at(100))).toEqual(at(100));
+    expect(resetClearedAt(at(100), at(160))).toEqual(at(160));
   });
 });

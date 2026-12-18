@@ -45,6 +45,8 @@ export const ERROR_STATUS = {
   PARENT_ARCHIVED: 409,
   /** An archived asset takes no new sensors (B-89). */
   ASSET_ARCHIVED: 409,
+  /** An archived sensor takes no new rules (B-97). */
+  SENSOR_ARCHIVED: 409,
   /** A sensor with readings keeps its unit and kind: its history is in them (B-89). */
   SENSOR_HAS_READINGS: 409,
   /** First-run setup was already done (a user exists). */

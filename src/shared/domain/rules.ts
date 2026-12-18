@@ -3,7 +3,8 @@
 // No I/O and no clock: instants come from the readings. The caller stores the returned state
 // on the rule and turns the transitions into alerts and work orders.
 
-import type { RuleOperator, RuleState } from '../schemas/rules.ts';
+import type { RuleAction, RuleOperator, RuleState } from '../schemas/rules.ts';
+import type { WoPriority } from '../schemas/work-orders.ts';
 
 /** What a rule compares, as stored on it. */
 export type RuleCondition = {
@@ -116,4 +117,57 @@ export function evaluateRule(
     if (step.transition) transitions.push(step.transition);
   }
   return { state, transitions };
+}
+
+/** What a rule does when it fires, as stored on it. */
+export type RuleActionConfig = {
+  action: RuleAction;
+  wo_priority: WoPriority | null;
+  pm_template_id: string | null;
+};
+
+/**
+ * Why an action configuration is invalid, or null: a priority exactly for `alert_wo`, a
+ * template only with it (B-94). Checked on the merged rule, so a PATCH sees the result.
+ */
+export function actionConfigIssue(
+  config: RuleActionConfig,
+): { path: 'wo_priority' | 'pm_template_id'; message: string } | null {
+  if (config.action === 'alert_wo' && config.wo_priority === null) {
+    return { path: 'wo_priority', message: 'is required when the rule creates work orders' };
+  }
+  if (config.action === 'alert' && config.wo_priority !== null) {
+    return { path: 'wo_priority', message: 'is only for rules that create work orders' };
+  }
+  if (config.action === 'alert' && config.pm_template_id !== null) {
+    return { path: 'pm_template_id', message: 'is only for rules that create work orders' };
+  }
+  return null;
+}
+
+/** Whether an edit changes what the rule compares, so its current episode no longer holds. */
+export function conditionChanged(before: RuleCondition, after: RuleCondition): boolean {
+  return (
+    before.operator !== after.operator ||
+    before.threshold !== after.threshold ||
+    before.duration_s !== after.duration_s ||
+    before.hysteresis !== after.hysteresis
+  );
+}
+
+/**
+ * Where a rule stands after a reset (a changed condition, deactivation, archiving, or its
+ * sensor archived; B-97): normal, keeping its mark, so readings already evaluated or received
+ * while it was off never drive it.
+ */
+export function resetRuleState(current: RuleEvaluation): RuleEvaluation {
+  return { state: 'normal', pending_since: null, evaluated_at: current.evaluated_at };
+}
+
+/**
+ * When an alert cleared by a reset ends: the instant of the change, but never before the
+ * reading that fired it (which may be up to 5 minutes ahead of the server clock, B-07).
+ */
+export function resetClearedAt(now: Date, firedAt: Date): Date {
+  return now.getTime() < firedAt.getTime() ? firedAt : now;
 }

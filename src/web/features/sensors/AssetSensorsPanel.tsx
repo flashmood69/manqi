@@ -1,7 +1,8 @@
 // The asset page's Sensors panel (PRD IOT-01, IOT-02, IOT-06; DECISIONS B-88, B-89): the
 // sensors configured on the asset with their latest reading and a chart of the last 24 hours,
 // 7 days or 90 days (B-93), refreshed every minute. Admins and Managers of the site add
-// sensors, change unit and kind while a sensor has no readings, and archive or restore.
+// sensors, change unit and kind while a sensor has no readings, and archive or restore. Each
+// sensor shows its rules (SensorRules.tsx, B-97).
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, lazy, Suspense, useState } from 'react';
@@ -14,6 +15,7 @@ import {
 import { t } from '../../../shared/i18n/index.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { ListResponse } from '../../../shared/schemas/common.ts';
+import type { Rule } from '../../../shared/schemas/rules.ts';
 import {
   SENSOR_KINDS,
   type Sensor,
@@ -33,6 +35,7 @@ import { ApiError, api } from '../../lib/api.ts';
 import { formatInstant, formatNumber } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
 import { SELECT_CLASS } from '../assets/common.tsx';
+import { RULES_KEY, SensorRules } from './SensorRules.tsx';
 
 /** Every sensor query starts with this key; live `sensor.changed` events invalidate it. */
 export const SENSORS_KEY = ['sensors'] as const;
@@ -257,6 +260,15 @@ export function AssetSensorsPanel({ asset, timeZone }: { asset: PanelAsset; time
     queryFn: () => api<ListResponse<Sensor>>(path),
     refetchInterval: REFRESH_MS,
   });
+  // One request for the rules of all the asset's sensors; their states change with readings.
+  const rules = useQuery({
+    queryKey: [...RULES_KEY, 'asset', asset.id, showArchived],
+    queryFn: () =>
+      api<ListResponse<Rule>>(
+        `/assets/${asset.id}/rules${showArchived ? '?include_archived=true' : ''}`,
+      ),
+    refetchInterval: REFRESH_MS,
+  });
   const archive = useMutation({
     mutationFn: ({ sensor, archived }: { sensor: Sensor; archived: boolean }) =>
       api<Sensor>(`/sensors/${sensor.id}/${archived ? 'archive' : 'restore'}`, {
@@ -265,6 +277,8 @@ export function AssetSensorsPanel({ asset, timeZone }: { asset: PanelAsset; time
     onSuccess: () => {
       setError(null);
       void queryClient.invalidateQueries({ queryKey: SENSORS_KEY });
+      // Archiving a sensor resets its rules (B-97).
+      void queryClient.invalidateQueries({ queryKey: RULES_KEY });
     },
     onError: (err) => setError(sensorsError(err)),
   });
@@ -367,6 +381,12 @@ export function AssetSensorsPanel({ asset, timeZone }: { asset: PanelAsset; time
                 )}
               </div>
               <SensorHistory sensor={s} range={range} timeZone={timeZone} />
+              <SensorRules
+                sensor={s}
+                rules={(rules.data?.items ?? []).filter((r) => r.sensor_id === s.id)}
+                manage={manage}
+                canAdd={!asset.archived && !s.archived_at}
+              />
             </li>
           ))}
         </ul>

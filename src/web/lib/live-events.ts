@@ -26,7 +26,9 @@ export const INVALIDATES: Record<Exclude<LiveEventType, 'resync'>, readonly Quer
   'part.changed': [['parts']],
   'part_stock.changed': [['parts']],
   'stock_movement.changed': [['parts']],
-  'sensor.changed': [['sensors']],
+  // Archiving a sensor resets its rules (B-97).
+  'sensor.changed': [['sensors'], ['rules']],
+  'rule.changed': [['rules']],
   'user.changed': [['users']],
   'api_key.changed': [['api-keys']],
   'notification.changed': [['notifications']],

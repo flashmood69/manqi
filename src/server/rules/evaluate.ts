@@ -155,7 +155,12 @@ async function clear(trx: Db, now: Date, rule: Rule, t: RuleTransition): Promise
       entity_type: 'alert',
       entity_id: cleared.id,
       site_id: rule.site_id,
-      details: { rule_id: rule.id, cleared_at: t.at.toISOString(), value: t.value },
+      details: {
+        rule_id: rule.id,
+        cleared_at: t.at.toISOString(),
+        value: t.value,
+        reason: 'reading',
+      },
     },
   );
 }

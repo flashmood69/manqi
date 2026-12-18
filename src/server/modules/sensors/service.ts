@@ -24,6 +24,7 @@ import { isUniqueViolation } from '../../db/errors.ts';
 import type { SensorsTable } from '../../db/schema.ts';
 import { likeContains } from '../../db/sql.ts';
 import { siteScope } from '../../http/authorize.ts';
+import { resetRule } from '../../rules/reset.ts';
 
 export type SensorsContext = { db: Db; now: Date; user: SessionUser };
 
@@ -297,7 +298,10 @@ export async function updateSensor(
   });
 }
 
-/** Archives or restores; repeating either changes nothing. Readings and rollups are kept. */
+/**
+ * Archives or restores; repeating either changes nothing. Readings and rollups are kept;
+ * archiving resets the sensor's rules (B-97), which work again after a restore.
+ */
 export async function setSensorArchived(
   ctx: SensorsContext,
   id: string,
@@ -315,6 +319,21 @@ export async function setSensorArchived(
       })
       .where('id', '=', id)
       .execute();
+    // Its rules get no more readings: they are reset and their open alerts cleared (B-97).
+    // Locked in id order after the sensor, as ingestion locks them.
+    if (archived) {
+      const rules = await trx
+        .selectFrom('rules')
+        .select(['id', 'site_id', 'state', 'pending_since', 'evaluated_at'])
+        .where('sensor_id', '=', id)
+        .where('archived_at', 'is', null)
+        .orderBy('id')
+        .forUpdate()
+        .execute();
+      for (const rule of rules) {
+        await resetRule(trx, { now: ctx.now, actor: userActor(ctx.user) }, rule, 'sensor_archived');
+      }
+    }
     await audit(
       trx,
       { now: ctx.now, actor: userActor(ctx.user) },

@@ -257,7 +257,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [x] Migration: `rules`, `alerts`; rule state columns.
 - [x] `shared/domain/rules.ts`: state machine of ARCHITECTURE §11 (duration, hysteresis, out-of-order ignore) — 100% tested with table-driven cases.
 - [x] Evaluation on ingest (same transaction as reading insert); alert creation; WO creation with dedupe (one open WO per rule); provenance links (rule, reading, alert on WO).
-- [ ] Rule configuration (IOT-04): rules API (create, edit, activate/deactivate, archive/restore; Admins and Managers of the site) and admin screen; settle what editing or deactivating a rule does to its state and open alert.
+- [x] Rule configuration (IOT-04): rules API (create, edit, activate/deactivate, archive/restore; Admins and Managers of the site) and admin screen; settle what editing or deactivating a rule does to its state and open alert.
 - [ ] Alert log UI with acknowledge; dashboard alert widget; notifications per B-11.
 - [ ] Meter-based PM from counter sensors (and manual meter reading entry); condition-based PM via rule action with template.
 
