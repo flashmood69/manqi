@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import type { Insertable, Selectable } from 'kysely';
 import type { Db } from '../src/server/db/connection.ts';
 import type {
+  AlertsTable,
   ApiKeySitesTable,
   ApiKeysTable,
   AssetPartsTable,
@@ -23,6 +24,7 @@ import type {
   PushMutesTable,
   PushSubscriptionsTable,
   RequestRoutesTable,
+  RulesTable,
   SensorsTable,
   SessionsTable,
   SettingsTable,
@@ -564,6 +566,44 @@ export async function insertSensor(
       sensor_key: `s${unique().toLowerCase()}`,
       unit: 'bar',
       kind: 'gauge',
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertRule(
+  db: Db,
+  values: Pick<Insertable<RulesTable>, 'site_id' | 'sensor_id'> & Partial<Insertable<RulesTable>>,
+): Promise<Selectable<RulesTable>> {
+  return db
+    .insertInto('rules')
+    .values({
+      id: newId(),
+      name: `Rule ${unique()}`,
+      operator: '>',
+      threshold: 8.5,
+      action: 'alert',
+      created_at: FACTORY_NOW,
+      updated_at: FACTORY_NOW,
+      ...values,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function insertAlert(
+  db: Db,
+  values: Pick<Insertable<AlertsTable>, 'site_id' | 'rule_id'> & Partial<Insertable<AlertsTable>>,
+): Promise<Selectable<AlertsTable>> {
+  return db
+    .insertInto('alerts')
+    .values({
+      id: newId(),
+      fired_at: FACTORY_NOW,
+      value: 9.1,
       created_at: FACTORY_NOW,
       updated_at: FACTORY_NOW,
       ...values,

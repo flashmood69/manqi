@@ -390,7 +390,7 @@ Implements B-10 and B-26 for assets.
 Settles details of WO-01, WO-02 and B-05 that the PRD leaves open (migration `0006_work`).
 
 - **Title and description:** a work order has a required short `title` (shown in lists and the calendar) and an optional `description`. Converting a request prefills the title from the start of the request's description; the manager can edit it.
-- **Kind:** `corrective` or `preventive` (B-04 distinguishes only these). Whether rule-generated WOs (M11) are corrective or a third kind is decided then; adding a kind is a one-line `CHECK` migration.
+- **Kind:** `corrective` or `preventive` (B-04 distinguishes only these). Whether rule-generated WOs (M11) are corrective or a third kind is decided then; adding a kind is a one-line `CHECK` migration. Decided in B-94: no third kind.
 - **Default priority:** `medium` when none is set, e.g. a converted portal request.
 - **Request reference and status link:** requests are numbered from their own sequence `work_request_number_seq`, shown as `RQ-000123`. The status link of a portal request carries an unguessable 128-bit token of which only the SHA-256 is stored (like sessions), so the link is shown once, right after submitting, and cannot be shown again. In-app requests have no status link; their submitters see them in the app (B-05).
 - **Link between request and WO:** `work_orders.request_id` (unique), so a request converts into at most one WO.
@@ -1082,3 +1082,19 @@ Implements the M12 sensor panel task (`GET /api/v1/sensors/:id/readings`, `src/s
 - **Screen:** one *Period* switch (24 hours / 7 days / 90 days, `aria-pressed`) for all charts of the panel. Per sensor, the average as a line and the min–max range as a band; the chart is decorative for screen readers (`aria-hidden`), and the caption under it says the same in words: "Last 7 days: min 50.5 °C, average 60.08 °C, max 69.5 °C (1,005 readings)." (B-13; the average weighted by counts, 4 significant digits).
 - **Access:** `sensors.view` with the sensor's site (others `404`); requesters `403`.
 - Checked in a browser against a throwaway database with a week of readings (2026-11-20): all three ranges render; the axis labels and the average's rounding were corrected after that look.
+
+### B-94 Rules and alerts tables — Proposed (2026-12-18; points 1–4 decided by the developer)
+
+Migration `0021_rules` (ARCHITECTURE §7, §11; PRD IOT-04–06, PM-01; B-08). Points 1–4 were put to the developer before coding and approved as recommended; the rest follows ARCHITECTURE §6 and §11.
+
+1. **A rule has a required `name`** (1–200 characters, no surrounding spaces), shown in the alert log, notifications and as the title of rule-generated work.
+2. **Provenance in the same migration:** `work_orders.alert_id` (unique, same site — composite foreign key) is the alert that created the WO; the rule and the triggering reading come from that alert. `alerts.wo_id` (same site) is the WO the alert created, or the open WO of the same rule it added an event to (B-08).
+3. **No new work-order kind** (closes the B-38 question): a rule without a PM template creates `corrective` work, a rule with one creates `preventive` work (condition-based PM, PM-01). Rule-generated work has `created_by` null and never a PM schedule (`work_orders_alert_check`); it does not set `pm_template_id`, which stays a PM-schedule column (B-55): the template's content is copied into the WO.
+4. **A rule's sensor is fixed at creation**, like a sensor's asset, so alerts need no copy of the sensor. Threshold, operator, duration, hysteresis, action and the active flag stay editable.
+5. **Condition:** `operator` ∈ `>`, `>=`, `<`, `<=`; `threshold` and `hysteresis` finite, `hysteresis` ≥ 0 (default 0); `duration_s` 0–604,800 (7 days, a technical limit; default 0 = immediate).
+6. **Action:** `alert` or `alert_wo`; `wo_priority` exactly for `alert_wo`; `pm_template_id` optional and only with `alert_wo`.
+7. **Evaluation state on the rule:** `state` = normal/pending/firing (default normal), `pending_since` set exactly when pending, `evaluated_at` = the instant of the last reading the rule evaluated (set whenever the state is not normal). A reading at or before `evaluated_at` is out of order and does not drive the rule. The rule keeps its own mark instead of reusing `sensors.last_at`, so a rule created later, or a retried batch, evaluates correctly.
+8. **Alerts:** one per firing episode, enforced by a partial unique index on `rule_id` where `cleared_at` is null. `fired_at` and `value` copy the reading that entered `firing` (raw readings are deleted by retention; alerts are kept). `cleared_at` is the instant of the reading that returned the rule to normal (≥ `fired_at`). `acknowledged_at` and `acknowledged_by` are both set or neither. Alerts are never deleted.
+9. **Indexes:** live rules per sensor (`rules_sensor_idx`, for evaluation on ingest), the alert log per site (`site_id, fired_at, id`), unacknowledged alerts per site (partial, for the dashboard widget). `sensors` gains the unique `(id, site_id)` target for the rules' same-site key.
+
+Not decided here: what editing or deactivating a rule does to its state and open alert (M13 rules task), and the rule-configuration API and screen (IOT-04).

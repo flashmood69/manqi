@@ -17,6 +17,7 @@ import type {
 } from '../../shared/schemas/notifications.ts';
 import type { PmIntervalUnit, PmRecurrence, PmTriggerType } from '../../shared/schemas/pm.ts';
 import type { RequestSource, RequestStatus } from '../../shared/schemas/requests.ts';
+import type { RuleAction, RuleOperator, RuleState } from '../../shared/schemas/rules.ts';
 import type { SyncOpError, SyncOpType, SyncStoredResult } from '../../shared/schemas/sync.ts';
 import type { RollupPeriod, SensorKind } from '../../shared/schemas/telemetry.ts';
 import type {
@@ -63,6 +64,8 @@ export type Database = {
   sensors: SensorsTable;
   readings: ReadingsTable;
   reading_rollups: ReadingRollupsTable;
+  rules: RulesTable;
+  alerts: AlertsTable;
 };
 
 export type SettingsTable = {
@@ -341,6 +344,8 @@ export type WorkOrdersTable = {
   pm_schedule_id: WithDefault<string | null>;
   pm_template_id: WithDefault<string | null>;
   due_key: WithDefault<string | null>;
+  /** Rule-generated work (0021, B-94): the alert that created it, same site; unique. */
+  alert_id: WithDefault<string | null>;
   version: WithDefault<number>;
   created_at: WithDefault<Date>;
   updated_at: WithDefault<Date>;
@@ -576,4 +581,57 @@ export type ReadingRollupsTable = {
   max: number;
   sum: number;
   count: number;
+};
+
+/** Rules on one sensor (0021, ARCHITECTURE §11, B-08, B-94). */
+export type RulesTable = {
+  id: string;
+  op_id: WithDefault<string | null>;
+  /** The sensor's site (composite foreign key). */
+  site_id: string;
+  /** Fixed at creation. */
+  sensor_id: string;
+  /** 1–200 characters, no surrounding spaces. */
+  name: string;
+  operator: RuleOperator;
+  threshold: number;
+  /** 0–604,800 seconds; 0 = immediate. */
+  duration_s: WithDefault<number>;
+  /** ≥ 0. */
+  hysteresis: WithDefault<number>;
+  action: RuleAction;
+  /** Set exactly for `alert_wo`. */
+  wo_priority: WithDefault<WoPriority | null>;
+  /** Only with `alert_wo`: condition-based PM. */
+  pm_template_id: WithDefault<string | null>;
+  is_active: WithDefault<boolean>;
+  state: WithDefault<RuleState>;
+  /** Set exactly when `pending`. */
+  pending_since: WithDefault<Date | null>;
+  /** The last evaluated reading's instant; set unless `normal` before any reading. */
+  evaluated_at: WithDefault<Date | null>;
+  version: WithDefault<number>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
+  archived_at: WithDefault<Date | null>;
+};
+
+/** One per firing episode of a rule; at most one uncleared per rule. */
+export type AlertsTable = {
+  id: string;
+  /** The rule's site (composite foreign key). */
+  site_id: string;
+  rule_id: string;
+  /** Instant and value of the reading that entered `firing`. */
+  fired_at: Date;
+  value: number;
+  /** Instant of the reading that returned the rule to `normal`. */
+  cleared_at: WithDefault<Date | null>;
+  /** Both or neither. */
+  acknowledged_at: WithDefault<Date | null>;
+  acknowledged_by: WithDefault<string | null>;
+  /** The work order it created or added an event to (same site). */
+  wo_id: WithDefault<string | null>;
+  created_at: WithDefault<Date>;
+  updated_at: WithDefault<Date>;
 };

@@ -22,6 +22,7 @@ import * as m0017 from './0017_push.ts';
 import * as m0018 from './0018_sync_ops.ts';
 import * as m0019 from './0019_telemetry.ts';
 import * as m0020 from './0020_rollup_pending.ts';
+import * as m0021 from './0021_rules.ts';
 
 export const migrations: Record<string, Migration> = {
   '0001_platform': m0001,
@@ -44,4 +45,5 @@ export const migrations: Record<string, Migration> = {
   '0018_sync_ops': m0018,
   '0019_telemetry': m0019,
   '0020_rollup_pending': m0020,
+  '0021_rules': m0021,
 };

@@ -18,6 +18,7 @@ import type {
 import { newId } from '../../../src/shared/ids.ts';
 import {
   FACTORY_NOW,
+  insertAlert,
   insertApiKey,
   insertApiKeySite,
   insertAsset,
@@ -35,6 +36,7 @@ import {
   insertPushMute,
   insertPushSubscription,
   insertRequestRoute,
+  insertRule,
   insertSensor,
   insertSession,
   insertSite,
@@ -74,6 +76,7 @@ const ALL_MIGRATIONS = [
   '0018_sync_ops',
   '0019_telemetry',
   '0020_rollup_pending',
+  '0021_rules',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -104,6 +107,7 @@ describe('0001_platform', () => {
       order by table_name
     `.execute(fresh.db);
     expect(rows.map((r) => r.table_name)).toEqual([
+      'alerts',
       'api_key_sites',
       'api_keys',
       'asset_parts',
@@ -123,6 +127,7 @@ describe('0001_platform', () => {
       'reading_rollups',
       'readings',
       'request_routes',
+      'rules',
       'sensors',
       'sessions',
       'settings',
@@ -145,6 +150,10 @@ describe('0001_platform', () => {
       order by indexname
     `.execute(fresh.db);
     expect(rows.map((r) => r.indexname)).toEqual([
+      'alerts_id_site_key',
+      'alerts_rule_open_key',
+      'alerts_site_idx',
+      'alerts_unacknowledged_idx',
       'api_key_sites_site_idx',
       'api_keys_key_hash_key',
       'api_keys_op_id_key',
@@ -184,7 +193,12 @@ describe('0001_platform', () => {
       'push_subscriptions_user_idx',
       'readings_at_brin',
       'request_routes_user_idx',
+      'rules_id_site_key',
+      'rules_op_id_key',
+      'rules_sensor_idx',
+      'rules_site_idx',
       'sensors_asset_key_key',
+      'sensors_id_site_key',
       'sensors_op_id_key',
       'sensors_rollup_idx',
       'sensors_site_idx',
@@ -207,6 +221,7 @@ describe('0001_platform', () => {
       'wo_events_file_id_key',
       'wo_events_op_id_key',
       'wo_events_wo_idx',
+      'work_orders_alert_key',
       'work_orders_asset_idx',
       'work_orders_assignee_idx',
       'work_orders_id_site_key',
@@ -2339,5 +2354,282 @@ describe('0020_rollup_pending', () => {
       select indexdef from pg_indexes where indexname = 'sensors_rollup_idx'
     `.execute(fresh.db);
     expect(rows[0]?.indexdef).toContain('WHERE (rollup_from IS NOT NULL)');
+  });
+});
+
+describe('0021_rules', () => {
+  async function failure(insert: Promise<unknown>): Promise<unknown> {
+    return insert.then(
+      () => null,
+      (e: unknown) => e,
+    );
+  }
+
+  async function ruleSetup() {
+    const site = await insertSite(fresh.db);
+    const asset = await insertAsset(fresh.db, { site_id: site.id });
+    const sensor = await insertSensor(fresh.db, { site_id: site.id, asset_id: asset.id });
+    const rule = await insertRule(fresh.db, { site_id: site.id, sensor_id: sensor.id });
+    return { site, asset, sensor, rule };
+  }
+
+  test('rules: defaults; op_id unique; the sensor must exist in the same site', async () => {
+    const { site, sensor, rule } = await ruleSetup();
+    expect(rule).toMatchObject({
+      op_id: null,
+      operator: '>',
+      threshold: 8.5,
+      duration_s: 0,
+      hysteresis: 0,
+      action: 'alert',
+      wo_priority: null,
+      pm_template_id: null,
+      is_active: true,
+      state: 'normal',
+      pending_since: null,
+      evaluated_at: null,
+      version: 1,
+      archived_at: null,
+    });
+
+    const opId = newId();
+    await insertRule(fresh.db, { site_id: site.id, sensor_id: sensor.id, op_id: opId });
+    const sameOp = await failure(
+      insertRule(fresh.db, { site_id: site.id, sensor_id: sensor.id, op_id: opId }),
+    );
+    expect(isUniqueViolation(sameOp, 'rules_op_id_key')).toBe(true);
+
+    const otherSite = await insertSite(fresh.db);
+    const wrongSite = await failure(
+      insertRule(fresh.db, { site_id: otherSite.id, sensor_id: sensor.id }),
+    );
+    expect(isForeignKeyViolation(wrongSite, 'rules_sensor_fkey')).toBe(true);
+    const unknown = await failure(insertRule(fresh.db, { site_id: site.id, sensor_id: newId() }));
+    expect(isForeignKeyViolation(unknown, 'rules_sensor_fkey')).toBe(true);
+  });
+
+  test('rules: condition, action and evaluation state are checked', async () => {
+    const { site, sensor } = await ruleSetup();
+    const template = await insertPmTemplate(fresh.db);
+    const refs = { site_id: site.id, sensor_id: sensor.id };
+    const at = new Date('2026-12-18T10:00:00Z');
+
+    // Valid shapes: each operator, a long duration, work with and without a template, and
+    // every state with its timestamps.
+    for (const operator of ['>', '>=', '<', '<='] as const) {
+      await insertRule(fresh.db, { ...refs, operator });
+    }
+    const condition = await insertRule(fresh.db, {
+      ...refs,
+      name: 'r'.repeat(200),
+      threshold: -40,
+      duration_s: 604_800,
+      hysteresis: 0.5,
+      action: 'alert_wo',
+      wo_priority: 'high',
+      pm_template_id: template.id,
+    });
+    expect(condition).toMatchObject({ action: 'alert_wo', pm_template_id: template.id });
+    await insertRule(fresh.db, { ...refs, action: 'alert_wo', wo_priority: 'critical' });
+    await insertRule(fresh.db, { ...refs, state: 'normal', evaluated_at: at });
+    await insertRule(fresh.db, {
+      ...refs,
+      state: 'pending',
+      pending_since: new Date('2026-12-18T09:55:00Z'),
+      evaluated_at: at,
+    });
+    await insertRule(fresh.db, { ...refs, state: 'pending', pending_since: at, evaluated_at: at });
+    await insertRule(fresh.db, { ...refs, state: 'firing', evaluated_at: at });
+
+    const checks: [Record<string, unknown>, string][] = [
+      [{ name: '' }, 'rules_name_check'],
+      [{ name: ' Vibration' }, 'rules_name_check'],
+      [{ name: 'r'.repeat(201) }, 'rules_name_check'],
+      [{ operator: '=' }, 'rules_operator_check'],
+      [{ threshold: Number.NaN }, 'rules_threshold_check'],
+      [{ threshold: Number.NEGATIVE_INFINITY }, 'rules_threshold_check'],
+      [{ duration_s: -1 }, 'rules_duration_check'],
+      [{ duration_s: 604_801 }, 'rules_duration_check'],
+      [{ hysteresis: -0.1 }, 'rules_hysteresis_check'],
+      [{ hysteresis: Number.POSITIVE_INFINITY }, 'rules_hysteresis_check'],
+      [{ action: 'wo' }, 'rules_action_check'],
+      [{ action: 'alert_wo' }, 'rules_action_check'],
+      [{ action: 'alert', wo_priority: 'high' }, 'rules_action_check'],
+      [{ action: 'alert', pm_template_id: template.id }, 'rules_action_check'],
+      [{ action: 'alert_wo', wo_priority: 'urgent' }, 'rules_action_check'],
+      [{ state: 'cleared' }, 'rules_state_check'],
+      [{ state: 'pending', evaluated_at: at }, 'rules_state_check'],
+      [{ state: 'normal', pending_since: at, evaluated_at: at }, 'rules_state_check'],
+      [{ state: 'firing', pending_since: at, evaluated_at: at }, 'rules_state_check'],
+      [{ state: 'firing' }, 'rules_state_check'],
+      [
+        { state: 'pending', pending_since: new Date('2026-12-18T10:00:01Z'), evaluated_at: at },
+        'rules_state_check',
+      ],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(insertRule(fresh.db, { ...refs, ...overrides } as never));
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+    const unknownTemplate = await failure(
+      insertRule(fresh.db, {
+        ...refs,
+        action: 'alert_wo',
+        wo_priority: 'low',
+        pm_template_id: newId(),
+      }),
+    );
+    expect(isForeignKeyViolation(unknownTemplate, 'rules_pm_template_id_fkey')).toBe(true);
+  });
+
+  test('rules: live rules of a sensor are indexed', async () => {
+    const { rows } = await sql<{ indexdef: string }>`
+      select indexdef from pg_indexes where indexname = 'rules_sensor_idx'
+    `.execute(fresh.db);
+    expect(rows[0]?.indexdef).toContain('WHERE (archived_at IS NULL)');
+  });
+
+  test('alerts: defaults; one uncleared alert per rule; a new episode after clearing', async () => {
+    const { site, rule } = await ruleSetup();
+    const refs = { site_id: site.id, rule_id: rule.id };
+    const alert = await insertAlert(fresh.db, refs);
+    expect(alert).toMatchObject({
+      fired_at: FACTORY_NOW,
+      value: 9.1,
+      cleared_at: null,
+      acknowledged_at: null,
+      acknowledged_by: null,
+      wo_id: null,
+    });
+    const second = await failure(insertAlert(fresh.db, refs));
+    expect(isUniqueViolation(second, 'alerts_rule_open_key')).toBe(true);
+
+    await fresh.db
+      .updateTable('alerts')
+      .set({ cleared_at: new Date('2026-12-18T11:00:00Z') })
+      .where('id', '=', alert.id)
+      .execute();
+    await insertAlert(fresh.db, { ...refs, fired_at: new Date('2026-12-18T12:00:00Z') });
+    // Other rules are independent.
+    const other = await insertRule(fresh.db, { site_id: site.id, sensor_id: rule.sensor_id });
+    await insertAlert(fresh.db, { site_id: site.id, rule_id: other.id });
+  });
+
+  test('alerts: rule and work order of the same site; checked values', async () => {
+    const { site, rule } = await ruleSetup();
+    const user = await insertUser(fresh.db);
+    const wo = await insertWorkOrder(fresh.db, { site_id: site.id });
+    const otherSite = await insertSite(fresh.db);
+    const foreignWo = await insertWorkOrder(fresh.db, { site_id: otherSite.id });
+
+    const linked = await insertAlert(fresh.db, {
+      site_id: site.id,
+      rule_id: rule.id,
+      wo_id: wo.id,
+      value: -3,
+      cleared_at: FACTORY_NOW,
+      acknowledged_at: FACTORY_NOW,
+      acknowledged_by: user.id,
+    });
+    expect(linked).toMatchObject({ wo_id: wo.id, acknowledged_by: user.id });
+
+    const wrongSite = await failure(
+      insertAlert(fresh.db, { site_id: otherSite.id, rule_id: rule.id }),
+    );
+    expect(isForeignKeyViolation(wrongSite, 'alerts_rule_fkey')).toBe(true);
+    const foreign = await failure(
+      insertAlert(fresh.db, { site_id: site.id, rule_id: rule.id, wo_id: foreignWo.id }),
+    );
+    expect(isForeignKeyViolation(foreign, 'alerts_wo_fkey')).toBe(true);
+    const unknownUser = await failure(
+      insertAlert(fresh.db, {
+        site_id: site.id,
+        rule_id: rule.id,
+        acknowledged_at: FACTORY_NOW,
+        acknowledged_by: newId(),
+      }),
+    );
+    expect(isForeignKeyViolation(unknownUser, 'alerts_acknowledged_by_fkey')).toBe(true);
+
+    const checks: [Record<string, unknown>, string][] = [
+      [{ value: Number.NaN }, 'alerts_value_check'],
+      [{ value: Number.POSITIVE_INFINITY }, 'alerts_value_check'],
+      [{ cleared_at: new Date(FACTORY_NOW.getTime() - 1) }, 'alerts_cleared_check'],
+      [{ acknowledged_at: FACTORY_NOW }, 'alerts_acknowledged_check'],
+      [{ acknowledged_by: user.id }, 'alerts_acknowledged_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(
+        insertAlert(fresh.db, {
+          site_id: site.id,
+          rule_id: rule.id,
+          cleared_at: new Date('2026-12-18T13:00:00Z'),
+          ...overrides,
+        } as never),
+      );
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+
+    const { rows } = await sql<{ indexname: string; indexdef: string }>`
+      select indexname, indexdef from pg_indexes
+      where indexname in ('alerts_rule_open_key', 'alerts_unacknowledged_idx')
+      order by indexname
+    `.execute(fresh.db);
+    expect(rows.map((r) => r.indexdef)).toEqual([
+      expect.stringContaining('WHERE (cleared_at IS NULL)'),
+      expect.stringContaining('WHERE (acknowledged_at IS NULL)'),
+    ]);
+  });
+
+  test('work_orders.alert_id: one system WO per alert, same site, never PM schedule work', async () => {
+    const { site, asset, rule } = await ruleSetup();
+    const alert = await insertAlert(fresh.db, { site_id: site.id, rule_id: rule.id });
+    const wo = await insertWorkOrder(fresh.db, { site_id: site.id, alert_id: alert.id });
+    expect(wo.alert_id).toBe(alert.id);
+    expect((await insertWorkOrder(fresh.db, { site_id: site.id })).alert_id).toBeNull();
+
+    const again = await failure(
+      insertWorkOrder(fresh.db, { site_id: site.id, alert_id: alert.id }),
+    );
+    expect(isUniqueViolation(again, 'work_orders_alert_key')).toBe(true);
+
+    // An alert without a work order yet, so only the site can be wrong.
+    const otherRule = await insertRule(fresh.db, { site_id: site.id, sensor_id: rule.sensor_id });
+    const unused = await insertAlert(fresh.db, { site_id: site.id, rule_id: otherRule.id });
+    const otherSite = await insertSite(fresh.db);
+    const wrongSite = await failure(
+      insertWorkOrder(fresh.db, { site_id: otherSite.id, alert_id: unused.id }),
+    );
+    expect(isForeignKeyViolation(wrongSite, 'work_orders_alert_fkey')).toBe(true);
+
+    await fresh.db
+      .updateTable('alerts')
+      .set({ cleared_at: FACTORY_NOW })
+      .where('id', '=', alert.id)
+      .execute();
+    const user = await insertUser(fresh.db);
+    const template = await insertPmTemplate(fresh.db);
+    const schedule = await insertPmSchedule(fresh.db, {
+      site_id: site.id,
+      asset_id: asset.id,
+      template_id: template.id,
+    });
+    const next = await insertAlert(fresh.db, { site_id: site.id, rule_id: rule.id });
+    const byUser = await failure(
+      insertWorkOrder(fresh.db, { site_id: site.id, alert_id: next.id, created_by: user.id }),
+    );
+    expect(isCheckViolation(byUser, 'work_orders_alert_check')).toBe(true);
+    const pm = await failure(
+      insertWorkOrder(fresh.db, {
+        site_id: site.id,
+        asset_id: asset.id,
+        kind: 'preventive',
+        alert_id: next.id,
+        pm_schedule_id: schedule.id,
+        pm_template_id: template.id,
+        due_key: '2026-12-01',
+      }),
+    );
+    expect(isCheckViolation(pm, 'work_orders_alert_check')).toBe(true);
   });
 });

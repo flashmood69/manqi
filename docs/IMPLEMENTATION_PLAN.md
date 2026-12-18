@@ -254,7 +254,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 **PRD:** IOT-04–06, PM-01 (meter, condition). **Decisions:** B-08.
 
-- [ ] Migration: `rules`, `alerts`; rule state columns.
+- [x] Migration: `rules`, `alerts`; rule state columns.
 - [ ] `shared/domain/rules.ts`: state machine of ARCHITECTURE §11 (duration, hysteresis, out-of-order ignore) — 100% tested with table-driven cases.
 - [ ] Evaluation on ingest (same transaction as reading insert); alert creation; WO creation with dedupe (one open WO per rule); provenance links (rule, reading, alert on WO).
 - [ ] Alert log UI with acknowledge; dashboard alert widget; notifications per B-11.
