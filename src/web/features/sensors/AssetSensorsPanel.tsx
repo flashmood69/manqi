@@ -35,6 +35,7 @@ import { ApiError, api } from '../../lib/api.ts';
 import { formatInstant, formatNumber } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
 import { SELECT_CLASS } from '../assets/common.tsx';
+import { MeterReadingDialog } from './MeterReadingDialog.tsx';
 import { RULES_KEY, SensorRules } from './SensorRules.tsx';
 
 /** Every sensor query starts with this key; live `sensor.changed` events invalidate it. */
@@ -252,6 +253,7 @@ export function AssetSensorsPanel({ asset, timeZone }: { asset: PanelAsset; time
   const queryClient = useQueryClient();
   const [showArchived, setShowArchived] = useState(false);
   const [dialog, setDialog] = useState<{ sensor: Sensor | null } | null>(null);
+  const [reading, setReading] = useState<Sensor | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<SeriesRange>('24h');
   const path = `/assets/${asset.id}/sensors${showArchived ? '?include_archived=true' : ''}`;
@@ -283,6 +285,8 @@ export function AssetSensorsPanel({ asset, timeZone }: { asset: PanelAsset; time
     onError: (err) => setError(sensorsError(err)),
   });
   const manage = can(user, 'sensors.manage', { site_id: asset.site_id });
+  // Staff read meters by hand (B-99).
+  const mayRecord = can(user, 'meters.record', { site_id: asset.site_id }) && !asset.archived;
   const items = list.data?.items ?? [];
 
   return (
@@ -358,27 +362,39 @@ export function AssetSensorsPanel({ asset, timeZone }: { asset: PanelAsset; time
                     <span className="text-muted-foreground">{t('common.archived')}</span>
                   )}
                 </span>
-                {manage && (
-                  <span className="flex gap-2">
+                <span className="flex gap-2">
+                  {mayRecord && s.kind === 'counter' && !s.archived_at && (
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setDialog({ sensor: s })}
-                      aria-label={`${t('common.edit')} ${s.sensor_key}`}
+                      onClick={() => setReading(s)}
+                      aria-label={t('sensors.reading_add_to', { key: s.sensor_key })}
                     >
-                      {t('common.edit')}
+                      {t('sensors.reading_add')}
                     </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={archive.isPending}
-                      onClick={() => archive.mutate({ sensor: s, archived: !s.archived_at })}
-                      aria-label={`${s.archived_at ? t('common.restore') : t('common.archive')} ${s.sensor_key}`}
-                    >
-                      {s.archived_at ? t('common.restore') : t('common.archive')}
-                    </Button>
-                  </span>
-                )}
+                  )}
+                  {manage && (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setDialog({ sensor: s })}
+                        aria-label={`${t('common.edit')} ${s.sensor_key}`}
+                      >
+                        {t('common.edit')}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={archive.isPending}
+                        onClick={() => archive.mutate({ sensor: s, archived: !s.archived_at })}
+                        aria-label={`${s.archived_at ? t('common.restore') : t('common.archive')} ${s.sensor_key}`}
+                      >
+                        {s.archived_at ? t('common.restore') : t('common.archive')}
+                      </Button>
+                    </>
+                  )}
+                </span>
               </div>
               <SensorHistory sensor={s} range={range} timeZone={timeZone} />
               <SensorRules
@@ -394,6 +410,7 @@ export function AssetSensorsPanel({ asset, timeZone }: { asset: PanelAsset; time
       {dialog && (
         <SensorFormDialog asset={asset} sensor={dialog.sensor} onClose={() => setDialog(null)} />
       )}
+      {reading && <MeterReadingDialog sensor={reading} onClose={() => setReading(null)} />}
     </section>
   );
 }

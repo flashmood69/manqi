@@ -17,11 +17,14 @@ import {
 } from './common.ts';
 import { WO_PRIORITIES, type WoPriority, type WoStatus } from './work-orders.ts';
 
-/** Release 1 calendar PM; meter triggers come with M13. */
-export const PM_TRIGGER_TYPES = ['calendar'] as const;
+/** Calendar PM (B-55) and meter PM from a counter sensor (B-99). */
+export const PM_TRIGGER_TYPES = ['calendar', 'meter'] as const;
 export type PmTriggerType = (typeof PM_TRIGGER_TYPES)[number];
 
-/** `fixed`: anchor + n × interval; `floating`: counted from the previous completion. */
+/**
+ * `fixed`: anchor (or first due reading) + n × interval; `floating`: counted from the previous
+ * completion.
+ */
 export const PM_RECURRENCES = ['fixed', 'floating'] as const;
 export type PmRecurrence = (typeof PM_RECURRENCES)[number];
 
@@ -110,12 +113,25 @@ export type PmSchedule = {
   template_name: string;
   trigger_type: PmTriggerType;
   recurrence: PmRecurrence;
-  interval_count: number;
-  interval_unit: PmIntervalUnit;
-  anchor_on: string;
+  /** Calendar schedules; null for meter ones. */
+  interval_count: number | null;
+  interval_unit: PmIntervalUnit | null;
+  anchor_on: string | null;
   /** Kept by the server and the pm.generate job; never sent by clients (B-58, B-59). */
-  next_due_on: string;
+  next_due_on: string | null;
+  /** Always 0 for meter schedules (B-99). */
   lead_days: number;
+  /** Meter schedules (B-99): the counter sensor, its unit and latest reading; null otherwise. */
+  meter: {
+    sensor_id: string;
+    sensor_key: string;
+    unit: string;
+    interval: number;
+    /** Fixed: the reading at which work is due next. Floating: the one last generated. */
+    next_due_value: number;
+    value: number | null;
+    value_at: string | null;
+  } | null;
   priority: WoPriority;
   assignee_id: string | null;
   assignee_name: string | null;
@@ -153,10 +169,15 @@ export const pmScheduleListQuerySchema = listQuerySchema(100, 1000).extend({
 });
 export type PmScheduleListQuery = z.infer<typeof pmScheduleListQuerySchema>;
 
-/** The site follows from the asset; `next_due_on` starts at `anchor_on`. */
-export const createPmScheduleSchema = z
+/** A meter reading or interval: `numeric(14,3)` (B-99). */
+const meterValueSchema = z.number().min(0).max(99_999_999_999);
+const meterIntervalSchema = z.number().positive().max(99_999_999_999);
+
+/** Calendar: the site follows from the asset; `next_due_on` starts at `anchor_on`. */
+const createCalendarScheduleSchema = z
   .object({
     op_id: z.uuid(),
+    trigger_type: z.literal('calendar'),
     asset_id: z.uuid(),
     template_id: z.uuid(),
     recurrence: z.enum(PM_RECURRENCES),
@@ -169,6 +190,34 @@ export const createPmScheduleSchema = z
   })
   .strict()
   .refine(leadDaysFit, { path: ['lead_days'], message: LEAD_DAYS_MESSAGE });
+
+/**
+ * Meter (B-99): a counter sensor of the asset, the interval in its unit and the first due
+ * reading; no lead time.
+ */
+const createMeterScheduleSchema = z
+  .object({
+    op_id: z.uuid(),
+    trigger_type: z.literal('meter'),
+    asset_id: z.uuid(),
+    template_id: z.uuid(),
+    recurrence: z.enum(PM_RECURRENCES),
+    sensor_id: z.uuid(),
+    meter_interval: meterIntervalSchema,
+    next_due_value: meterValueSchema,
+    priority: z.enum(WO_PRIORITIES).default('medium'),
+    assignee_id: z.uuid().nullable().default(null),
+  })
+  .strict();
+
+/** Without `trigger_type`, a calendar schedule (as before M13). */
+export const createPmScheduleSchema = z.preprocess(
+  (v) =>
+    v !== null && typeof v === 'object' && !('trigger_type' in v)
+      ? { ...v, trigger_type: 'calendar' }
+      : v,
+  z.discriminatedUnion('trigger_type', [createCalendarScheduleSchema, createMeterScheduleSchema]),
+);
 export type CreatePmSchedule = z.infer<typeof createPmScheduleSchema>;
 
 /** The asset and site are fixed; the server re-checks lead days against the merged rule. */
@@ -183,6 +232,9 @@ export const updatePmScheduleSchema = z
     lead_days: leadDaysSchema.optional(),
     priority: z.enum(WO_PRIORITIES).optional(),
     assignee_id: z.uuid().nullable().optional(),
+    /** Meter schedules only (B-99); the server refuses them on calendar ones. */
+    meter_interval: meterIntervalSchema.optional(),
+    next_due_value: meterValueSchema.optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 1, 'change at least one field')
@@ -216,8 +268,35 @@ export type PmForecastItem = {
   wo: { id: string; number: number } | null;
 };
 
-/** Occurrences by due date; `truncated` when more than PM_FORECAST_MAX_ROWS exist. */
-export type PmForecast = { items: PmForecastItem[]; truncated: boolean };
+/** A meter schedule in the forecast (B-99): due at a reading, not on a date. */
+export type PmForecastMeterItem = {
+  schedule_id: string;
+  site_id: string;
+  asset_id: string;
+  asset_code: string;
+  asset_name: string;
+  template_name: string;
+  estimated_minutes: number | null;
+  priority: WoPriority;
+  assignee_name: string | null;
+  sensor_key: string;
+  unit: string;
+  /** The reading at which work is due next. */
+  due_value: number;
+  /** The meter's latest reading; null before any. */
+  value: number | null;
+};
+
+/**
+ * Occurrences by due date; `truncated` when more than PM_FORECAST_MAX_ROWS exist. Open meter
+ * work has a due date and is listed with the rest; meter schedules without open work have no
+ * dates and are listed apart, nearest to due first (B-99).
+ */
+export type PmForecast = {
+  items: PmForecastItem[];
+  truncated: boolean;
+  meter: PmForecastMeterItem[];
+};
 
 // /api/v1/pm-compliance (PRD PM-04, DECISIONS B-18, B-60).
 

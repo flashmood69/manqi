@@ -141,8 +141,10 @@ const SCHEDULE = {
 };
 
 test('schedule create: defaults; lead days must be shorter than the interval', () => {
+  // Without a trigger type: calendar, as before meter PM (B-99).
   expect(createPmScheduleSchema.parse(SCHEDULE)).toEqual({
     ...SCHEDULE,
+    trigger_type: 'calendar',
     lead_days: 0,
     priority: 'medium',
     assignee_id: null,
@@ -172,6 +174,36 @@ test('schedule create: defaults; lead days must be shorter than the interval', (
   expect(createPmScheduleSchema.safeParse({ ...SCHEDULE, next_due_on: '2026-12-01' }).success).toBe(
     false,
   );
+});
+
+test('schedule create, meter (B-99): a counter, an interval and a first due reading', () => {
+  const meter = {
+    op_id: OP_ID,
+    trigger_type: 'meter',
+    asset_id: ASSET_ID,
+    template_id: ASSET_ID,
+    recurrence: 'floating',
+    sensor_id: ASSET_ID,
+    meter_interval: 500,
+    next_due_value: 1500,
+  };
+  expect(createPmScheduleSchema.parse(meter)).toEqual({
+    ...meter,
+    priority: 'medium',
+    assignee_id: null,
+  });
+  // No lead time and no calendar fields; a positive interval; readings from 0.
+  for (const wrong of [
+    { lead_days: 1 },
+    { anchor_on: '2026-12-01' },
+    { meter_interval: 0 },
+    { next_due_value: -1 },
+    { sensor_id: undefined },
+  ]) {
+    expect(createPmScheduleSchema.safeParse({ ...meter, ...wrong }).success).toBe(false);
+  }
+  expect(createPmScheduleSchema.safeParse({ ...meter, trigger_type: 'usage' }).success).toBe(false);
+  expect(createPmScheduleSchema.safeParse(null).success).toBe(false);
 });
 
 test('schedule update: version plus a change; asset and next due date cannot be sent', () => {

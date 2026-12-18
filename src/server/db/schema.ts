@@ -419,12 +419,20 @@ export type PmSchedulesTable = {
   template_id: string;
   trigger_type: WithDefault<PmTriggerType>;
   recurrence: PmRecurrence;
-  interval_count: number;
-  interval_unit: PmIntervalUnit;
-  /** `YYYY-MM-DD`: the first occurrence. */
-  anchor_on: string;
-  /** `YYYY-MM-DD`. */
-  next_due_on: string;
+  /** Calendar schedules only (null for meter ones, 0022). */
+  interval_count: number | null;
+  interval_unit: PmIntervalUnit | null;
+  /** `YYYY-MM-DD`: the first occurrence (calendar). */
+  anchor_on: string | null;
+  /** `YYYY-MM-DD` (calendar). */
+  next_due_on: string | null;
+  /** Meter schedules only (0022, B-99): a counter sensor of the schedule's asset. */
+  sensor_id: WithDefault<string | null>;
+  /** In the sensor's unit (meter). */
+  meter_interval: WithDefault<number | null>;
+  /** The reading at which work is due (fixed) or the one last generated (floating). */
+  next_due_value: WithDefault<number | null>;
+  /** Always 0 for meter schedules. */
   lead_days: WithDefault<number>;
   priority: WithDefault<WoPriority>;
   assignee_id: string | null;

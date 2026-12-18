@@ -77,6 +77,7 @@ const ALL_MIGRATIONS = [
   '0019_telemetry',
   '0020_rollup_pending',
   '0021_rules',
+  '0022_meter_pm',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -185,6 +186,7 @@ describe('0001_platform', () => {
       'pm_schedules_due_idx',
       'pm_schedules_id_site_key',
       'pm_schedules_op_id_key',
+      'pm_schedules_sensor_idx',
       'pm_schedules_site_idx',
       'pm_templates_name_key',
       'pm_templates_op_id_key',
@@ -198,6 +200,7 @@ describe('0001_platform', () => {
       'rules_sensor_idx',
       'rules_site_idx',
       'sensors_asset_key_key',
+      'sensors_id_asset_key',
       'sensors_id_site_key',
       'sensors_op_id_key',
       'sensors_rollup_idx',
@@ -1574,7 +1577,8 @@ describe('0013_pm', () => {
     ).toBe('days');
 
     const checks: [Partial<Insertable<PmSchedulesTable>>, string][] = [
-      [{ trigger_type: 'meter' as never }, 'pm_schedules_trigger_type_check'],
+      // An unknown type also breaks the columns check of 0022, which PostgreSQL reports first.
+      [{ trigger_type: 'usage' as never }, 'pm_schedules_trigger_columns_check'],
       [{ recurrence: 'once' as never }, 'pm_schedules_recurrence_check'],
       [{ interval_count: 0 }, 'pm_schedules_interval_count_check'],
       [{ interval_unit: 'years' as never }, 'pm_schedules_interval_unit_check'],
@@ -2631,5 +2635,78 @@ describe('0021_rules', () => {
       }),
     );
     expect(isCheckViolation(pm, 'work_orders_alert_check')).toBe(true);
+  });
+});
+
+describe('0022_meter_pm', () => {
+  async function failure(insert: Promise<unknown>): Promise<unknown> {
+    return insert.then(
+      () => null,
+      (e: unknown) => e,
+    );
+  }
+
+  /** A site, an asset with a counter, and the columns of a meter schedule. */
+  async function meterSetup() {
+    const site = await insertSite(fresh.db);
+    const asset = await insertAsset(fresh.db, { site_id: site.id });
+    const sensor = await insertSensor(fresh.db, {
+      site_id: site.id,
+      asset_id: asset.id,
+      kind: 'counter',
+    });
+    const template = await insertPmTemplate(fresh.db);
+    const meter = {
+      site_id: site.id,
+      asset_id: asset.id,
+      template_id: template.id,
+      trigger_type: 'meter' as const,
+      interval_count: null,
+      interval_unit: null,
+      anchor_on: null,
+      next_due_on: null,
+      sensor_id: sensor.id,
+      meter_interval: 500,
+      next_due_value: 1500.25,
+    };
+    return { site, asset, sensor, template, meter };
+  }
+
+  test('a meter schedule keeps its sensor, interval and due reading exactly', async () => {
+    const { meter } = await meterSetup();
+    expect(await insertPmSchedule(fresh.db, meter)).toMatchObject({
+      trigger_type: 'meter',
+      lead_days: 0,
+      sensor_id: meter.sensor_id,
+      meter_interval: 500,
+      next_due_value: 1500.25,
+      next_due_on: null,
+    });
+  });
+
+  test('each trigger has exactly its own columns; meter PM has no lead time', async () => {
+    const { site, asset, template, meter } = await meterSetup();
+    const calendar = { site_id: site.id, asset_id: asset.id, template_id: template.id };
+    const checks: [Partial<Insertable<PmSchedulesTable>>, string][] = [
+      [{ ...meter, anchor_on: '2026-12-01' }, 'pm_schedules_trigger_columns_check'],
+      [{ ...meter, next_due_value: null }, 'pm_schedules_trigger_columns_check'],
+      [{ ...meter, lead_days: 2 }, 'pm_schedules_trigger_columns_check'],
+      [{ ...meter, meter_interval: 0 }, 'pm_schedules_meter_interval_check'],
+      [{ ...calendar, sensor_id: meter.sensor_id }, 'pm_schedules_trigger_columns_check'],
+      [{ ...calendar, next_due_on: null }, 'pm_schedules_trigger_columns_check'],
+    ];
+    for (const [values, constraint] of checks) {
+      const err = await failure(
+        insertPmSchedule(fresh.db, values as Parameters<typeof insertPmSchedule>[1]),
+      );
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+  });
+
+  test("the sensor must belong to the schedule's asset", async () => {
+    const { site, meter } = await meterSetup();
+    const otherAsset = await insertAsset(fresh.db, { site_id: site.id });
+    const err = await failure(insertPmSchedule(fresh.db, { ...meter, asset_id: otherAsset.id }));
+    expect(isForeignKeyViolation(err, 'pm_schedules_sensor_fkey')).toBe(true);
   });
 });

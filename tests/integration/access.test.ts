@@ -18,6 +18,7 @@ import {
   insertPartStock,
   insertPmSchedule,
   insertPmTemplate,
+  insertSensor,
   insertSession,
   insertSite,
   insertStockMovement,
@@ -138,6 +139,8 @@ const ACCESS: Record<string, Access> = {
   'POST /api/v1/sensors/:id/restore': ADMIN_MANAGER,
   'GET /api/v1/assets/:id/sensors': STAFF,
   'GET /api/v1/sensors/:id/readings': STAFF,
+  // Meter readings by hand: staff of the site (B-99).
+  'POST /api/v1/sensors/:id/readings': STAFF,
   'POST /api/v1/assets/:id/sensors': ADMIN_MANAGER,
   // Rules on sensors (B-97): the same roles as sensors (PRD §13 "Sensors and rules").
   'GET /api/v1/assets/:id/rules': STAFF,
@@ -1056,6 +1059,21 @@ describe('every change is audited (M2 "done when", M5 audit coverage review)', (
     });
     await expectAudited('sensor.archive', manager, 'POST', `/api/v1/sensors/${sensor.id}/archive`);
     await expectAudited('sensor.restore', manager, 'POST', `/api/v1/sensors/${sensor.id}/restore`);
+    // A meter reading entered by a technician of the site (B-99).
+    const meter = await insertSensor(t.db, {
+      site_id: siteA.id,
+      asset_id: sensorAsset.id,
+      sensor_key: 'hours',
+      unit: 'h',
+      kind: 'counter',
+    });
+    await expectAudited(
+      'sensor.reading',
+      as.technician as SignedIn,
+      'POST',
+      `/api/v1/sensors/${meter.id}/readings`,
+      { value: 120, at: NOW.toISOString() },
+    );
     await expectAudited(
       'sensor.create',
       manager,

@@ -271,10 +271,10 @@ describe('GET /api/v1/pm-schedules', () => {
     expect(res.statusCode).toBe(200);
     const lines = res.body.replace(/^﻿/, '').trim().split(/\r?\n/);
     expect(lines[0]).toBe(
-      'asset,asset_name,template,recurrence,interval_count,interval_unit,anchor_on,next_due_on,lead_days,priority,assignee,open_work_order,archived',
+      'asset,asset_name,template,trigger,recurrence,interval_count,interval_unit,anchor_on,next_due_on,lead_days,sensor,meter_interval,next_due_value,priority,assignee,open_work_order,archived',
     );
     expect(lines[1]).toBe(
-      'CSV-PUMP,CSV-PUMP name,Monthly pump check,fixed,1,months,2026-12-01,2026-12-01,3,medium,,,false',
+      'CSV-PUMP,CSV-PUMP name,Monthly pump check,calendar,fixed,1,months,2026-12-01,2026-12-01,3,,,,medium,,,false',
     );
   });
 });
@@ -560,6 +560,7 @@ describe('GET /api/v1/pm-forecast', () => {
       {
         items: [],
         truncated: false,
+        meter: [],
       },
     );
     expect((await req('GET', '/api/v1/pm-forecast', requester)).statusCode).toBe(403);
@@ -571,6 +572,7 @@ describe('GET /api/v1/pm-forecast', () => {
     expect((await req('GET', '/api/v1/pm-forecast', lonely)).json()).toEqual({
       items: [],
       truncated: false,
+      meter: [],
     });
     expect((await req('GET', '/api/v1/pm-schedules', lonely)).json()).toEqual({
       items: [],

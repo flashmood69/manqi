@@ -47,6 +47,9 @@ export const ERROR_STATUS = {
   ASSET_ARCHIVED: 409,
   /** An archived sensor takes no new rules (B-97). */
   SENSOR_ARCHIVED: 409,
+  SENSOR_NOT_COUNTER: 409,
+  SENSOR_IN_USE: 409,
+  METER_DECREASED: 409,
   /** A sensor with readings keeps its unit and kind: its history is in them (B-89). */
   SENSOR_HAS_READINGS: 409,
   /** First-run setup was already done (a user exists). */

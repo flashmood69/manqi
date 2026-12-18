@@ -50,6 +50,19 @@ export async function ingest(
   source: IngestSource,
   sets: readonly ReadingSet[],
 ): Promise<IngestResult> {
+  return ctx.db.transaction().execute((trx) => ingestIn(trx, ctx, source, sets));
+}
+
+/**
+ * `ingest()` inside the caller's transaction, for a caller that writes more in it (a meter
+ * reading entered by a user and its audit event, B-99).
+ */
+export async function ingestIn(
+  trx: Db,
+  ctx: IngestContext,
+  source: IngestSource,
+  sets: readonly ReadingSet[],
+): Promise<IngestResult> {
   const rejected: RejectedReading[] = [];
   const reject = (
     index: number,
@@ -65,80 +78,79 @@ export async function ingest(
   // A key without sites finds nothing (authenticateApiKey refuses such keys anyway).
   const searchable = codes.length > 0 && (source.site_ids === null || source.site_ids.length > 0);
 
-  return ctx.db.transaction().execute(async (trx) => {
-    let assets: { id: string; code: string }[] = [];
-    if (searchable) {
-      let assetQuery = trx
-        .selectFrom('assets')
-        .select(['id', 'code'])
-        .where('code', 'in', codes)
-        .where('archived_at', 'is', null);
-      if (source.site_ids !== null) assetQuery = assetQuery.where('site_id', 'in', source.site_ids);
-      assets = await assetQuery.execute();
-    }
-    const assetByCode = new Map(assets.map((a) => [a.code, a.id]));
-    const sensors =
-      assets.length === 0
-        ? []
-        : await trx
-            .selectFrom('sensors')
-            .select(['id', 'asset_id', 'sensor_key', 'last_at'])
-            .where(
-              'asset_id',
-              'in',
-              assets.map((a) => a.id),
-            )
-            .where('archived_at', 'is', null)
-            .execute();
-    const sensorByKey = new Map(sensors.map((s) => [`${s.asset_id}\n${s.sensor_key}`, s]));
+  let assets: { id: string; code: string }[] = [];
+  if (searchable) {
+    let assetQuery = trx
+      .selectFrom('assets')
+      .select(['id', 'code'])
+      .where('code', 'in', codes)
+      .where('archived_at', 'is', null);
+    if (source.site_ids !== null) assetQuery = assetQuery.where('site_id', 'in', source.site_ids);
+    assets = await assetQuery.execute();
+  }
+  const assetByCode = new Map(assets.map((a) => [a.code, a.id]));
+  const sensors =
+    assets.length === 0
+      ? []
+      : await trx
+          .selectFrom('sensors')
+          .select(['id', 'asset_id', 'sensor_key', 'last_at'])
+          .where(
+            'asset_id',
+            'in',
+            assets.map((a) => a.id),
+          )
+          .where('archived_at', 'is', null)
+          .execute();
+  const sensorByKey = new Map(sensors.map((s) => [`${s.asset_id}\n${s.sensor_key}`, s]));
 
-    // Check every set and reading; keep the first value per sensor and instant.
-    const candidates = new Map<string, Candidate>();
-    // Every reading sent is accepted, a duplicate, or refused (on its own or with its set).
-    let total = 0;
-    let refused = 0;
-    for (const [index, set] of sets.entries()) {
-      const readings = Object.entries(set.readings);
-      total += readings.length;
-      const code = normalizeAssetCode(set.asset);
-      const shownAsset = code ?? set.asset;
-      const at = set.at === undefined ? ctx.now : parseInstant(set.at);
-      const shownAt = at?.toISOString() ?? (set.at as string);
-      const assetId = code === null ? undefined : assetByCode.get(code);
-      const setProblem: ReadingRejection | null =
-        assetId === undefined
-          ? 'ASSET_UNKNOWN'
-          : at === null
-            ? 'AT_INVALID'
-            : checkReadingTime(at, ctx.now, ctx.settings);
-      if (setProblem !== null || assetId === undefined || at === null) {
-        reject(index, shownAsset, null, shownAt, setProblem ?? 'ASSET_UNKNOWN');
-        refused += readings.length;
-        continue;
-      }
-      for (const [rawKey, value] of readings) {
-        const key = normalizeSensorKey(rawKey);
-        const sensor = key === null ? undefined : sensorByKey.get(`${assetId}\n${key}`);
-        if (sensor === undefined) {
-          reject(index, shownAsset, key ?? rawKey, shownAt, 'SENSOR_UNKNOWN');
-          refused += 1;
-        } else if (!isReadingValue(value)) {
-          reject(index, shownAsset, key, shownAt, 'VALUE_INVALID');
-          refused += 1;
-        } else {
-          const id = `${sensor.id}\n${at.getTime()}`;
-          if (!candidates.has(id)) candidates.set(id, { sensor_id: sensor.id, at, value });
-        }
+  // Check every set and reading; keep the first value per sensor and instant.
+  const candidates = new Map<string, Candidate>();
+  // Every reading sent is accepted, a duplicate, or refused (on its own or with its set).
+  let total = 0;
+  let refused = 0;
+  for (const [index, set] of sets.entries()) {
+    const readings = Object.entries(set.readings);
+    total += readings.length;
+    const code = normalizeAssetCode(set.asset);
+    const shownAsset = code ?? set.asset;
+    const at = set.at === undefined ? ctx.now : parseInstant(set.at);
+    const shownAt = at?.toISOString() ?? (set.at as string);
+    const assetId = code === null ? undefined : assetByCode.get(code);
+    const setProblem: ReadingRejection | null =
+      assetId === undefined
+        ? 'ASSET_UNKNOWN'
+        : at === null
+          ? 'AT_INVALID'
+          : checkReadingTime(at, ctx.now, ctx.settings);
+    if (setProblem !== null || assetId === undefined || at === null) {
+      reject(index, shownAsset, null, shownAt, setProblem ?? 'ASSET_UNKNOWN');
+      refused += readings.length;
+      continue;
+    }
+    for (const [rawKey, value] of readings) {
+      const key = normalizeSensorKey(rawKey);
+      const sensor = key === null ? undefined : sensorByKey.get(`${assetId}\n${key}`);
+      if (sensor === undefined) {
+        reject(index, shownAsset, key ?? rawKey, shownAt, 'SENSOR_UNKNOWN');
+        refused += 1;
+      } else if (!isReadingValue(value)) {
+        reject(index, shownAsset, key, shownAt, 'VALUE_INVALID');
+        refused += 1;
+      } else {
+        const id = `${sensor.id}\n${at.getTime()}`;
+        if (!candidates.has(id)) candidates.set(id, { sensor_id: sensor.id, at, value });
       }
     }
+  }
 
-    // Sorted, so concurrent calls lock index entries and sensors in the same order.
-    const rows = [...candidates.values()].sort(
-      (a, b) => a.sensor_id.localeCompare(b.sensor_id) || a.at.getTime() - b.at.getTime(),
-    );
-    let inserted: Candidate[] = [];
-    if (rows.length > 0) {
-      const result = await sql<{ sensor_id: string; at: Date; value: number }>`
+  // Sorted, so concurrent calls lock index entries and sensors in the same order.
+  const rows = [...candidates.values()].sort(
+    (a, b) => a.sensor_id.localeCompare(b.sensor_id) || a.at.getTime() - b.at.getTime(),
+  );
+  let inserted: Candidate[] = [];
+  if (rows.length > 0) {
+    const result = await sql<{ sensor_id: string; at: Date; value: number }>`
         insert into readings (sensor_id, at, value)
         select * from unnest(
           ${rows.map((r) => r.sensor_id)}::uuid[],
@@ -148,53 +160,52 @@ export async function ingest(
         on conflict (sensor_id, at) do nothing
         returning sensor_id, at, value
       `.execute(trx);
-      inserted = result.rows;
-    }
+    inserted = result.rows;
+  }
 
-    // One update per sensor that got readings, in id order: its rollups are stale from its
-    // earliest new reading on (B-92), and its newest in-order reading becomes the latest value.
-    const lastAt = new Map(sensors.map((s) => [s.id, s.last_at]));
-    const latest = latestInOrder(inserted, lastAt);
-    const earliest = new Map<string, Date>();
-    for (const r of inserted) {
-      const seen = earliest.get(r.sensor_id);
-      if (!seen || r.at.getTime() < seen.getTime()) earliest.set(r.sensor_id, r.at);
-    }
-    for (const sensorId of [...earliest.keys()].sort()) {
-      const from = earliest.get(sensorId) as Date;
-      const newest = latest.get(sensorId);
-      // The latest value is guarded again in SQL: a concurrent call may have stored a newer one.
-      const newer = newest
-        ? sql<boolean>`(last_at is null or last_at < ${newest.at})`
-        : sql<boolean>`false`;
-      await trx
-        .updateTable('sensors')
-        .set({
-          rollup_from: sql<Date>`least(coalesce(rollup_from, ${from}), ${from})`,
-          last_value: sql<
-            number | null
-          >`case when ${newer} then ${newest?.value ?? null}::float8 else last_value end`,
-          last_at: sql<Date | null>`case when ${newer} then ${newest?.at ?? null}::timestamptz else last_at end`,
-        })
-        .where('id', '=', sensorId)
-        .execute();
-    }
+  // One update per sensor that got readings, in id order: its rollups are stale from its
+  // earliest new reading on (B-92), and its newest in-order reading becomes the latest value.
+  const lastAt = new Map(sensors.map((s) => [s.id, s.last_at]));
+  const latest = latestInOrder(inserted, lastAt);
+  const earliest = new Map<string, Date>();
+  for (const r of inserted) {
+    const seen = earliest.get(r.sensor_id);
+    if (!seen || r.at.getTime() < seen.getTime()) earliest.set(r.sensor_id, r.at);
+  }
+  for (const sensorId of [...earliest.keys()].sort()) {
+    const from = earliest.get(sensorId) as Date;
+    const newest = latest.get(sensorId);
+    // The latest value is guarded again in SQL: a concurrent call may have stored a newer one.
+    const newer = newest
+      ? sql<boolean>`(last_at is null or last_at < ${newest.at})`
+      : sql<boolean>`false`;
+    await trx
+      .updateTable('sensors')
+      .set({
+        rollup_from: sql<Date>`least(coalesce(rollup_from, ${from}), ${from})`,
+        last_value: sql<
+          number | null
+        >`case when ${newer} then ${newest?.value ?? null}::float8 else last_value end`,
+        last_at: sql<Date | null>`case when ${newer} then ${newest?.at ?? null}::timestamptz else last_at end`,
+      })
+      .where('id', '=', sensorId)
+      .execute();
+  }
 
-    // In-order readings drive the sensors' rules in this transaction (ARCHITECTURE §11,
-    // B-96); later or earlier ones are stored only (contracts/iot.md §1.4).
-    await evaluateRules(
-      trx,
-      ctx.now,
-      inserted.filter((r) => {
-        const previous = lastAt.get(r.sensor_id);
-        return !previous || r.at.getTime() > previous.getTime();
-      }),
-    );
+  // In-order readings drive the sensors' rules in this transaction (ARCHITECTURE §11,
+  // B-96); later or earlier ones are stored only (contracts/iot.md §1.4).
+  await evaluateRules(
+    trx,
+    ctx.now,
+    inserted.filter((r) => {
+      const previous = lastAt.get(r.sensor_id);
+      return !previous || r.at.getTime() > previous.getTime();
+    }),
+  );
 
-    return {
-      accepted: inserted.length,
-      duplicates: total - refused - inserted.length,
-      rejected,
-    };
-  });
+  return {
+    accepted: inserted.length,
+    duplicates: total - refused - inserted.length,
+    rejected,
+  };
 }

@@ -1,7 +1,10 @@
-// PM schedules: recurring calendar PM of one asset (PRD PM-01, DECISIONS B-55, B-57–B-59).
-// Staff of the site read them (`pm.view`); Admins and Managers of the site change them
-// (`pm.manage`). `next_due_on` belongs to the server: it starts at the first due date, the
-// pm.generate job advances it, and an edit of the recurrence recomputes it (B-59).
+// PM schedules: recurring calendar or meter PM of one asset (PRD PM-01, DECISIONS B-55,
+// B-57–B-59, B-99). Staff of the site read them (`pm.view`); Admins and Managers of the site
+// change them (`pm.manage`). A calendar schedule's `next_due_on` belongs to the server: it
+// starts at the first due date, the pm.generate job advances it, and an edit of the recurrence
+// recomputes it (B-59). A meter schedule's due reading is set by managers (first due reading,
+// or after a meter was replaced) and advanced by the job (B-99). The trigger type and the
+// meter's sensor are fixed at creation, like the asset.
 
 import { can } from '../../../shared/domain/permissions.ts';
 import {
@@ -16,6 +19,7 @@ import type { SessionUser } from '../../../shared/schemas/auth.ts';
 import type { ListResponse } from '../../../shared/schemas/common.ts';
 import type {
   CreatePmSchedule,
+  PmIntervalUnit,
   PmSchedule,
   PmScheduleListQuery,
   UpdatePmSchedule,
@@ -44,8 +48,13 @@ function withNames(db: Db) {
     .innerJoin('assets as a', 'a.id', 's.asset_id')
     .innerJoin('pm_templates as t', 't.id', 's.template_id')
     .leftJoin('users as u', 'u.id', 's.assignee_id')
+    .leftJoin('sensors as sn', 'sn.id', 's.sensor_id')
     .selectAll('s')
     .select([
+      'sn.sensor_key',
+      'sn.unit',
+      'sn.last_value',
+      'sn.last_at',
       'a.code as asset_code',
       'a.name as asset_name',
       'a.status as asset_status',
@@ -90,6 +99,22 @@ function toPmSchedule(row: Row): PmSchedule {
     anchor_on: row.anchor_on,
     next_due_on: row.next_due_on,
     lead_days: row.lead_days,
+    meter:
+      row.sensor_id !== null &&
+      row.sensor_key !== null &&
+      row.unit !== null &&
+      row.meter_interval !== null &&
+      row.next_due_value !== null
+        ? {
+            sensor_id: row.sensor_id,
+            sensor_key: row.sensor_key,
+            unit: row.unit,
+            interval: row.meter_interval,
+            next_due_value: row.next_due_value,
+            value: row.last_value,
+            value_at: row.last_at?.toISOString() ?? null,
+          }
+        : null,
     priority: row.priority,
     assignee_id: row.assignee_id,
     assignee_name: row.assignee_name,
@@ -174,6 +199,19 @@ async function checkAssignee(trx: Db, siteId: string, userId: string | null): Pr
   if (!row) throw invalid('assignee_id', 'must be an enabled technician of the site');
 }
 
+/** A meter schedule's sensor: an active counter of the schedule's asset (B-99). */
+async function checkMeterSensor(trx: Db, assetId: string, sensorId: string): Promise<void> {
+  const row = await trx
+    .selectFrom('sensors')
+    .select('id')
+    .where('id', '=', sensorId)
+    .where('asset_id', '=', assetId)
+    .where('kind', '=', 'counter')
+    .where('archived_at', 'is', null)
+    .executeTakeFirst();
+  if (!row) throw invalid('sensor_id', 'must be an active counter sensor of the asset');
+}
+
 function checkLeadDays(rule: Pick<PmRule, 'lead_days' | 'interval_count' | 'interval_unit'>) {
   if (rule.lead_days > maxLeadDays(rule.interval_count, rule.interval_unit)) {
     throw invalid('lead_days', 'must be shorter than the interval (a month counts as 28 days)');
@@ -212,7 +250,29 @@ export async function createPmSchedule(
     }
     await checkTemplate(trx, input.template_id);
     await checkAssignee(trx, asset.site_id, input.assignee_id);
+    if (input.trigger_type === 'meter') await checkMeterSensor(trx, asset.id, input.sensor_id);
 
+    const trigger =
+      input.trigger_type === 'calendar'
+        ? {
+            trigger_type: 'calendar' as const,
+            interval_count: input.interval_count,
+            interval_unit: input.interval_unit,
+            anchor_on: input.anchor_on,
+            next_due_on: input.anchor_on,
+            lead_days: input.lead_days,
+          }
+        : {
+            trigger_type: 'meter' as const,
+            interval_count: null,
+            interval_unit: null,
+            anchor_on: null,
+            next_due_on: null,
+            lead_days: 0,
+            sensor_id: input.sensor_id,
+            meter_interval: input.meter_interval,
+            next_due_value: input.next_due_value,
+          };
     const row = await trx
       .insertInto('pm_schedules')
       .values({
@@ -222,11 +282,7 @@ export async function createPmSchedule(
         asset_id: asset.id,
         template_id: input.template_id,
         recurrence: input.recurrence,
-        interval_count: input.interval_count,
-        interval_unit: input.interval_unit,
-        anchor_on: input.anchor_on,
-        next_due_on: input.anchor_on,
-        lead_days: input.lead_days,
+        ...trigger,
         priority: input.priority,
         assignee_id: input.assignee_id,
         created_at: ctx.now,
@@ -256,10 +312,7 @@ export async function createPmSchedule(
           asset_id: asset.id,
           template_id: input.template_id,
           recurrence: input.recurrence,
-          interval_count: input.interval_count,
-          interval_unit: input.interval_unit,
-          anchor_on: input.anchor_on,
-          lead_days: input.lead_days,
+          ...trigger,
           priority: input.priority,
           assignee_id: input.assignee_id,
         },
@@ -282,10 +335,14 @@ async function lockForManager(ctx: PmSchedulesContext, trx: Db, id: string) {
 }
 
 const RECURRENCE_FIELDS = ['recurrence', 'interval_count', 'interval_unit', 'anchor_on'] as const;
+/** Fields of one trigger type only; sending them for the other type is refused. */
+const CALENDAR_FIELDS = ['interval_count', 'interval_unit', 'anchor_on', 'lead_days'] as const;
+const METER_FIELDS = ['meter_interval', 'next_due_value'] as const;
 const EDITABLE_FIELDS = [
   'template_id',
   ...RECURRENCE_FIELDS,
   'lead_days',
+  ...METER_FIELDS,
   'priority',
   'assignee_id',
 ] as const;
@@ -307,6 +364,12 @@ export async function updatePmSchedule(
         current: await readBack(trx, id),
       });
     }
+    const foreign = current.trigger_type === 'meter' ? CALENDAR_FIELDS : METER_FIELDS;
+    for (const field of foreign) {
+      if (input[field] !== undefined) {
+        throw invalid(field, `is not a field of ${current.trigger_type} schedules`);
+      }
+    }
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     for (const field of EDITABLE_FIELDS) {
       const value = input[field];
@@ -320,17 +383,50 @@ export async function updatePmSchedule(
     if (changes.assignee_id) {
       await checkAssignee(trx, current.site_id, input.assignee_id as string | null);
     }
-    const rule: PmRule = {
+    const common = {
+      template_id: input.template_id ?? current.template_id,
       recurrence: input.recurrence ?? current.recurrence,
-      interval_count: input.interval_count ?? current.interval_count,
-      interval_unit: input.interval_unit ?? current.interval_unit,
-      anchor_on: input.anchor_on ?? current.anchor_on,
-      next_due_on: current.next_due_on,
+      priority: input.priority ?? current.priority,
+      assignee_id: input.assignee_id === undefined ? current.assignee_id : input.assignee_id,
+      version: current.version + 1,
+      updated_at: ctx.now,
+    };
+    if (current.trigger_type === 'meter') {
+      // The due reading is the manager's to set, e.g. after a meter was replaced (B-99).
+      await trx
+        .updateTable('pm_schedules')
+        .set({
+          ...common,
+          meter_interval: input.meter_interval ?? current.meter_interval,
+          next_due_value: input.next_due_value ?? current.next_due_value,
+        })
+        .where('id', '=', id)
+        .execute();
+      await audit(
+        trx,
+        { now: ctx.now, actor: userActor(ctx.user) },
+        {
+          action: 'pm_schedule.update',
+          entity_type: 'pm_schedule',
+          entity_id: id,
+          site_id: current.site_id,
+          details: { changes },
+        },
+      );
+      return readBack(trx, id);
+    }
+
+    const rule: PmRule = {
+      recurrence: common.recurrence,
+      interval_count: input.interval_count ?? (current.interval_count as number),
+      interval_unit: input.interval_unit ?? (current.interval_unit as PmIntervalUnit),
+      anchor_on: input.anchor_on ?? (current.anchor_on as string),
+      next_due_on: current.next_due_on as string,
       lead_days: input.lead_days ?? current.lead_days,
     };
     checkLeadDays(rule);
 
-    let nextDueOn = current.next_due_on;
+    let nextDueOn = rule.next_due_on;
     if (RECURRENCE_FIELDS.some((field) => changes[field])) {
       const last = await trx
         .selectFrom('work_orders')
@@ -346,17 +442,12 @@ export async function updatePmSchedule(
     await trx
       .updateTable('pm_schedules')
       .set({
-        template_id: input.template_id ?? current.template_id,
-        recurrence: rule.recurrence,
+        ...common,
         interval_count: rule.interval_count,
         interval_unit: rule.interval_unit,
         anchor_on: rule.anchor_on,
         lead_days: rule.lead_days,
-        priority: input.priority ?? current.priority,
-        assignee_id: input.assignee_id === undefined ? current.assignee_id : input.assignee_id,
         next_due_on: nextDueOn,
-        version: current.version + 1,
-        updated_at: ctx.now,
       })
       .where('id', '=', id)
       .execute();

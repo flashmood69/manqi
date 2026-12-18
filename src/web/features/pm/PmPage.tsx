@@ -19,7 +19,7 @@ import { mondayOf } from '../../lib/calendar.ts';
 import { formatDay, formatNumber } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
 import { SELECT_CLASS, useSites } from '../assets/common.tsx';
-import { PM_KEY } from './common.tsx';
+import { meterText, PM_KEY } from './common.tsx';
 import { PmCompliance } from './PmCompliance.tsx';
 import { PmScheduleDialog } from './PmScheduleDialog.tsx';
 import { PmScheduleTable } from './PmScheduleTable.tsx';
@@ -101,6 +101,7 @@ function Forecast({ siteId }: { siteId: string }) {
     queryFn: () => api<PmForecast>(path),
   });
   const items = forecast.data?.items ?? [];
+  const meter = forecast.data?.meter ?? [];
   return (
     <>
       <p className="mt-4 text-sm text-muted-foreground">{t('pm.forecast_hint')}</p>
@@ -115,6 +116,38 @@ function Forecast({ siteId }: { siteId: string }) {
       )}
       {forecast.data && items.length === 0 && (
         <p className="mt-4 text-muted-foreground">{t('pm.forecast_empty')}</p>
+      )}
+      {meter.length > 0 && (
+        <section className="mt-6" aria-labelledby="pm-forecast-meter">
+          <div className="border-b pb-1">
+            <h2 id="pm-forecast-meter" className="text-base font-semibold">
+              {t('pm.forecast_meter')}
+            </h2>
+            <p className="text-sm text-muted-foreground">{t('pm.forecast_meter_hint')}</p>
+          </div>
+          <ul className="divide-y">
+            {meter.map((m) => (
+              <li key={m.schedule_id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
+                <span className="min-w-40 flex-1">
+                  <Link to={`/assets/${m.asset_id}`} className="font-medium underline">
+                    {m.asset_code}
+                  </Link>{' '}
+                  ·{' '}
+                  {t('pm.forecast_meter_line', {
+                    template: m.template_name,
+                    due: meterText(m.due_value, m.unit),
+                    now: m.value === null ? '—' : meterText(m.value, m.unit),
+                  })}
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  {m.estimated_minutes === null
+                    ? '—'
+                    : t('wo.minutes', { count: m.estimated_minutes })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {groups(items).map((group) => {
         const minutes = group.items.reduce((sum, i) => sum + (i.estimated_minutes ?? 0), 0);

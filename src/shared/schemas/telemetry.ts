@@ -72,6 +72,18 @@ export const createSensorSchema = z
   .strict();
 export type CreateSensor = z.infer<typeof createSensorSchema>;
 
+/**
+ * `POST /sensors/:id/readings`: a meter reading entered by a user (B-99). `at` is when it was
+ * read (RFC 3339 with an offset); a retry sends the same `at`.
+ */
+export const meterReadingSchema = z
+  .object({
+    value: z.number(),
+    at: z.iso.datetime({ offset: true }),
+  })
+  .strict();
+export type MeterReadingInput = z.infer<typeof meterReadingSchema>;
+
 /** `PATCH /sensors/:id`: unit and kind, only while the sensor has no readings (B-89). */
 export const updateSensorSchema = z
   .object({

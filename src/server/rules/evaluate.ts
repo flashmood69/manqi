@@ -13,7 +13,7 @@
 
 import type { Selectable } from 'kysely';
 import { alertFiredRecipients } from '../../shared/domain/notifications.ts';
-import { PM_BLOCKING_STATUSES } from '../../shared/domain/pm.ts';
+import { PM_BLOCKING_STATUSES, siteToday } from '../../shared/domain/pm.ts';
 import { evaluateRule, type RuleTransition } from '../../shared/domain/rules.ts';
 import { newId } from '../../shared/ids.ts';
 import type { PmTemplateStep } from '../../shared/schemas/pm.ts';
@@ -185,8 +185,8 @@ async function clear(trx: Db, now: Date, rule: Rule, t: RuleTransition): Promise
 
 /**
  * The rule's work order (B-96): with a PM template, preventive work with the template's title,
- * description, estimate and checklist (condition-based PM); otherwise corrective work titled
- * with the rule's name. Unassigned, unplanned, no category.
+ * description, estimate and checklist (condition-based PM), due and planned today (B-99);
+ * otherwise corrective work titled with the rule's name, unplanned. Unassigned, no category.
  */
 async function createWorkOrder(
   trx: Db,
@@ -203,6 +203,17 @@ async function createWorkOrder(
         .executeTakeFirstOrThrow()
     : null;
   const steps = (template?.checklist ?? []) as PmTemplateStep[];
+  // Condition-based PM is due and planned on the site's today, like meter PM, so it shows on
+  // the calendar and counts in PM compliance (B-99).
+  let today: string | null = null;
+  if (template) {
+    const site = await trx
+      .selectFrom('sites')
+      .select('time_zone')
+      .where('id', '=', rule.site_id)
+      .executeTakeFirstOrThrow();
+    today = siteToday(now, site.time_zone);
+  }
 
   const wo = await trx
     .insertInto('work_orders')
@@ -215,6 +226,8 @@ async function createWorkOrder(
       description: template ? template.description : '',
       priority: rule.wo_priority ?? 'medium',
       estimated_minutes: template ? template.estimated_minutes : null,
+      planned_start_on: today,
+      due_on: today,
       created_by: null,
       alert_id: alertId,
       created_at: now,
@@ -254,6 +267,8 @@ async function createWorkOrder(
         asset_id: wo.asset_id,
         priority: wo.priority,
         estimated_minutes: wo.estimated_minutes,
+        planned_start_on: wo.planned_start_on,
+        due_on: wo.due_on,
         rule_id: rule.id,
         alert_id: alertId,
         pm_template_id: template?.id ?? null,

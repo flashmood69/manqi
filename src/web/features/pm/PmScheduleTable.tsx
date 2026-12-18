@@ -20,7 +20,7 @@ import {
 import { ApiError, api } from '../../lib/api.ts';
 import { formatDay } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
-import { PM_KEY, recurrenceText } from './common.tsx';
+import { nextDueText, PM_KEY, recurrenceText } from './common.tsx';
 import { PmScheduleDialog } from './PmScheduleDialog.tsx';
 
 /** Schedules as a table; managers of the site edit, archive and restore them. */
@@ -103,7 +103,7 @@ export function PmScheduleTable({
                   )}
                 </TableCell>
                 <TableCell className="whitespace-nowrap">
-                  {s.archived_at ? t('common.archived') : formatDay(s.next_due_on)}
+                  {s.archived_at ? t('common.archived') : nextDueText(s)}
                 </TableCell>
                 <TableCell>{s.assignee_name ?? '—'}</TableCell>
                 <TableCell>

@@ -7,7 +7,11 @@ import {
   daysInMonth,
   fixedOccurrence,
   isBlockingStatus,
+  METER_SKIPPED_LISTED,
+  type MeterGenerationInput,
   maxLeadDays,
+  meterDueKey,
+  meterGeneration,
   nextDueAfterEdit,
   type PmGenerationInput,
   type PmRule,
@@ -487,5 +491,145 @@ describe('pmForecast', () => {
     expect(pmForecast(floating, '2026-12-01', '2026-12-20', '2026-11-20')).toEqual([
       { due_on: '2026-12-15', overdue: false, estimated: true },
     ]);
+  });
+});
+
+describe('meter PM (B-99)', () => {
+  function meter(overrides: Partial<MeterGenerationInput> = {}): MeterGenerationInput {
+    return {
+      rule: { recurrence: 'fixed', meter_interval: 500, next_due_value: 1500 },
+      value: 1320,
+      has_open_wo: false,
+      asset: { status: 'operational', archived: false },
+      last_wo: null,
+      ...overrides,
+    };
+  }
+
+  test('what blocks generation', () => {
+    expect(
+      meterGeneration(meter({ asset: { status: 'decommissioned', archived: false } })),
+    ).toEqual({ generate: false, reason: 'asset_inactive' });
+    expect(meterGeneration(meter({ has_open_wo: true, value: 9999 }))).toEqual({
+      generate: false,
+      reason: 'open_wo',
+    });
+    expect(meterGeneration(meter({ value: null }))).toEqual({
+      generate: false,
+      reason: 'no_reading',
+    });
+  });
+
+  test.each([
+    // [value, result]
+    [1499.999, { generate: false, reason: 'not_yet', next_due_value: 1500 }],
+    [
+      1500,
+      { generate: true, due_value: 1500, skipped: [], skipped_count: 0, next_due_value: 2000 },
+    ],
+    [
+      1999,
+      { generate: true, due_value: 1500, skipped: [], skipped_count: 0, next_due_value: 2000 },
+    ],
+    [
+      2000,
+      { generate: true, due_value: 2000, skipped: [1500], skipped_count: 1, next_due_value: 2500 },
+    ],
+    [
+      3100,
+      {
+        generate: true,
+        due_value: 3000,
+        skipped: [1500, 2000, 2500],
+        skipped_count: 3,
+        next_due_value: 3500,
+      },
+    ],
+  ] as const)('fixed: meter at %s', (value, expected) => {
+    expect(meterGeneration(meter({ value }))).toEqual(expected);
+  });
+
+  test('fixed: values advance in thousandths, without floating-point drift', () => {
+    const result = meterGeneration(
+      meter({
+        rule: { recurrence: 'fixed', meter_interval: 0.1, next_due_value: 0.2 },
+        value: 0.3,
+      }),
+    );
+    expect(result).toEqual({
+      generate: true,
+      due_value: 0.3,
+      skipped: [0.2],
+      skipped_count: 1,
+      next_due_value: 0.4,
+    });
+  });
+
+  test('fixed: a huge jump lists at most METER_SKIPPED_LISTED skipped readings', () => {
+    const result = meterGeneration(
+      meter({ rule: { recurrence: 'fixed', meter_interval: 1, next_due_value: 1 }, value: 1000 }),
+    );
+    expect(result).toMatchObject({ generate: true, due_value: 1000, skipped_count: 999 });
+    if (!result.generate) throw new Error('expected generation');
+    expect(result.skipped).toHaveLength(METER_SKIPPED_LISTED);
+    expect(result.skipped[0]).toBe(1);
+  });
+
+  describe('floating', () => {
+    const floating = { recurrence: 'floating', meter_interval: 500, next_due_value: 1500 } as const;
+
+    test('before any work: due at the first due reading', () => {
+      expect(meterGeneration(meter({ rule: floating, value: 1400 }))).toEqual({
+        generate: false,
+        reason: 'not_yet',
+        next_due_value: 1500,
+      });
+      expect(meterGeneration(meter({ rule: floating, value: 1730 }))).toEqual({
+        generate: true,
+        due_value: 1500,
+        skipped: [],
+        skipped_count: 0,
+        next_due_value: 1500,
+      });
+    });
+
+    test('after the work was closed: one interval after the meter reading at the close', () => {
+      const lastWo = { due_value: 1500, closed_value: 1620 };
+      expect(meterGeneration(meter({ rule: floating, value: 2000, last_wo: lastWo }))).toEqual({
+        generate: false,
+        reason: 'not_yet',
+        next_due_value: 2120,
+      });
+      expect(meterGeneration(meter({ rule: floating, value: 2120, last_wo: lastWo }))).toEqual({
+        generate: true,
+        due_value: 2120,
+        skipped: [],
+        skipped_count: 0,
+        next_due_value: 2120,
+      });
+    });
+
+    test('no reading stored at the close: counts from the due reading', () => {
+      expect(
+        meterGeneration(
+          meter({ rule: floating, value: 1900, last_wo: { due_value: 1500, closed_value: null } }),
+        ),
+      ).toEqual({ generate: false, reason: 'not_yet', next_due_value: 2000 });
+    });
+
+    test('a due reading set by a manager since wins (a replaced meter)', () => {
+      const edited = { ...floating, next_due_value: 400 };
+      expect(
+        meterGeneration(
+          meter({ rule: edited, value: 120, last_wo: { due_value: 1500, closed_value: 1620 } }),
+        ),
+      ).toEqual({ generate: false, reason: 'not_yet', next_due_value: 400 });
+    });
+  });
+
+  test('meterDueKey: the due reading and the instant of generation', () => {
+    const now = new Date('2026-12-18T09:30:00.000Z');
+    expect(meterDueKey(1500, now)).toBe('m:1500@2026-12-18T09:30:00.000Z');
+    expect(meterDueKey(0.1 + 0.2, now)).toBe('m:0.3@2026-12-18T09:30:00.000Z');
   });
 });

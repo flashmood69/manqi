@@ -134,6 +134,8 @@ export const PERMISSIONS = {
   'sensors.manage': MANAGER_SITE,
   'sensors.view': STAFF_SITE,
   'alerts.acknowledge': STAFF_SITE,
+  // Meter readings entered by hand on counter sensors (B-99): field staff read the meters.
+  'meters.record': STAFF_SITE,
   // Dashboards, reports, exports; technicians get the site dashboard and their own workload.
   'dashboard.view': STAFF_SITE,
   'reports.view': MANAGER_SITE,

@@ -9,6 +9,7 @@ import { importRequestSchema } from '../../../shared/schemas/import.ts';
 import {
   assetSensorListQuerySchema,
   createSensorSchema,
+  meterReadingSchema,
   SENSOR_COLUMNS,
   sensorListQuerySchema,
   sensorReadingsQuerySchema,
@@ -24,6 +25,7 @@ import {
   createSensor,
   listAssetSensors,
   listSensors,
+  recordMeterReading,
   sensorSeries,
   setSensorArchived,
   updateSensor,
@@ -85,6 +87,14 @@ export async function sensorsRoutes(app: FastifyInstance, options: { db: Db }): 
     const { id } = idParamsSchema.parse(request.params);
     const { range } = sensorReadingsQuerySchema.parse(request.query);
     return sensorSeries({ db, now: request.now, user }, id, range);
+  });
+
+  // A meter reading entered by hand (B-99): staff of the site, counter sensors only.
+  app.post('/sensors/:id/readings', async (request) => {
+    const user = authorize(request, 'meters.record');
+    const { id } = idParamsSchema.parse(request.params);
+    const body = meterReadingSchema.parse(request.body);
+    return recordMeterReading({ db, now: request.now, user }, id, body);
   });
 
   app.get('/assets/:id/sensors', async (request) => {

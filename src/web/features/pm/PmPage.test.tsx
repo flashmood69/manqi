@@ -2,7 +2,14 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { UserRole } from '../../../shared/domain/permissions.ts';
-import type { PmForecastItem, PmSchedule, PmTemplate } from '../../../shared/schemas/pm.ts';
+import type {
+  PmForecastItem,
+  PmForecastMeterItem,
+  PmSchedule,
+  PmTemplate,
+} from '../../../shared/schemas/pm.ts';
+import type { Rule } from '../../../shared/schemas/rules.ts';
+import type { Sensor } from '../../../shared/schemas/telemetry.ts';
 import { apiError, type FakeRequest, json, renderApp } from '../../testing.tsx';
 import { assetServer, HALL, PRESS, SITE_A } from '../assets/fake.ts';
 
@@ -47,6 +54,79 @@ function schedule(overrides: Partial<PmSchedule> = {}): PmSchedule {
     assignee_id: null,
     assignee_name: null,
     open_wo: null,
+    meter: null,
+    version: 1,
+    archived_at: null,
+    created_at: STAMP,
+    updated_at: STAMP,
+    ...overrides,
+  };
+}
+
+const HOURS_ID = '019a8c7e-0000-7000-8000-0000000000f1';
+
+/** A meter schedule on the `hours` counter: every 500 h, due at 1,500 h (B-99). */
+function meterSchedule(overrides: Partial<PmSchedule> = {}): PmSchedule {
+  return schedule({
+    trigger_type: 'meter',
+    interval_count: null,
+    interval_unit: null,
+    anchor_on: null,
+    next_due_on: null,
+    meter: {
+      sensor_id: HOURS_ID,
+      sensor_key: 'hours',
+      unit: 'h',
+      interval: 500,
+      next_due_value: 1500,
+      value: 1320,
+      value_at: STAMP,
+    },
+    ...overrides,
+  });
+}
+
+function sensorOf(overrides: Partial<Sensor>): Sensor {
+  return {
+    id: crypto.randomUUID(),
+    site_id: SITE_A.id,
+    asset_id: PRESS.id,
+    asset_code: PRESS.code,
+    sensor_key: 'hours',
+    unit: 'h',
+    kind: 'counter',
+    last_value: null,
+    last_at: null,
+    has_readings: false,
+    version: 1,
+    archived_at: null,
+    created_at: STAMP,
+    updated_at: STAMP,
+    ...overrides,
+  };
+}
+
+function ruleOf(overrides: Partial<Rule>): Rule {
+  return {
+    id: crypto.randomUUID(),
+    site_id: SITE_A.id,
+    asset_id: PRESS.id,
+    sensor_id: HOURS_ID,
+    sensor_key: 'hours',
+    unit: 'h',
+    name: 'Rule',
+    operator: '>=',
+    threshold: 1000,
+    duration_s: 0,
+    hysteresis: 0,
+    action: 'alert_wo',
+    wo_priority: 'medium',
+    pm_template_id: TEMPLATE.id,
+    pm_template_name: null,
+    is_active: true,
+    state: 'normal',
+    pending_since: null,
+    evaluated_at: null,
     version: 1,
     archived_at: null,
     created_at: STAMP,
@@ -79,6 +159,7 @@ function pmServer(
   initial: PmSchedule[],
   options: {
     forecast?: PmForecastItem[];
+    meterForecast?: PmForecastMeterItem[];
     onWrite?: (req: FakeRequest) => Response | undefined;
   } = {},
 ) {
@@ -94,7 +175,11 @@ function pmServer(
         return json([TECH]);
       }
       if (req.method === 'GET' && url.pathname === '/api/v1/pm-forecast') {
-        return json({ items: options.forecast ?? [], truncated: false });
+        return json({
+          items: options.forecast ?? [],
+          truncated: false,
+          meter: options.meterForecast ?? [],
+        });
       }
       if (req.method === 'GET' && url.pathname === '/api/v1/pm-schedules') {
         const asset = url.searchParams.get('asset_id');
@@ -202,6 +287,7 @@ describe('Preventive maintenance › Schedules', () => {
     const post = requests.find((r) => r.method === 'POST');
     expect(post?.body).toEqual({
       op_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      trigger_type: 'calendar',
       asset_id: PRESS.id,
       template_id: TEMPLATE.id,
       recurrence: 'floating',
@@ -263,6 +349,52 @@ describe('Preventive maintenance › Schedules', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Restore the template first');
   });
 
+  test('meter schedules show their interval and the due reading against the meter (B-99)', async () => {
+    pmServer('technician', [
+      meterSchedule(),
+      meterSchedule({
+        recurrence: 'floating',
+        meter: {
+          sensor_id: HOURS_ID,
+          sensor_key: 'hours',
+          unit: 'h',
+          interval: 250.5,
+          next_due_value: 2000,
+          value: null,
+          value_at: null,
+        },
+      }),
+    ]);
+    renderApp('/pm');
+    const [fixed, floating] = (await screen.findAllByRole('link', { name: 'P-101' })).map(
+      (link) => link.closest('tr') as HTMLElement,
+    );
+    expect(within(fixed as HTMLElement).getByText('Every 500 h · fixed readings')).toBeTruthy();
+    expect(within(fixed as HTMLElement).getByText('at 1,500 h (now 1,320 h)')).toBeTruthy();
+    expect(
+      within(floating as HTMLElement).getByText('Every 250.5 h · after the last completion'),
+    ).toBeTruthy();
+    expect(within(floating as HTMLElement).getByText('at 2,000 h (no reading yet)')).toBeTruthy();
+  });
+
+  test('editing a meter schedule: trigger and meter fixed, the next due reading editable', async () => {
+    const requests = pmServer('manager', [meterSchedule()]);
+    renderApp('/pm');
+    fireEvent.click(await screen.findByRole('button', { name: `Edit P-101 ${TEMPLATE.name}` }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/Meter · hours · The trigger and the meter/)).toBeTruthy();
+    expect(within(dialog).queryByLabelText('First due date')).toBeNull();
+    expect(within(dialog).getByText(/The meter reads 1,320 h now\./)).toBeTruthy();
+    await within(dialog).findByRole('option', { name: TEMPLATE.name });
+    change(dialog, 'Next due reading (h)', '100');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({
+      version: 1,
+      next_due_value: 100,
+    });
+  });
+
   test('requesters are told the page is not for them', async () => {
     pmServer('requester', []);
     renderApp('/pm');
@@ -295,6 +427,38 @@ describe('Preventive maintenance › Forecast', () => {
     // Back to the schedules.
     fireEvent.click(screen.getByRole('button', { name: 'Schedules' }));
     expect(await screen.findByText('No PM schedules yet.')).toBeTruthy();
+  });
+
+  test('meter-based PM is listed apart, nearest to due first (B-99)', async () => {
+    pmServer('technician', [], {
+      meterForecast: [
+        {
+          schedule_id: crypto.randomUUID(),
+          site_id: SITE_A.id,
+          asset_id: PRESS.id,
+          asset_code: PRESS.code,
+          asset_name: PRESS.name,
+          template_name: TEMPLATE.name,
+          estimated_minutes: 90,
+          priority: 'medium',
+          assignee_name: null,
+          sensor_key: 'hours',
+          unit: 'h',
+          due_value: 1500,
+          value: 1320,
+        },
+      ],
+    });
+    renderApp('/pm?view=forecast');
+    const meter = await screen.findByRole('region', { name: 'Meter-based PM' });
+    expect(
+      within(meter).getByText(`· ${TEMPLATE.name} · due at 1,500 h · now 1,320 h`, {
+        exact: false,
+      }),
+    ).toBeTruthy();
+    expect(within(meter).getByRole('link', { name: 'P-101' }).getAttribute('href')).toBe(
+      `/assets/${PRESS.id}`,
+    );
   });
 
   test('an empty forecast says so', async () => {
@@ -331,6 +495,96 @@ describe('Asset page › Preventive maintenance', () => {
       priority: 'medium',
       assignee_id: null,
     });
+  });
+
+  test('a manager adds a meter schedule on one of the asset\u2019s counters (B-99)', async () => {
+    const requests = pmServer('manager', [], {
+      onWrite: (req) => {
+        const url = new URL(req.url, 'http://x');
+        if (req.method === 'GET' && url.pathname === `/api/v1/assets/${PRESS.id}/sensors`) {
+          return json({
+            items: [
+              sensorOf({ id: HOURS_ID, sensor_key: 'hours', unit: 'h', last_value: 1320 }),
+              sensorOf({ sensor_key: 'temp', unit: '°C', kind: 'gauge' }),
+            ],
+            total: 2,
+          });
+        }
+        return undefined;
+      },
+    });
+    renderApp(`/assets/${PRESS.id}`);
+    const panel = (await screen.findByRole('heading', { name: 'Preventive maintenance' })).closest(
+      'section',
+    ) as HTMLElement;
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Add schedule' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByLabelText(/^Meter/));
+    expect(within(dialog).queryByLabelText('First due date')).toBeNull();
+    // Only counters can drive meter PM.
+    await within(dialog).findByRole('option', { name: 'hours (h)' });
+    expect(within(dialog).queryByRole('option', { name: /temp/ })).toBeNull();
+    await within(dialog).findByRole('option', { name: TEMPLATE.name });
+    change(dialog, 'Template', TEMPLATE.id);
+    change(dialog, 'Meter', HOURS_ID);
+    expect(within(dialog).getByText(/The meter reads 1,320 h now\./)).toBeTruthy();
+    const save = within(dialog).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    change(dialog, 'Every (h)', '500');
+    change(dialog, 'First due reading (h)', '1500');
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(requests.find((r) => r.method === 'POST')?.body).toEqual({
+      op_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      trigger_type: 'meter',
+      asset_id: PRESS.id,
+      sensor_id: HOURS_ID,
+      template_id: TEMPLATE.id,
+      recurrence: 'fixed',
+      meter_interval: 500,
+      next_due_value: 1500,
+      priority: 'medium',
+      assignee_id: null,
+    });
+  });
+
+  test('an asset without counters says so in the meter choice', async () => {
+    pmServer('manager', []);
+    renderApp(`/assets/${PRESS.id}`);
+    const panel = (await screen.findByRole('heading', { name: 'Preventive maintenance' })).closest(
+      'section',
+    ) as HTMLElement;
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Add schedule' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByLabelText(/^Meter/));
+    expect(await within(dialog).findByText(/has no counter sensor/)).toBeTruthy();
+  });
+
+  test('condition-based PM: rules with a template are listed read-only', async () => {
+    pmServer('technician', [], {
+      onWrite: (req) => {
+        const url = new URL(req.url, 'http://x');
+        if (req.method === 'GET' && url.pathname === `/api/v1/assets/${PRESS.id}/rules`) {
+          return json({
+            items: [
+              ruleOf({ name: 'Oil hours', pm_template_name: TEMPLATE.name }),
+              ruleOf({ name: 'Idle check', pm_template_name: TEMPLATE.name, is_active: false }),
+              ruleOf({ name: 'Alert only', action: 'alert', wo_priority: null }),
+            ],
+            total: 3,
+          });
+        }
+        return undefined;
+      },
+    });
+    renderApp(`/assets/${PRESS.id}`);
+    const panel = (await screen.findByRole('heading', { name: 'Preventive maintenance' })).closest(
+      'section',
+    ) as HTMLElement;
+    expect(await within(panel).findByText('Condition-based PM')).toBeTruthy();
+    expect(within(panel).getByText(`Oil hours: hours ≥ 1,000 h → ${TEMPLATE.name}`)).toBeTruthy();
+    expect(within(panel).getByText(/Idle check/).parentElement?.textContent).toContain('inactive');
+    expect(within(panel).queryByText(/Alert only/)).toBeNull();
   });
 
   test('technicians see the panel without Add; an empty panel says so', async () => {

@@ -186,6 +186,61 @@ describe('Asset sensors panel', () => {
   });
 });
 
+describe('Asset sensors panel › meter readings (B-99)', () => {
+  const HOURS = sensor({
+    sensor_key: 'hours',
+    unit: 'h',
+    kind: 'counter',
+    last_value: 1320,
+    last_at: '2026-11-20T09:00:00.000Z',
+    has_readings: true,
+  });
+
+  test('a technician enters a counter reading; gauges have no such action', async () => {
+    const requests = serve('technician', [HOURS, TEMP], (req) =>
+      json({ ...HOURS, last_value: 1400 }),
+    );
+    renderApp(`/assets/${PRESS.id}`);
+    const section = await panel();
+    expect(within(section).queryByRole('button', { name: 'Enter a reading of temp' })).toBeNull();
+    fireEvent.click(
+      await within(section).findByRole('button', { name: 'Enter a reading of hours' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Reading of hours' });
+    expect(within(dialog).getByText(/Its latest reading is 1,320 h\./)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText('Reading (h)'), { target: { value: '1400' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const post = requests.find((r) => r.method === 'POST');
+    expect(post?.url).toBe(`/api/v1/sensors/${HOURS.id}/readings`);
+    expect(post?.body).toEqual({ value: 1400, at: expect.stringMatching(/Z$/) });
+  });
+
+  test('a lower reading is explained; an empty one is refused before sending', async () => {
+    const requests = serve('technician', [HOURS], () =>
+      apiError(409, 'METER_DECREASED', { latest: 1320 }),
+    );
+    renderApp(`/assets/${PRESS.id}`);
+    const section = await panel();
+    fireEvent.click(
+      await within(section).findByRole('button', { name: 'Enter a reading of hours' }),
+    );
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+    expect(requests.some((r) => r.method === 'POST')).toBe(false);
+    fireEvent.change(within(dialog).getByLabelText('Reading (h)'), { target: { value: '12' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert').textContent).toContain(
+        "lower than the meter's latest (1,320)",
+      ),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
 describe('Asset sensors panel › history (B-93)', () => {
   const point = (at: string, min: number, max: number, avg: number, count: number) => ({
     at,

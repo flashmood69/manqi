@@ -1,5 +1,5 @@
-// Calendar PM recurrence (PRD PM-01, PM-02; DECISIONS B-55, B-57). Pure: no I/O, no clock — the
-// caller passes the current instant or the site's date.
+// Calendar and meter PM recurrence (PRD PM-01, PM-02; DECISIONS B-55, B-57, B-99). Pure: no I/O,
+// no clock — the caller passes the current instant, the site's date or the meter reading.
 //
 // Dates are calendar days (`YYYY-MM-DD`) computed with integer day numbers, never `Date`, so a
 // daylight-saving change cannot move a due date. The site's time zone matters only for "today"
@@ -250,6 +250,125 @@ export function pmGeneration(input: PmGenerationInput): PmGeneration {
     due_key: due,
     skipped,
     next_due_on: fixedOccurrence(rule, occurrenceIndexFrom(rule, addDays(due, 1))),
+  };
+}
+
+// --- Meter PM (B-99) ---------------------------------------------------------------------
+
+/** The meter fields of a schedule, in the sensor's unit. */
+export type MeterRule = {
+  recurrence: PmRecurrence;
+  meter_interval: number;
+  /** Fixed: the reading at which the next work is due. Floating: the one last generated. */
+  next_due_value: number;
+};
+
+/** At most this many skipped readings are listed (the count is always given). */
+export const METER_SKIPPED_LISTED = 100;
+
+/**
+ * Meter values are stored as `numeric(14,3)`: they are compared and advanced in whole
+ * thousandths, never in floating point (0.1 + 0.2 must be 0.3).
+ */
+function milli(value: number): number {
+  return Math.round(value * 1000);
+}
+
+function fromMilli(value: number): number {
+  return value / 1000;
+}
+
+/**
+ * The `due_key` of meter work (`work_orders.due_key`): the due reading and the instant it was
+ * generated. A meter that was replaced reaches the same reading again, which must not collide
+ * with earlier work; the schedule lock and the advanced `next_due_value` keep generation
+ * idempotent (B-99).
+ */
+export function meterDueKey(dueValue: number, now: Date): string {
+  return `m:${fromMilli(milli(dueValue))}@${now.toISOString()}`;
+}
+
+export type MeterGenerationInput = {
+  rule: MeterRule;
+  /** The sensor's latest value; null without readings, or when the sensor is archived. */
+  value: number | null;
+  has_open_wo: boolean;
+  asset: { status: AssetStatus; archived: boolean };
+  /**
+   * Floating schedules: the latest work order's due reading and the meter reading when it was
+   * completed or cancelled (null when no reading was stored by then); null without work.
+   */
+  last_wo: { due_value: number; closed_value: number | null } | null;
+};
+
+export type MeterGeneration =
+  | { generate: false; reason: 'asset_inactive' | 'open_wo' | 'no_reading' }
+  | {
+      generate: false;
+      reason: 'not_yet';
+      /** The reading at which work is due; for a floating schedule, counted from the close. */
+      next_due_value: number;
+    }
+  | {
+      generate: true;
+      /** The reading the work is due at. */
+      due_value: number;
+      /** Earlier due readings of a fixed schedule that are not generated, oldest first. */
+      skipped: number[];
+      /** How many were skipped (`skipped` lists at most METER_SKIPPED_LISTED). */
+      skipped_count: number;
+      /** The schedule's `next_due_value` after this generation. */
+      next_due_value: number;
+    };
+
+/**
+ * Whether a meter schedule generates a work order now (B-99). There is no lead time: work is
+ * generated once the latest reading reaches the due reading. A fixed schedule is due every
+ * `meter_interval` from its due reading; when the meter has passed several, only the latest
+ * is generated and the older ones are skipped (as calendar PM, B-57). A floating schedule is
+ * due `meter_interval` after the meter reading when its previous work was closed — unless a
+ * manager has since set another due reading (after a meter was replaced, for example).
+ */
+export function meterGeneration(input: MeterGenerationInput): MeterGeneration {
+  const { rule } = input;
+  if (!assetTakesPm(input.asset)) return { generate: false, reason: 'asset_inactive' };
+  if (input.has_open_wo) return { generate: false, reason: 'open_wo' };
+  if (input.value === null) return { generate: false, reason: 'no_reading' };
+  const interval = milli(rule.meter_interval);
+  const value = milli(input.value);
+
+  if (rule.recurrence === 'floating') {
+    let due = milli(rule.next_due_value);
+    const last = input.last_wo;
+    if (last !== null && milli(last.due_value) === due) {
+      // Without a reading at the close, count from the reading the work was due at.
+      due = milli(last.closed_value ?? last.due_value) + interval;
+    }
+    if (value < due) return { generate: false, reason: 'not_yet', next_due_value: fromMilli(due) };
+    return {
+      generate: true,
+      due_value: fromMilli(due),
+      skipped: [],
+      skipped_count: 0,
+      next_due_value: fromMilli(due),
+    };
+  }
+
+  const first = milli(rule.next_due_value);
+  if (value < first)
+    return { generate: false, reason: 'not_yet', next_due_value: fromMilli(first) };
+  const passed = Math.floor((value - first) / interval);
+  const latest = first + passed * interval;
+  const skipped: number[] = [];
+  for (let n = 0; n < Math.min(passed, METER_SKIPPED_LISTED); n += 1) {
+    skipped.push(fromMilli(first + n * interval));
+  }
+  return {
+    generate: true,
+    due_value: fromMilli(latest),
+    skipped,
+    skipped_count: passed,
+    next_due_value: fromMilli(latest + interval),
   };
 }
 

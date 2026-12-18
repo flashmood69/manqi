@@ -5,6 +5,7 @@
 // has readings or rollups, because the stored history is in them.
 
 import { type Selectable, sql } from 'kysely';
+import { DEFAULT_IOT_SETTINGS } from '../../../shared/domain/ingest.ts';
 import { can } from '../../../shared/domain/permissions.ts';
 import { type SeriesRange, seriesWindow } from '../../../shared/domain/telemetry.ts';
 import { AppError } from '../../../shared/errors.ts';
@@ -13,6 +14,7 @@ import type { SessionUser } from '../../../shared/schemas/auth.ts';
 import type { ListResponse } from '../../../shared/schemas/common.ts';
 import type {
   CreateSensor,
+  MeterReadingInput,
   Sensor,
   SensorListQuery,
   SensorSeries,
@@ -24,6 +26,7 @@ import { isUniqueViolation } from '../../db/errors.ts';
 import type { SensorsTable } from '../../db/schema.ts';
 import { likeContains } from '../../db/sql.ts';
 import { siteScope } from '../../http/authorize.ts';
+import { ingestIn } from '../../ingest/ingest.ts';
 import { resetRule } from '../../rules/reset.ts';
 
 export type SensorsContext = { db: Db; now: Date; user: SessionUser };
@@ -272,6 +275,19 @@ export async function updateSensor(
     if (Object.keys(changes).length === 0) return readSensor(trx, id);
     const { has } = await trx.selectNoFrom(hasReadingsSql(id).as('has')).executeTakeFirstOrThrow();
     if (has) throw hasReadings(id);
+    // A meter PM schedule needs a counter (B-99), archived schedules included (they can be
+    // restored).
+    if (changes.kind && current.kind === 'counter') {
+      const schedule = await trx
+        .selectFrom('pm_schedules')
+        .select('id')
+        .where('sensor_id', '=', id)
+        .limit(1)
+        .executeTakeFirst();
+      if (schedule) {
+        throw new AppError('SENSOR_IN_USE', 'A meter PM schedule uses this counter.', { id });
+      }
+    }
 
     await trx
       .updateTable('sensors')
@@ -398,4 +414,86 @@ export async function sensorSeries(
       count: r.count,
     })),
   };
+}
+
+/**
+ * A meter reading entered by a user (B-99): a counter sensor of an active asset, at `at` (the
+ * moment the user read it), never below the meter's latest reading. It goes through the same
+ * ingestion as devices, so rules and meter PM react to it, and writes `sensor.reading`. A
+ * retry with the same `at` finds the reading stored and changes nothing.
+ */
+export async function recordMeterReading(
+  ctx: SensorsContext,
+  id: string,
+  input: MeterReadingInput,
+): Promise<Sensor> {
+  return ctx.db.transaction().execute(async (trx) => {
+    const sensor = await trx
+      .selectFrom('sensors as s')
+      .innerJoin('assets as a', 'a.id', 's.asset_id')
+      .select([
+        's.id',
+        's.site_id',
+        's.sensor_key',
+        's.kind',
+        's.last_value',
+        's.archived_at',
+        'a.code as asset_code',
+        'a.archived_at as asset_archived_at',
+      ])
+      .where('s.id', '=', id)
+      .forUpdate(['s'])
+      .executeTakeFirst();
+    if (!sensor || !can(ctx.user, 'meters.record', { site_id: sensor.site_id })) {
+      throw new AppError('NOT_FOUND', 'Sensor not found.', { id });
+    }
+    const at = new Date(input.at);
+    const stored = await trx
+      .selectFrom('readings')
+      .select('value')
+      .where('sensor_id', '=', id)
+      .where('at', '=', at)
+      .executeTakeFirst();
+    if (stored) return readSensor(trx, id);
+    if (sensor.archived_at !== null) {
+      throw new AppError('SENSOR_ARCHIVED', 'The sensor is archived.', { id });
+    }
+    if (sensor.asset_archived_at !== null) {
+      throw new AppError('ASSET_ARCHIVED', 'The asset is archived.', { id });
+    }
+    if (sensor.kind !== 'counter') {
+      throw new AppError('SENSOR_NOT_COUNTER', 'Only meters (counters) take readings by hand.', {
+        id,
+      });
+    }
+    if (sensor.last_value !== null && input.value < sensor.last_value) {
+      throw new AppError('METER_DECREASED', "The reading is lower than the meter's latest.", {
+        latest: sensor.last_value,
+      });
+    }
+    const result = await ingestIn(
+      trx,
+      { db: trx, now: ctx.now, settings: DEFAULT_IOT_SETTINGS },
+      { site_ids: [sensor.site_id] },
+      [{ asset: sensor.asset_code, at: input.at, readings: { [sensor.sensor_key]: input.value } }],
+    );
+    const [refusal] = result.rejected;
+    if (refusal) {
+      throw new AppError('VALIDATION_FAILED', 'The request is invalid.', {
+        issues: [{ path: 'at', message: refusal.message }],
+      });
+    }
+    await audit(
+      trx,
+      { now: ctx.now, actor: userActor(ctx.user) },
+      {
+        action: 'sensor.reading',
+        entity_type: 'sensor',
+        entity_id: id,
+        site_id: sensor.site_id,
+        details: { sensor_key: sensor.sensor_key, value: input.value, at: at.toISOString() },
+      },
+    );
+    return readSensor(trx, id);
+  });
 }

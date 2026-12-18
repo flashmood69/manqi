@@ -60,6 +60,7 @@ const EXPECTED: Record<Action, { global: boolean; cells: [Cell, Cell, Cell] }> =
   'sensors.manage': { global: false, cells: ['y', '-', '-'] },
   'sensors.view': { global: false, cells: ['y', 'y', '-'] },
   'alerts.acknowledge': { global: false, cells: ['y', 'y', '-'] },
+  'meters.record': { global: false, cells: ['y', 'y', '-'] },
   'dashboard.view': { global: false, cells: ['y', 'y', '-'] },
   'reports.view': { global: false, cells: ['y', '-', '-'] },
   'workload.view': { global: false, cells: ['y', 'own', '-'] },
