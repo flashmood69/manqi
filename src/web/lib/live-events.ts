@@ -29,6 +29,9 @@ export const INVALIDATES: Record<Exclude<LiveEventType, 'resync'>, readonly Quer
   // Archiving a sensor resets its rules (B-97).
   'sensor.changed': [['sensors'], ['rules']],
   'rule.changed': [['rules']],
+  // An alert fires or clears with a rule's state change, which sends no rule event (B-96);
+  // the work-order page lists its alerts.
+  'alert.changed': [['alerts'], ['dashboard'], ['rules'], ['work-orders']],
   'user.changed': [['users']],
   'api_key.changed': [['api-keys']],
   'notification.changed': [['notifications']],

@@ -9,6 +9,7 @@ import { SitesPage } from './admin/SitesPage.tsx';
 import { UsersPage } from './admin/UsersPage.tsx';
 import { ChangePasswordPage } from './ChangePasswordPage.tsx';
 import { AppShell } from './components/AppShell.tsx';
+import { AlertsPage } from './features/alerts/AlertsPage.tsx';
 import { AssetDetailPage } from './features/assets/AssetDetailPage.tsx';
 import { AssetsPage } from './features/assets/AssetsPage.tsx';
 import { ScanPage } from './features/assets/ScanPage.tsx';
@@ -52,6 +53,7 @@ const PAGES: Record<string, RouteObject['element']> = {
   '/admin': <AdminPage />,
   '/pm': <PmPage />,
   '/parts': <PartsPage />,
+  '/alerts': <AlertsPage />,
 };
 
 export const routes: RouteObject[] = [

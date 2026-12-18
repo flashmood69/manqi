@@ -35,6 +35,7 @@ const VIEW_ACTION: Record<LiveEntity, Action> = {
   stock_movement: 'parts.view',
   sensor: 'sensors.view',
   rule: 'sensors.view',
+  alert: 'sensors.view',
   user: 'users.manage',
   api_key: 'api_keys.manage',
   notification: 'notifications.view_own',

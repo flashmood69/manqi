@@ -248,7 +248,7 @@ itself and every open page refetches its data.
 
 ## Push notifications
 
-ManQI can send notifications (work assigned, Critical work, new requests, low stock, …) to
+ManQI can send notifications (work assigned, Critical work, sensor alerts, new requests, low stock, …) to
 phones and computers as Web Push (DECISIONS B-11, B-68). Every user turns it on per device under
 *Notifications → Push on this device* and chooses which events to push. The in-app list always
 shows everything, so push is a convenience, never the only channel.

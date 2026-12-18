@@ -21,7 +21,7 @@ import {
   TableRow,
 } from '../../components/ui/table.tsx';
 import { api } from '../../lib/api.ts';
-import { formatDay } from '../../lib/format.ts';
+import { formatDay, formatInstant, formatNumber } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
 import { SELECT_CLASS, useSites } from '../assets/common.tsx';
 
@@ -155,6 +155,52 @@ function AssetHealth({ data }: { data: Dashboard['asset_health'] }) {
   );
 }
 
+function Alerts({
+  data,
+  siteId,
+  timeZoneOf,
+}: {
+  data: Dashboard['alerts'];
+  siteId: string;
+  timeZoneOf: (siteId: string) => string;
+}) {
+  return (
+    <Card id="dashboard-alerts" title={t('dashboard.alerts')}>
+      <dl className="mt-2 grid grid-cols-2 gap-2">
+        <div>
+          <dt className="text-sm text-muted-foreground">{t('dashboard.alerts_unacknowledged')}</dt>
+          <dd className="text-2xl font-semibold">{data.unacknowledged}</dd>
+        </div>
+        <div>
+          <dt className="text-sm text-muted-foreground">{t('dashboard.alerts_active')}</dt>
+          <dd className="text-2xl font-semibold">{data.active}</dd>
+        </div>
+      </dl>
+      {data.items.length === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">{t('dashboard.alerts_none')}</p>
+      ) : (
+        <ul className="mt-2 grid gap-1 text-sm">
+          {data.items.map((a) => (
+            <li key={a.id}>
+              <Link to={`/assets/${a.asset_id}`} className="underline">
+                {a.asset_code}
+              </Link>{' '}
+              {a.rule_name} · {formatNumber(a.value)} {a.unit} ·{' '}
+              {formatInstant(a.fired_at, timeZoneOf(a.site_id))}
+              {a.cleared_at === null && ` · ${t('alerts.active')}`}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-sm">
+        <Link to={withSite('/alerts', siteId)} className="underline">
+          {t('dashboard.alerts_open_log')}
+        </Link>
+      </p>
+    </Card>
+  );
+}
+
 export function DashboardPage() {
   const { user } = useSession();
   const [params, setParams] = useSearchParams();
@@ -172,6 +218,8 @@ export function DashboardPage() {
   if (!allowed) return <Navigate to="/requests" replace />;
 
   const activeSites = (sites.data?.items ?? []).filter((s) => s.archived_at === null);
+  const zoneOf = (id: string) =>
+    (sites.data?.items ?? []).find((s) => s.id === id)?.time_zone ?? 'UTC';
   const data = dashboard.data;
 
   return (
@@ -206,9 +254,7 @@ export function DashboardPage() {
           <OpenWork data={data.open_work} siteId={siteId} />
           <OverduePm data={data.overdue_pm} siteId={siteId} />
           <AssetHealth data={data.asset_health} />
-          <Card id="dashboard-alerts" title={t('dashboard.alerts')}>
-            <p className="mt-2 text-sm text-muted-foreground">{t('dashboard.alerts_later')}</p>
-          </Card>
+          <Alerts data={data.alerts} siteId={siteId} timeZoneOf={zoneOf} />
         </div>
       )}
     </section>

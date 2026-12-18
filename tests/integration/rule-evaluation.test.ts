@@ -312,18 +312,23 @@ describe('evaluation on ingest', () => {
     });
   });
 
-  test('a Critical rule WO notifies the site managers (B-11)', async () => {
+  test('a Critical rule WO notifies the site managers of the WO and the alert (B-11)', async () => {
     const manager = await insertUser(t.db, { role: 'manager' });
     await insertUserSite(t.db, { user_id: manager.id, site_id: site.id });
-    const { asset } = await pumpWithRule({ action: 'alert_wo', wo_priority: 'critical' });
+    const { asset, rule } = await pumpWithRule({ action: 'alert_wo', wo_priority: 'critical' });
     await send(asset, [[0, 9]]);
     const [wo] = await workOrdersOfAsset(asset.id);
+    const [alert] = await alertsOf(rule.id);
     const notes = await t.db
       .selectFrom('notifications')
       .select(['kind', 'entity_id'])
       .where('user_id', '=', manager.id)
+      .orderBy('kind')
       .execute();
-    expect(notes).toEqual([{ kind: 'wo_critical', entity_id: wo?.id }]);
+    expect(notes).toEqual([
+      { kind: 'alert_fired', entity_id: alert?.id },
+      { kind: 'wo_critical', entity_id: wo?.id },
+    ]);
   });
 
   test('a decommissioned asset raises the alert but gets no work order', async () => {

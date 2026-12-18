@@ -1,5 +1,5 @@
-// Operations dashboard (PRD RPT-01, DECISIONS B-18, B-72): open work by priority and age, overdue
-// PM work and asset health, in the user's sites (optionally one of them). SQL reads and counts;
+// Operations dashboard (PRD RPT-01, DECISIONS B-18, B-72, B-98): open work by priority and age,
+// overdue PM work, asset health and alerts, in the user's sites (optionally one of them). SQL reads and counts;
 // the backlog, age band and overdue rules are the shared ones of `shared/domain/kpi.ts`, applied
 // with each site's own today.
 
@@ -23,6 +23,7 @@ import {
 } from '../../../shared/schemas/dashboard.ts';
 import type { Db } from '../../db/connection.ts';
 import { siteScope } from '../../http/authorize.ts';
+import { alertSummary } from '../alerts/service.ts';
 
 export type DashboardContext = { db: Db; now: Date; user: SessionUser };
 
@@ -152,10 +153,13 @@ export async function getDashboard(
   }
   // A site the user does not have shows nothing (as the other lists), never someone else's data.
   const none = sites !== null && sites.length === 0;
-  const [open_work, overdue_pm, asset_health] = await Promise.all([
+  const [open_work, overdue_pm, asset_health, alerts] = await Promise.all([
     none ? backlogSummary([], siteToday(ctx.now, 'UTC')) : openWork(ctx, sites),
     none ? { total: 0, items: [] } : overduePm(ctx, sites),
     none ? { by_status: noAssets(), at_risk_total: 0, at_risk: [] } : assetHealth(ctx, sites),
+    none
+      ? { unacknowledged: 0, active: 0, items: [] }
+      : alertSummary(ctx.db, sites, DASHBOARD_LIST_LIMIT),
   ]);
-  return { open_work, overdue_pm, asset_health, alerts: null };
+  return { open_work, overdue_pm, asset_health, alerts };
 }

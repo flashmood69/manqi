@@ -18,6 +18,7 @@ import { createLiveEventHub } from './http/live-events.ts';
 import { isAllowedOrigin, securityHeaders } from './http/security.ts';
 import { isPageRequest, registerWebApp } from './http/web.ts';
 import { createIngestRuntime, type IngestRuntime } from './ingest/runtime.ts';
+import { alertsRoutes } from './modules/alerts/routes.ts';
 import { apiKeysRoutes } from './modules/api-keys/routes.ts';
 import { assetTypesRoutes } from './modules/asset-types/routes.ts';
 import { assetsRoutes } from './modules/assets/routes.ts';
@@ -198,6 +199,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(inventoryRoutes, { prefix: '/api/v1', db: options.db });
   app.register(sensorsRoutes, { prefix: '/api/v1', db: options.db });
   app.register(rulesRoutes, { prefix: '/api/v1', db: options.db });
+  app.register(alertsRoutes, { prefix: '/api/v1', db: options.db });
   app.register(ingestRoutes, { prefix: '/api/v1', db: options.db, runtime: ingestRuntime });
   app.register(dashboardRoutes, { prefix: '/api/v1', db: options.db });
   app.register(reportsRoutes, { prefix: '/api/v1', db: options.db, pdf });

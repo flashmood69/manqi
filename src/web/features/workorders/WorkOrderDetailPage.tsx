@@ -1,6 +1,7 @@
 // /work-orders/:id: one work order (PRD WO-01–04): its details, the status actions the user may
 // take now (B-02, B-39), editing and planning (B-40), the checklist with its results (B-42, B-50),
-// photos (B-49), labor (B-50) and the timeline of everything that happened.
+// photos (B-49), labor (B-50), the alerts of a rule work order (B-98) and the timeline of
+// everything that happened.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useState } from 'react';
@@ -38,6 +39,7 @@ import { Input, Label } from '../../components/ui/input.tsx';
 import { ApiError, api } from '../../lib/api.ts';
 import { formatDay, formatInstant, formatNumber } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
+import { WoAlerts } from '../alerts/WoAlerts.tsx';
 import { useSites } from '../assets/common.tsx';
 import { WorkOrderPartsPanel } from '../parts/WorkOrderPartsPanel.tsx';
 import { categoryLabel, useWorkCategories } from '../requests/common.tsx';
@@ -283,6 +285,7 @@ export function WorkOrderDetailPage() {
       <PhotoGallery woId={wo.id} events={events.data} timeZone={timeZone} mayAdd={mayExecute} />
       <LaborSection woId={wo.id} events={events.data} timeZone={timeZone} mayLog={mayExecute} />
       <WorkOrderPartsPanel wo={wo} timeZone={timeZone} mayUse={mayExecute} />
+      <WoAlerts woId={wo.id} timeZone={timeZone} />
       <FollowUps woId={wo.id} />
       <Timeline woId={wo.id} events={events.data} timeZone={timeZone} mayAddNote={mayExecute} />
 

@@ -19,6 +19,7 @@ export const LIVE_ENTITIES = [
   'stock_movement',
   'sensor',
   'rule',
+  'alert',
   'user',
   'api_key',
   // Sent only to the notification's recipient (B-67).
@@ -40,6 +41,7 @@ export const LIVE_EVENT_TYPES = [
   'stock_movement.changed',
   'sensor.changed',
   'rule.changed',
+  'alert.changed',
   'user.changed',
   'api_key.changed',
   'notification.changed',

@@ -64,7 +64,35 @@ const DASHBOARD: Dashboard = {
       },
     ],
   },
-  alerts: null,
+  alerts: {
+    unacknowledged: 3,
+    active: 1,
+    items: [
+      {
+        id: '019a8c7e-0000-7000-8000-0000000000e1',
+        site_id: SITE_A,
+        site_code: 'ALPHA',
+        asset_id: ASSET,
+        asset_code: 'PRESS-1',
+        asset_name: 'Press 1',
+        rule_id: '019a8c7e-0000-7000-8000-0000000000e2',
+        rule_name: 'Vibration high',
+        sensor_id: '019a8c7e-0000-7000-8000-0000000000e3',
+        sensor_key: 'vib',
+        unit: 'mm/s',
+        operator: '>',
+        threshold: 8.5,
+        fired_at: '2026-11-17T08:30:00.000Z',
+        value: 9.1,
+        cleared_at: null,
+        acknowledged_at: null,
+        acknowledged_by: null,
+        acknowledged_by_name: null,
+        wo_id: null,
+        wo_number: null,
+      },
+    ],
+  },
 };
 
 function server(role: UserRole, sites = SITES) {
@@ -113,7 +141,16 @@ describe('the operations dashboard', () => {
     );
     expect(within(health).getByText(/1 Critical, 2 High/)).toBeTruthy();
 
-    expect(screen.getByRole('region', { name: 'Alerts' })).toBeTruthy();
+    const alerts = screen.getByRole('region', { name: 'Alerts' });
+    expect(within(alerts).getByText('Not acknowledged').nextSibling?.textContent).toBe('3');
+    expect(within(alerts).getByText('Still active').nextSibling?.textContent).toBe('1');
+    expect(within(alerts).getByText(/Vibration high · 9\.1 mm\/s · .* · Active/)).toBeTruthy();
+    expect(within(alerts).getByRole('link', { name: 'PRESS-1' }).getAttribute('href')).toBe(
+      `/assets/${ASSET}`,
+    );
+    expect(
+      within(alerts).getByRole('link', { name: 'Open the alert log' }).getAttribute('href'),
+    ).toBe('/alerts');
   });
 
   test('the site filter goes to the server and to the links', async () => {

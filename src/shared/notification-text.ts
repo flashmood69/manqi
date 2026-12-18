@@ -28,7 +28,7 @@ export function notificationPath(n: Pick<Notification, 'entity_type' | 'entity_i
     case 'part':
       return `/parts/${n.entity_id}`;
     case 'alert':
-      // The alert log comes with M13.
+      // The alert log (B-98); an alert has no page of its own.
       return '/alerts';
   }
 }

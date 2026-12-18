@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { ALL_SECTIONS } from '../navigation.ts';
 import { routes } from '../router.tsx';
 
 const USER = {
@@ -108,10 +109,20 @@ describe('AppShell', () => {
     ).toBeNull();
   });
 
-  test('each section shows a placeholder with its milestone', async () => {
-    await renderAt('/alerts');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Alerts');
-    expect(screen.getByText('This section arrives in milestone M13.')).toBeTruthy();
+  test('every section has its own page (the alert log was the last placeholder, M13)', async () => {
+    role = 'admin';
+    for (const section of ALL_SECTIONS) {
+      await renderAt(section.path);
+      expect(screen.queryByText(/This section arrives in milestone/), section.path).toBeNull();
+      cleanup();
+    }
+  });
+
+  test('requesters have no Alerts entry (B-98)', async () => {
+    role = 'requester';
+    await renderAt('/requests');
+    const sidebar = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(linkNames(sidebar)).not.toContain('Alerts');
   });
 
   test('requesters have no Assets entry (they pick assets on the request form)', async () => {

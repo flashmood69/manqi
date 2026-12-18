@@ -9,6 +9,7 @@ import { hashPassword } from '../../src/server/modules/auth/service.ts';
 import type { UserRole } from '../../src/shared/domain/permissions.ts';
 import { newId } from '../../src/shared/ids.ts';
 import {
+  insertAlert,
   insertAsset,
   insertAuditEvent,
   insertFile,
@@ -144,6 +145,9 @@ const ACCESS: Record<string, Access> = {
   'PATCH /api/v1/rules/:id': ADMIN_MANAGER,
   'POST /api/v1/rules/:id/archive': ADMIN_MANAGER,
   'POST /api/v1/rules/:id/restore': ADMIN_MANAGER,
+  // The alert log: staff of the site read and acknowledge alerts (§13, B-98).
+  'GET /api/v1/alerts': STAFF,
+  'POST /api/v1/alerts/:id/acknowledge': STAFF,
   'POST /api/v1/parts/:id/movements': ADMIN_MANAGER,
   'GET /api/v1/work-orders/:id/parts': STAFF,
   'POST /api/v1/work-orders/:id/parts': STAFF,
@@ -669,6 +673,7 @@ async function recordSite(entityType: string, entityId: string | null): Promise<
     case 'part_stock':
     case 'sensor':
     case 'rule':
+    case 'alert':
     case 'pm_schedule':
     case 'stock_movement':
     case 'work_order':
@@ -679,6 +684,7 @@ async function recordSite(entityType: string, entityId: string | null): Promise<
           part_stock: 'part_stock',
           sensor: 'sensors',
           rule: 'rules',
+          alert: 'alerts',
           pm_schedule: 'pm_schedules',
           stock_movement: 'stock_movements',
           work_order: 'work_orders',
@@ -1084,6 +1090,15 @@ describe('every change is audited (M2 "done when", M5 audit coverage review)', (
     });
     await expectAudited('rule.archive', manager, 'POST', `/api/v1/rules/${rule.id}/archive`);
     await expectAudited('rule.restore', manager, 'POST', `/api/v1/rules/${rule.id}/restore`);
+
+    // An alert of that rule, acknowledged by a technician of the site (B-98).
+    const alert = await insertAlert(t.db, { site_id: siteA.id, rule_id: rule.id });
+    await expectAudited(
+      'alert.acknowledge',
+      as.technician as SignedIn,
+      'POST',
+      `/api/v1/alerts/${alert.id}/acknowledge`,
+    );
 
     // Work orders (by a manager of site A).
     const wo = await expectAudited<{ id: string }>(

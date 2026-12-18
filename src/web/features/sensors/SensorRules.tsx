@@ -41,7 +41,13 @@ const OPERATOR_LABEL: Record<RuleOperator, MessageKey> = {
   '<=': 'rules.operator.lte',
 };
 
-const OPERATOR_SIGN: Record<RuleOperator, string> = { '>': '>', '>=': '≥', '<': '<', '<=': '≤' };
+/** How a condition shows an operator; also used by the alert log. */
+export const OPERATOR_SIGN: Record<RuleOperator, string> = {
+  '>': '>',
+  '>=': '≥',
+  '<': '<',
+  '<=': '≤',
+};
 
 const STATE_LABEL: Record<RuleState, MessageKey> = {
   normal: 'rules.state.normal',

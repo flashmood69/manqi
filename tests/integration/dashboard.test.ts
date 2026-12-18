@@ -157,7 +157,7 @@ describe('GET /api/v1/dashboard', () => {
       expect.objectContaining({ id: ids.a1, critical: 1, high: 1 }),
       expect.objectContaining({ id: ids.a5, critical: 0, high: 2 }),
     ]);
-    expect(d.alerts).toBeNull();
+    expect(d.alerts).toEqual({ unacknowledged: 0, active: 0, items: [] });
   });
 
   test('technicians get the same site dashboard', async () => {

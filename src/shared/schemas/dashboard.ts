@@ -1,8 +1,9 @@
-// Operations dashboard (PRD RPT-01, DECISIONS B-18, B-72): request schema and response type.
+// Operations dashboard (PRD RPT-01, DECISIONS B-18, B-72, B-98): request schema and response type.
 
 import { z } from 'zod';
 import type { BacklogSummary } from '../domain/kpi.ts';
 import type { AssetStatus } from './assets.ts';
+import type { Alert } from './rules.ts';
 import type { WoPriority, WoStatus } from './work-orders.ts';
 
 export const dashboardQuerySchema = z.object({
@@ -47,6 +48,6 @@ export type Dashboard = {
     at_risk_total: number;
     at_risk: DashboardAtRiskAsset[];
   };
-  /** Unacknowledged alerts come with IoT rules (M13); null until then. */
-  alerts: null;
+  /** Alerts (B-98): not yet acknowledged, not yet cleared, and the newest unacknowledged. */
+  alerts: { unacknowledged: number; active: number; items: Alert[] };
 };

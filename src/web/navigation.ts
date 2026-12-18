@@ -72,7 +72,14 @@ const parts: Section = {
   milestone: 'M7',
   anyOf: ['parts_catalog.view'],
 };
-const alerts: Section = { path: '/alerts', label: 'nav.alerts', icon: BellRing, milestone: 'M13' };
+// Staff of a site see its alerts (PRD §13 "Sensors and rules", B-98).
+const alerts: Section = {
+  path: '/alerts',
+  label: 'nav.alerts',
+  icon: BellRing,
+  milestone: 'M13',
+  anyOf: ['sensors.view'],
+};
 const reports: Section = {
   path: '/reports',
   label: 'nav.reports',

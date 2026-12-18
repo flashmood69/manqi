@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  alertFiredRecipients,
   recategorizedRecipients,
   recipients,
   type WoNotificationState,
@@ -86,5 +87,26 @@ describe('recategorized requests', () => {
     expect(recategorizedRecipients({ before: MANAGERS, after: MANAGERS, actorId: null })).toEqual(
       [],
     );
+  });
+});
+
+describe('alert fired', () => {
+  test('the site managers, and the assignee of the alert work order', () => {
+    expect(alertFiredRecipients({ siteManagerIds: MANAGERS, woAssigneeId: null })).toEqual([
+      MAX,
+      MIA,
+    ]);
+    expect(alertFiredRecipients({ siteManagerIds: MANAGERS, woAssigneeId: TIM })).toEqual([
+      MAX,
+      MIA,
+      TIM,
+    ]);
+  });
+
+  test('a manager assigned to the work order is told once', () => {
+    expect(alertFiredRecipients({ siteManagerIds: MANAGERS, woAssigneeId: MIA })).toEqual([
+      MAX,
+      MIA,
+    ]);
   });
 });

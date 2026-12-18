@@ -59,3 +59,16 @@ export function recategorizedRecipients(input: {
     input.actorId,
   );
 }
+
+/**
+ * "Alert fired" (B-11, B-98): the site's managers and, when the alert joined or created a rule
+ * work order that has an assignee, that assignee. The system fires alerts, so no one is left out
+ * as the actor.
+ */
+export function alertFiredRecipients(input: {
+  siteManagerIds: readonly string[];
+  woAssigneeId: string | null;
+}): string[] {
+  const people = input.woAssigneeId === null ? [] : [input.woAssigneeId];
+  return recipients([...input.siteManagerIds, ...people], null);
+}

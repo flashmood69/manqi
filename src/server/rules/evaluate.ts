@@ -5,12 +5,14 @@
 //
 // - `fired`: one alert; for `alert_wo` rules, a work order unless one from the same rule is
 //   still open (then the alert is linked to it), and none for a decommissioned asset;
+//   the site's managers (and that WO's assignee) are notified (B-11, B-98);
 // - `cleared`: the rule's uncleared alert gets `cleared_at`.
 //
 // The rules are locked in id order, so concurrent ingest calls for one sensor are serialized
 // and each rule's `evaluated_at` is read under the lock.
 
 import type { Selectable } from 'kysely';
+import { alertFiredRecipients } from '../../shared/domain/notifications.ts';
 import { PM_BLOCKING_STATUSES } from '../../shared/domain/pm.ts';
 import { evaluateRule, type RuleTransition } from '../../shared/domain/rules.ts';
 import { newId } from '../../shared/ids.ts';
@@ -18,6 +20,7 @@ import type { PmTemplateStep } from '../../shared/schemas/pm.ts';
 import { audit } from '../audit.ts';
 import type { Db } from '../db/connection.ts';
 import type { RulesTable } from '../db/schema.ts';
+import { notify, siteManagerIds } from '../modules/notifications/service.ts';
 import { notifyWorkOrder } from '../modules/workorders/notify.ts';
 
 type Rule = Selectable<RulesTable>;
@@ -88,20 +91,21 @@ async function fire(trx: Db, now: Date, rule: Rule, t: RuleTransition): Promise<
     .returning('id')
     .executeTakeFirstOrThrow();
 
+  const asset = await trx
+    .selectFrom('sensors as s')
+    .innerJoin('assets as a', 'a.id', 's.asset_id')
+    .select(['a.id', 'a.code', 'a.status'])
+    .where('s.id', '=', rule.sensor_id)
+    .executeTakeFirstOrThrow();
   let woId: string | null = null;
+  let woAssigneeId: string | null = null;
   let woCreated = false;
   if (rule.action === 'alert_wo') {
-    const asset = await trx
-      .selectFrom('sensors as s')
-      .innerJoin('assets as a', 'a.id', 's.asset_id')
-      .select(['a.id', 'a.status'])
-      .where('s.id', '=', rule.sensor_id)
-      .executeTakeFirstOrThrow();
     if (asset.status !== 'decommissioned') {
       const open = await trx
         .selectFrom('work_orders as w')
         .innerJoin('alerts as a', 'a.id', 'w.alert_id')
-        .select('w.id')
+        .select(['w.id', 'w.assignee_id'])
         .where('a.rule_id', '=', rule.id)
         .where('w.status', 'in', PM_BLOCKING_STATUSES)
         .orderBy('w.created_at', 'desc')
@@ -110,6 +114,7 @@ async function fire(trx: Db, now: Date, rule: Rule, t: RuleTransition): Promise<
         .executeTakeFirst();
       if (open) {
         woId = open.id;
+        woAssigneeId = open.assignee_id;
       } else {
         woId = await createWorkOrder(trx, now, rule, asset.id, alert.id);
         woCreated = true;
@@ -136,6 +141,19 @@ async function fire(trx: Db, now: Date, rule: Rule, t: RuleTransition): Promise<
       },
     },
   );
+  // B-11: the site's managers, and the assignee of the open WO the alert joined (a new one has
+  // none). Not for clearing.
+  await notify(trx, now, {
+    user_ids: alertFiredRecipients({
+      siteManagerIds: await siteManagerIds(trx, rule.site_id),
+      woAssigneeId,
+    }),
+    kind: 'alert_fired',
+    site_id: rule.site_id,
+    entity_type: 'alert',
+    entity_id: alert.id,
+    params: { asset: asset.code, rule: rule.name },
+  });
 }
 
 async function clear(trx: Db, now: Date, rule: Rule, t: RuleTransition): Promise<void> {

@@ -1,8 +1,8 @@
-// Sensor rules and alerts (ARCHITECTURE §11, PRD IOT-04–06, DECISIONS B-08, B-94, B-97):
+// Sensor rules and alerts (ARCHITECTURE §11, PRD IOT-04–06, DECISIONS B-08, B-94, B-97, B-98):
 // enumerations, API types and request schemas.
 
 import { z } from 'zod';
-import { textSchema, versionSchema } from './common.ts';
+import { exportFormatSchema, listQuerySchema, textSchema, versionSchema } from './common.ts';
 import { WO_PRIORITIES, type WoPriority } from './work-orders.ts';
 
 /** Comparison of a reading's value with the rule's threshold. */
@@ -124,3 +124,44 @@ export const updateRuleSchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 1, 'change at least one field');
 export type UpdateRule = z.infer<typeof updateRuleSchema>;
+
+/** Views of the alert log (B-98): not yet acknowledged, not yet cleared, or every alert. */
+export const ALERT_VIEWS = ['unacknowledged', 'active', 'all'] as const;
+export type AlertView = (typeof ALERT_VIEWS)[number];
+
+/** A row of the alert log (`GET /alerts`, B-98). */
+export type Alert = {
+  id: string;
+  site_id: string;
+  site_code: string;
+  asset_id: string;
+  asset_code: string;
+  asset_name: string;
+  rule_id: string;
+  rule_name: string;
+  sensor_id: string;
+  sensor_key: string;
+  unit: string;
+  /** The rule's condition now (it may have been edited since the alert fired). */
+  operator: RuleOperator;
+  threshold: number;
+  fired_at: string;
+  value: number;
+  cleared_at: string | null;
+  acknowledged_at: string | null;
+  acknowledged_by: string | null;
+  acknowledged_by_name: string | null;
+  /** The work order the alert created or joined (B-96). */
+  wo_id: string | null;
+  wo_number: number | null;
+};
+
+export const alertListQuerySchema = listQuerySchema(50, 200)
+  .omit({ include_archived: true })
+  .extend({
+    view: z.enum(ALERT_VIEWS).default('unacknowledged'),
+    site_id: z.uuid().optional(),
+    asset_id: z.uuid().optional(),
+    format: exportFormatSchema,
+  });
+export type AlertListQuery = z.infer<typeof alertListQuerySchema>;
