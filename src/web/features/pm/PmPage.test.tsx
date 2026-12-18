@@ -521,6 +521,8 @@ describe('Asset page › Preventive maintenance', () => {
     const dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByLabelText(/^Meter/));
     expect(within(dialog).queryByLabelText('First due date')).toBeNull();
+    // Until a meter is chosen, the labels have no unit.
+    expect(within(dialog).getByLabelText('First due reading')).toBeTruthy();
     // Only counters can drive meter PM.
     await within(dialog).findByRole('option', { name: 'hours (h)' });
     expect(within(dialog).queryByRole('option', { name: /temp/ })).toBeNull();

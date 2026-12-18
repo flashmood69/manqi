@@ -410,7 +410,7 @@ export function PmScheduleDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-2">
                 <Label htmlFor="pm-meter-interval">
-                  {t('pm.meter_interval', { unit: meterUnit })}
+                  {meterUnit ? t('pm.meter_interval', { unit: meterUnit }) : t('pm.every')}
                 </Label>
                 <Input
                   id="pm-meter-interval"
@@ -424,7 +424,9 @@ export function PmScheduleDialog({
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="pm-meter-due">
-                  {t(schedule ? 'pm.meter_next_due' : 'pm.meter_first_due', { unit: meterUnit })}
+                  {meterUnit
+                    ? t(schedule ? 'pm.meter_next_due' : 'pm.meter_first_due', { unit: meterUnit })
+                    : t('pm.meter_first_due_plain')}
                 </Label>
                 <Input
                   id="pm-meter-due"

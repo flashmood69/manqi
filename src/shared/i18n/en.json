@@ -169,6 +169,7 @@
   "pm.meter_sensor_none": "This asset has no counter sensor. Add one in its Sensors panel first.",
   "pm.meter_interval": "Every ({unit})",
   "pm.meter_first_due": "First due reading ({unit})",
+  "pm.meter_first_due_plain": "First due reading",
   "pm.meter_next_due": "Next due reading ({unit})",
   "pm.meter_next_due_hint": "Work is created as soon as the meter reaches this reading, due the same day. After a meter was replaced, set the reading the new meter will show.",
   "pm.meter_now": "The meter reads {value} now.",
