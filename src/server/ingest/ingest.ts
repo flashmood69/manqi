@@ -8,7 +8,8 @@
 // - a reading already stored for a sensor and instant is a duplicate: ignored, first wins;
 // - the newest in-order reading per sensor becomes its latest value.
 //
-// One transaction and one INSERT per call. Readings are not audited (B-66).
+// One transaction and one INSERT per call. Readings are not audited (B-66). The in-order
+// readings then drive the sensors' rules in the same transaction (src/server/rules/evaluate.ts).
 
 import { sql } from 'kysely';
 import {
@@ -23,6 +24,7 @@ import {
 } from '../../shared/domain/ingest.ts';
 import type { IngestResult, ReadingSet, RejectedReading } from '../../shared/schemas/ingest.ts';
 import type { Db } from '../db/connection.ts';
+import { evaluateRules } from '../rules/evaluate.ts';
 
 /** Who sends: an API key limited to its sites, or the external broker (no site scope, §3.3). */
 export type IngestSource = { site_ids: readonly string[] } | { site_ids: null };
@@ -177,6 +179,17 @@ export async function ingest(
         .where('id', '=', sensorId)
         .execute();
     }
+
+    // In-order readings drive the sensors' rules in this transaction (ARCHITECTURE §11,
+    // B-96); later or earlier ones are stored only (contracts/iot.md §1.4).
+    await evaluateRules(
+      trx,
+      ctx.now,
+      inserted.filter((r) => {
+        const previous = lastAt.get(r.sensor_id);
+        return !previous || r.at.getTime() > previous.getTime();
+      }),
+    );
 
     return {
       accepted: inserted.length,

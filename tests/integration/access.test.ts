@@ -175,6 +175,7 @@ const ACCESS: Record<string, Access> = {
   'POST /api/v1/work-orders/:id/checklist/order': ADMIN_MANAGER,
   'PATCH /api/v1/work-orders/:id/checklist/:item_id': ADMIN_MANAGER,
   'GET /api/v1/work-orders/:id/events': STAFF,
+  'GET /api/v1/work-orders/:id/alerts': STAFF,
   'POST /api/v1/work-orders/:id/notes': STAFF,
   // Photos: execution, like notes; the file must be the user's own upload (B-49).
   'POST /api/v1/work-orders/:id/photos': STAFF,

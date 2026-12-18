@@ -30,6 +30,7 @@ import { renderPdf } from '../../pdf/engine.ts';
 import { PDF_MAX_ROWS, type PdfOptions, sendPdf } from '../../pdf/layout.ts';
 import { workOrderListDocument } from '../../pdf/reports.ts';
 import { workOrderDocument } from '../../pdf/work-order.ts';
+import { listWoAlerts } from './alerts.ts';
 import {
   addChecklistItem,
   listChecklist,
@@ -179,6 +180,12 @@ export async function workOrdersRoutes(
     const user = authorize(request, 'work_orders.view');
     const { id } = idParamsSchema.parse(request.params);
     return listEvents({ db, now: request.now, user }, id);
+  });
+
+  app.get('/work-orders/:id/alerts', async (request) => {
+    const user = authorize(request, 'work_orders.view');
+    const { id } = idParamsSchema.parse(request.params);
+    return listWoAlerts({ db, now: request.now, user }, id);
   });
 
   app.post('/work-orders/:id/notes', async (request, reply) => {
