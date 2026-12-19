@@ -1,8 +1,601 @@
 # ManQI Operations Guide
 
-> **Draft.** This guide is completed in milestone M14 (install, TLS, upgrade, backup and restore,
-> full export, an existing PostgreSQL server, troubleshooting). For now it covers publishing the
-> request portal, real-time updates behind a reverse proxy, push notifications and installing the app. Running ManQI locally and with Docker Compose is described in `README.md`.
+How to install, secure, back up, restore and upgrade ManQI, and what to do when something goes
+wrong. Developers start with `README.md`; this guide is for whoever runs ManQI for a plant.
+
+| Section | For |
+|---|---|
+| [Before you start](#before-you-start) | Requirements and the four things to decide first |
+| [Install with Docker Compose](#install-with-docker-compose) | A Linux or Windows host with Docker |
+| [Install on Linux](#install-on-linux) | A native systemd service |
+| [Install on Windows Server](#install-on-windows-server) | A native Windows service, with the PostgreSQL installer |
+| [First sign-in](#first-sign-in) | Every installation |
+| [HTTPS](#https) | Every real installation |
+| [Using an existing PostgreSQL server](#using-an-existing-postgresql-server) | Installations where IT runs PostgreSQL |
+| [Backups](#backups) | What ManQI backs up, and what you must copy elsewhere |
+| [Restoring a backup](#restoring-a-backup) | After a failed upgrade, a lost database or a move |
+| [Full export](#full-export) | Leaving ManQI, or moving it with open formats |
+| [Upgrading](#upgrading) | Every new version |
+| [Troubleshooting](#troubleshooting) | Start-up errors, health checks, lost access |
+| [Publishing the request portal](#publishing-the-request-portal), [real-time updates](#real-time-updates-behind-a-reverse-proxy), [push](#push-notifications), [installing the app](#installing-the-app), [MQTT](#connecting-sensors-over-mqtt), [PDF reports](#pdf-reports) | Features that need something from IT |
+
+Every setting is an environment variable, described in [.env.example](../.env.example) and in
+ARCHITECTURE §14. Everything else is set by admins in the app.
+
+## Before you start
+
+**Requirements**
+
+| | |
+|---|---|
+| PostgreSQL | 18 or newer; no extensions or superuser rights for ManQI itself (DECISIONS A-19) |
+| Node.js | 26 or newer (native installs only; the Docker image has its own) |
+| `pg_dump` | The PostgreSQL client tools of the server's major version or newer, on the ManQI machine (the Docker image and the PostgreSQL packages include them) |
+| Machine | For 5 sites, 100 users and 300 sensors: 2 vCPU, 4 GB RAM, 40 GB disk for ManQI and PostgreSQL together |
+| Network | Phones and PCs reach ManQI over HTTPS; sensors reach the MQTT port if you use MQTT |
+
+**Decide first**
+
+1. **The address users open,** e.g. `https://manqi.example.com`. It goes into
+   `MANQI_PUBLIC_URL`, QR labels and push messages. Changing it later means reprinting labels.
+2. **How HTTPS is done:** a reverse proxy you already run (recommended), or ManQI's built-in
+   HTTPS with a certificate file. Phones need HTTPS for the camera, the installed app and push.
+   See [HTTPS](#https).
+3. **Where data lives.** `MANQI_DATA_DIR` holds uploaded files (photos, documents) and, by
+   default, the database backups. Put backups on another disk with `MANQI_BACKUP_DIR` if you
+   can, and plan a copy of both to another machine.
+4. **Which PostgreSQL.** One that comes with this install (Docker, or installed next to
+   ManQI), or a server IT already runs ([Using an existing PostgreSQL
+   server](#using-an-existing-postgresql-server)).
+
+**Getting ManQI.** Until the first release is published, ManQI is installed from its source
+repository: `git clone https://github.com/flashmood69/manqi.git`, then
+`git checkout <version tag>` (or stay on `main` before the first tag). The Docker image is built
+from that folder on your machine. The same folder serves the native installs.
+
+## Install with Docker Compose
+
+ManQI and PostgreSQL 18 run as two containers. This works on any Linux server with Docker
+Engine and the Compose plugin, and on Windows with Docker Desktop (for Windows, see
+[dev/docker-on-windows.md](dev/docker-on-windows.md) for installing Docker itself).
+
+1. **Get ManQI** (see *Getting ManQI* above) and open a terminal in its folder.
+2. **Create `.env`** next to `compose.yaml` with at least:
+
+   ```dotenv
+   # Letters and digits only: it is placed in a connection URL.
+   POSTGRES_PASSWORD=ChooseALongRandomPassword42
+   MANQI_PUBLIC_URL=https://manqi.example.com
+   ```
+
+   Add any other setting from [.env.example](../.env.example) that you need, e.g.
+   `MANQI_TRUST_PROXY` behind a reverse proxy, `MANQI_PORTAL_URL`, `MANQI_INSTALLATION_NAME`,
+   `MANQI_HOST_PORT` (default 3000) or `MANQI_MQTT_MODE`. Keep `.env` readable only by the
+   administrators of the host: it holds the database password.
+3. **Start it:**
+
+   ```bash
+   docker compose up -d --build
+   docker compose ps
+   ```
+
+   Both services must show `running (healthy)`. ManQI answers on port 3000 of the host
+   (`MANQI_HOST_PORT`); put your HTTPS proxy in front of it. PostgreSQL is published on
+   `127.0.0.1` only.
+4. Continue with [First sign-in](#first-sign-in).
+
+**Data.** The database is in the Docker volume `manqi_postgres-data`; uploaded files and
+backups are in `manqi_manqi-data` (`/data` in the container). `docker compose down` keeps them;
+`docker compose down -v` **deletes them**.
+
+**Backups on another disk.** Mount a host folder into the container and point
+`MANQI_BACKUP_DIR` at it. Create `compose.override.yaml` next to `compose.yaml` (Compose reads it
+automatically):
+
+```yaml
+services:
+  manqi:
+    volumes:
+      - /mnt/backup-disk/manqi:/backups
+```
+
+Add `MANQI_BACKUP_DIR=/backups` to `.env`, give the folder to the container's user
+(`sudo chown 1000:1000 /mnt/backup-disk/manqi`; on SELinux systems write `:/backups:Z`), and run
+`docker compose up -d` again. The System page then shows the new directory and its free space.
+
+**Commands in the container.** The `manqi` command line runs inside the container, e.g.
+`docker compose exec manqi node src/server/cli.ts backup`.
+
+## Install on Linux
+
+ManQI runs as the systemd service `manqi` under its own user, with PostgreSQL 18 on the same
+machine. The commands are for Debian and Ubuntu; other distributions need the same pieces from
+their own package sources.
+
+1. **PostgreSQL 18** from the PostgreSQL project's repository (distributions often ship an older
+   version):
+
+   ```bash
+   sudo apt install -y postgresql-common
+   sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+   sudo apt install -y postgresql-18
+   ```
+
+   This also installs `psql`, `pg_dump` and `pg_restore` 18.
+2. **A database for ManQI:** a role that owns one database. Choose a password of letters and
+   digits when asked.
+
+   ```bash
+   sudo -u postgres createuser --pwprompt manqi
+   sudo -u postgres createdb --owner=manqi --encoding=UTF8 --template=template0 manqi
+   ```
+
+3. **Node.js 26**, e.g. from NodeSource (installs `/usr/bin/node`, which the service file uses):
+
+   ```bash
+   curl -fsSL https://deb.nodesource.com/setup_26.x -o nodesource_setup.sh
+   sudo bash nodesource_setup.sh
+   sudo apt install -y nodejs git
+   node --version
+   ```
+
+4. **ManQI in `/opt/manqi`,** built as your own user (the service only reads it). The web app is
+   built with the development tools, which are removed afterwards:
+
+   ```bash
+   sudo install -d -o "$USER" /opt/manqi
+   git clone https://github.com/flashmood69/manqi.git /opt/manqi
+   cd /opt/manqi
+   git checkout <version tag>
+   npm ci
+   npm run build:web
+   npm prune --omit=dev
+   ```
+
+5. **The service user, data directory and settings:**
+
+   ```bash
+   sudo useradd --system --home /var/lib/manqi --shell /usr/sbin/nologin manqi
+   sudo install -d -o manqi -g manqi -m 750 /var/lib/manqi
+   sudo install -d -m 750 -g manqi /etc/manqi
+   sudo install -m 640 -g manqi /dev/null /etc/manqi/manqi.env
+   sudoedit /etc/manqi/manqi.env
+   ```
+
+   with at least:
+
+   ```dotenv
+   MANQI_DATABASE_URL=postgres://manqi:YourDatabasePassword@localhost:5432/manqi
+   MANQI_PUBLIC_URL=https://manqi.example.com
+   MANQI_DATA_DIR=/var/lib/manqi
+   ```
+
+   `pg_dump` is found on `PATH`. To keep backups on another disk, add
+   `MANQI_BACKUP_DIR=/mnt/backup-disk/manqi`, create that folder owned by `manqi`, and add it to
+   `ReadWritePaths=` in the service file (the service may write only to listed folders).
+6. **The service:**
+
+   ```bash
+   sudo cp /opt/manqi/deploy/manqi.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now manqi
+   systemctl status manqi
+   journalctl -u manqi -f
+   ```
+
+   ManQI listens on port 3000 (`MANQI_PORT`). Open it in the firewall only for your HTTPS proxy,
+   or for the users if ManQI does HTTPS itself.
+7. Continue with [First sign-in](#first-sign-in).
+
+**Commands** (`create-admin`, `backup`, `migrate`) run as the service user with its settings:
+
+```bash
+cd /opt/manqi
+sudo -u manqi node --env-file=/etc/manqi/manqi.env src/server/cli.ts backup
+```
+
+## Install on Windows Server
+
+ManQI runs as the Windows service *ManQI*, with PostgreSQL 18 from its official installer on
+the same machine. Run every command in **PowerShell as Administrator**. The paths below are
+the ones `deploy/manqi-winsw.xml` expects; if you change them, change them there too.
+
+1. **PostgreSQL 18.** Download the Windows installer from
+   <https://www.postgresql.org/download/windows/> (built by EnterpriseDB) and run it. Keep the
+   defaults (port 5432, service `postgresql-x64-18`), choose a password for the `postgres`
+   superuser and write it down. *Stack Builder* is not needed.
+2. **A database for ManQI.** The tools are in `C:\Program Files\PostgreSQL\18\bin`, which the
+   installer does not add to `PATH`. Each command asks for the `postgres` password; the first one
+   also asks for the new `manqi` role's password (letters and digits):
+
+   ```powershell
+   $pg = "C:\Program Files\PostgreSQL\18\bin"
+   & "$pg\createuser.exe" -U postgres --pwprompt manqi
+   & "$pg\createdb.exe" -U postgres --owner=manqi --encoding=UTF8 --template=template0 manqi
+   ```
+
+3. **Node.js 26:** the Windows installer (`.msi`, x64) from <https://nodejs.org/>, with the
+   default options. It installs to `C:\Program Files\nodejs`, which the service file uses. Also
+   install **Git for Windows** from <https://git-scm.com/download/win>. Open a new PowerShell
+   window afterwards so both are on `PATH`.
+4. **ManQI in `C:\ManQI\app`:**
+
+   ```powershell
+   New-Item -ItemType Directory -Force C:\ManQI\data
+   git clone https://github.com/flashmood69/manqi.git C:\ManQI\app
+   Set-Location C:\ManQI\app
+   git checkout <version tag>
+   npm ci
+   npm run build:web
+   npm prune --omit=dev
+   ```
+
+5. **Settings** in `C:\ManQI\manqi.env` (one `NAME=value` per line, no quotes), readable only by
+   administrators and the service:
+
+   ```dotenv
+   MANQI_DATABASE_URL=postgres://manqi:YourDatabasePassword@localhost:5432/manqi
+   MANQI_PUBLIC_URL=https://manqi.example.com
+   MANQI_DATA_DIR=C:\ManQI\data
+   MANQI_PG_DUMP=C:\Program Files\PostgreSQL\18\bin\pg_dump.exe
+   ```
+
+   ```powershell
+   notepad C:\ManQI\manqi.env
+   icacls C:\ManQI\manqi.env /inheritance:r /grant:r "Administrators:F" "SYSTEM:R"
+   ```
+
+   `MANQI_PG_DUMP` is required here because `pg_dump` is not on `PATH`. To keep backups on
+   another disk, add e.g. `MANQI_BACKUP_DIR=D:\ManQI-backups`.
+6. **The service** with WinSW (MIT licensed): download `WinSW-x64.exe` from
+   <https://github.com/winsw/winsw/releases> (version 2.12 or newer), then:
+
+   ```powershell
+   Copy-Item "$env:USERPROFILE\Downloads\WinSW-x64.exe" C:\ManQI\manqi.exe
+   Copy-Item C:\ManQI\app\deploy\manqi-winsw.xml C:\ManQI\manqi.xml
+   Set-Location C:\ManQI
+   .\manqi.exe install
+   .\manqi.exe start
+   .\manqi.exe status
+   ```
+
+   The service runs as *Local System*, starts automatically after PostgreSQL, and restarts
+   after a crash. Its log (JSON lines) is `C:\ManQI\manqi.out.log`.
+7. **Firewall.** Open port 3000 (`MANQI_PORT`) only if users reach ManQI directly; with IIS in
+   front (see [HTTPS](#https)), open 443 for IIS instead. For MQTT sensors, open 1883 (or 8883
+   with TLS) to the gateways' network:
+
+   ```powershell
+   New-NetFirewallRule -DisplayName "ManQI" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow
+   ```
+
+8. Continue with [First sign-in](#first-sign-in).
+
+**Commands** (`create-admin`, `backup`, `migrate`) use the same settings file:
+
+```powershell
+Set-Location C:\ManQI\app
+node --env-file=C:\ManQI\manqi.env src\server\cli.ts backup
+```
+
+## First sign-in
+
+On an empty database ManQI writes a one-time setup token to its log, in a warning that starts
+with `First-run setup:`:
+
+| Install | Where to find it |
+|---|---|
+| Docker | `docker compose logs manqi` |
+| Linux | `journalctl -u manqi` |
+| Windows | `C:\ManQI\manqi.out.log` |
+
+Open `MANQI_PUBLIC_URL/setup`, enter the token, your name, email and a password of at least 12
+characters. You are signed in as the first administrator. The token changes at every restart
+and stops working once the first account exists.
+
+Instead, or when no administrator can sign in any more, create an administrator from the
+command line (see *Commands* in each install section). It prints a temporary password that
+must be changed at first sign-in:
+
+```bash
+node src/server/cli.ts create-admin --email admin@example.com --name "Plant Admin"
+```
+
+Then, as administrator: create the sites (*Admin → Sites*), the users, and look at
+*Admin → System*: it shows the version, the database, the jobs and whether backups work.
+
+## HTTPS
+
+Run ManQI over HTTPS on every real installation: phones need it for the camera, the installed
+app and push notifications, and passwords must not travel in clear text. Two ways:
+
+**A reverse proxy (recommended).** The proxy holds the certificate and forwards to ManQI on
+port 3000 over the local network. Use the one you already run:
+
+- **Caddy** gets and renews certificates by itself:
+
+  ```caddy
+  manqi.example.com {
+  	reverse_proxy 127.0.0.1:3000
+  }
+  ```
+
+- **nginx:**
+
+  ```nginx
+  server {
+      listen 443 ssl;
+      http2 on;
+      server_name manqi.example.com;
+      ssl_certificate     /etc/ssl/manqi.example.com/fullchain.pem;
+      ssl_certificate_key /etc/ssl/manqi.example.com/privkey.pem;
+      # Files up to 10 MB are uploaded (photos, documents).
+      client_max_body_size 12m;
+
+      location / {
+          proxy_pass http://127.0.0.1:3000;
+          proxy_set_header Host              $host;
+          proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+      }
+  }
+  ```
+
+- **IIS** on Windows Server: install *URL Rewrite* and *Application Request Routing*, enable
+  the proxy as described under [IIS](#iis-url-rewrite--application-request-routing), create a
+  site with the HTTPS binding for `manqi.example.com`, and add one rewrite rule that sends every
+  path to `http://localhost:3000/{R:1}`. Turn response buffering off for `/api/v1/events`
+  ([Real-time updates](#real-time-updates-behind-a-reverse-proxy)).
+
+With any proxy:
+
+- set `MANQI_PUBLIC_URL` to the `https://` address;
+- set `MANQI_TRUST_PROXY` to the address ManQI sees the proxy's requests come from (`127.0.0.1`
+  for a proxy on the same machine; for Docker, the gateway of the `manqi_default` network, shown
+  by `docker network inspect manqi_default`), so the login and portal rate limits see real
+  clients;
+- allow request bodies of at least 12 MB (ManQI takes files up to 10 MB), and leave
+  `/api/v1/events` unbuffered;
+- keep port 3000 closed to everything but the proxy.
+
+**Built-in HTTPS.** Set `MANQI_TLS_CERT_FILE` and `MANQI_TLS_KEY_FILE` to PEM files the service
+can read (certificate chain and private key), and `MANQI_PUBLIC_URL` to the `https://` address
+with its port (e.g. `https://manqi.example.com:3000`, or `MANQI_PORT=443` where the service may
+use it). The embedded MQTT broker then uses TLS too, on port 8883. ManQI reads the files at
+start-up only: **restart it after each certificate renewal**.
+
+## Using an existing PostgreSQL server
+
+ManQI can use a PostgreSQL 18 (or newer) server that IT already runs, on another machine or as
+a managed service (Azure, AWS and Google Cloud are expected to work but are not tested).
+
+- **What to ask IT for:** one database, owned by a role ManQI logs in with. No superuser, no
+  extensions, no other databases. On the server:
+
+  ```sql
+  CREATE ROLE manqi LOGIN PASSWORD 'letters-and-digits';
+  CREATE DATABASE manqi OWNER manqi ENCODING 'UTF8' TEMPLATE template0;
+  ```
+
+- **Connection:** `MANQI_DATABASE_URL=postgres://manqi:password@db.example.com:5432/manqi?sslmode=require`.
+  Use `sslmode=require` (or `verify-full`) for every server that is not on the same machine.
+  ManQI opens up to 12 connections: a pool of 10, one for live updates and one for a
+  running backup.
+- **Backups:** ManQI's daily backup needs `pg_dump` of the server's major version or newer on
+  the ManQI machine (`MANQI_PG_DUMP` on Windows). If the server is already backed up by IT,
+  you may turn ManQI's backups off (*Admin → System → Backup settings*); then make sure IT's
+  backups cover this database, and copy `MANQI_DATA_DIR/files` yourself.
+- **With Docker,** keep `compose.yaml` as it is. Put the URL in `compose.override.yaml`, which
+  overrides it, and start only ManQI with `docker compose up -d --build --no-deps manqi` (the
+  `postgres` service is then never started):
+
+  ```yaml
+  services:
+    manqi:
+      environment:
+        MANQI_DATABASE_URL: postgres://manqi:password@db.example.com:5432/manqi?sslmode=require
+      depends_on: !reset []
+  ```
+
+## Backups
+
+**What ManQI does by itself.** Every day at 02:00 server time, ManQI saves the database with
+`pg_dump` into `MANQI_BACKUP_DIR` (default `MANQI_DATA_DIR/backups`) and keeps the last 7. It
+also saves one before every database upgrade. Admins change the time, the number kept, the free
+space always left on the disk, or turn it off, under *Admin → System* (DECISIONS B-100).
+
+- **Files** are named `manqi-<UTC time>Z.dump` (e.g. `manqi-20261219T020000123Z.dump`).
+  ManQI never touches other files in the folder. Older backups are removed only after a new one
+  succeeds.
+- **Low disk space:** a backup that would leave less free space than *Always keep free*
+  (default 2 GB) is skipped, and old backups are never deleted to make room.
+- **When a backup fails or is skipped,** every admin gets a notification, *Admin → System*
+  shows the reason, and the `backup` check of `/health/ready` reports `error`. That check also
+  turns `error` when there is no backup younger than 26 hours. It never marks ManQI "not
+  ready".
+- **Now:** *Back up now* on the System page, or the `backup` command (see *Commands* in your
+  install section).
+
+**What you must do: copy them off the machine.** A backup on the same disk does not survive a
+failed disk, a lost VM or ransomware. Copy every day, to another machine or storage:
+
+- the backups (`MANQI_BACKUP_DIR`), and
+- the uploaded files (`MANQI_DATA_DIR/files`). Backups hold the database only; photos and
+  documents exist only in this folder.
+
+Use whatever IT already uses (Windows Server Backup, robocopy to a share, rsync, the backup
+agent of the virtualization host). With Docker the folders are inside the volumes, e.g.
+`/var/lib/docker/volumes/manqi_manqi-data/_data` on Linux, or copy them out with
+`docker compose cp manqi:/data ./manqi-data-copy`.
+
+With these copies ManQI meets a recovery point of 24 hours and a recovery time of 4 hours
+(PRD NFR-14). For less data loss, run the backup more often from the scheduler of the
+operating system with the `backup` command, or use the PostgreSQL server's own continuous
+archiving.
+
+## Restoring a backup
+
+A backup is restored into a new, empty database. The steps keep the current database under
+another name until you have checked the result. They are the same commands that ManQI's
+automated restore test runs (`npm run test:restore`).
+
+**Restore the right files too.** If the uploaded files were lost as well, put back
+`MANQI_DATA_DIR/files` from the copy taken **after** the backup you restore (files newer than the
+database do no harm; files older than it leave photos missing).
+
+### Native (Linux and Windows)
+
+Linux commands; on Windows run the same programs from `C:\Program Files\PostgreSQL\18\bin`
+(e.g. `& "$pg\psql.exe" -U postgres …`) and stop the service with `C:\ManQI\manqi.exe stop`.
+
+1. **Stop ManQI:** `sudo systemctl stop manqi`.
+2. **Keep the current database aside and create an empty one** (as the `postgres` superuser):
+
+   ```bash
+   sudo -u postgres psql -c "ALTER DATABASE manqi RENAME TO manqi_before_restore"
+   sudo -u postgres createdb --owner=manqi --encoding=UTF8 --template=template0 manqi
+   ```
+
+3. **Restore** as the `manqi` role, so it owns everything (asks for its password):
+
+   ```bash
+   pg_restore --host=localhost --username=manqi --dbname=manqi \
+     --no-owner --no-privileges --single-transaction --exit-on-error \
+     /var/lib/manqi/backups/manqi-20261219T020000123Z.dump
+   ```
+
+   `--single-transaction` means it either restores everything or nothing.
+4. **Start ManQI** (`sudo systemctl start manqi`), sign in, and check *Admin → System* and a few
+   recent work orders. A backup from an older version is upgraded at start-up, as in an upgrade.
+5. **When all is well,** remove the old database:
+   `sudo -u postgres dropdb manqi_before_restore`. To go back instead, stop ManQI, drop `manqi`
+   and rename `manqi_before_restore` back to `manqi`.
+
+### Docker
+
+Replace `manqi` after `-U` with your `POSTGRES_USER` if you changed it, and the file name with
+the backup you restore (`docker compose exec manqi ls /data/backups` lists them):
+
+```bash
+docker compose stop manqi
+docker compose cp manqi:/data/backups/manqi-20261219T020000123Z.dump ./restore.dump
+docker compose cp ./restore.dump postgres:/tmp/restore.dump
+docker compose exec postgres psql -U manqi -d postgres -c "ALTER DATABASE manqi RENAME TO manqi_before_restore"
+docker compose exec postgres createdb -U manqi --encoding=UTF8 --template=template0 manqi
+docker compose exec postgres pg_restore -U manqi -d manqi --no-owner --no-privileges --single-transaction --exit-on-error /tmp/restore.dump
+docker compose exec postgres rm /tmp/restore.dump
+docker compose start manqi
+```
+
+Check as in step 4 above, then remove the old database with
+`docker compose exec postgres dropdb -U manqi manqi_before_restore`.
+
+### On another machine
+
+To move ManQI, or to test a restore without touching production: install ManQI on the new
+machine as above but do not start it, create the empty database, restore the backup as in
+step 3, copy `MANQI_DATA_DIR/files`, then start ManQI there. Use the same `MANQI_PUBLIC_URL`
+for a move (printed labels contain it). Push subscriptions and the label secret are in the
+database, so labels and push keep working.
+
+## Full export
+
+A full export is the whole instance in open formats, readable without ManQI (PRD PLT-02,
+DECISIONS B-10): the database as SQL text plus the uploaded files. Single lists and reports are
+exported as CSV and JSON in the app.
+
+**Export** (native; the files folder is copied as it is):
+
+```bash
+pg_dump --host=localhost --username=manqi --dbname=manqi \
+  --format=plain --no-owner --no-privileges --file=manqi-export.sql
+cp -r /var/lib/manqi/files ./manqi-export-files
+```
+
+With Docker:
+
+```bash
+docker compose exec postgres pg_dump -U manqi -d manqi --format=plain --no-owner --no-privileges --file=/tmp/manqi-export.sql
+docker compose cp postgres:/tmp/manqi-export.sql ./manqi-export.sql
+docker compose exec postgres rm /tmp/manqi-export.sql
+docker compose cp manqi:/data/files ./manqi-export-files
+```
+
+**Restore an export** into an empty database (created as in *Restoring a backup*), then copy the
+files folder to `MANQI_DATA_DIR/files` and start ManQI:
+
+```bash
+psql --host=localhost --username=manqi --dbname=manqi \
+  --set=ON_ERROR_STOP=1 --single-transaction --file=manqi-export.sql
+```
+
+The SQL file contains the passwords' hashes, API keys' hashes, the label secret and the push
+keys: store it like a backup.
+
+## Upgrading
+
+1. **Read the release notes** of the new version, for anything to do before or after.
+2. **Make sure a recent backup exists** and its copy is off the machine (*Admin → System*). When
+   the new version changes the database, ManQI also saves a backup by itself just before
+   changing it (`Saved the backup before the database migrations` in the log); if that backup
+   fails, ManQI stops without changing anything and says why.
+3. **Install the new version:**
+
+   | Install | Commands |
+   |---|---|
+   | Docker | `git fetch --tags`, `git checkout <new tag>`, `docker compose up -d --build` |
+   | Linux | `sudo systemctl stop manqi`, then in `/opt/manqi`: `git fetch --tags`, `git checkout <new tag>`, `npm ci`, `npm run build:web`, `npm prune --omit=dev`, then `sudo systemctl start manqi` |
+   | Windows | `C:\ManQI\manqi.exe stop`, then in `C:\ManQI\app`: `git fetch --tags`, `git checkout <new tag>`, `npm ci`, `npm run build:web`, `npm prune --omit=dev`, then `C:\ManQI\manqi.exe start` |
+
+4. **Check** the log (`Applied database migrations` lists what changed), *Admin → System*
+   (version, no pending migrations) and `/health/ready`. Open ManQI once on each phone: the
+   installed app updates itself.
+
+**Going back.** A version cannot run on a database that a newer version has changed. To go
+back: stop ManQI, install the previous tag as above, [restore](#restoring-a-backup) the backup
+saved just before the upgrade, and start ManQI. Work entered since the upgrade is lost.
+
+**Upgrading by hand.** With `MANQI_AUTO_MIGRATE=false`, ManQI refuses to start while the
+database needs changes. Then run the `backup` command, then `migrate`, then start ManQI.
+
+**PostgreSQL itself** is upgraded independently (e.g. 18 to 19) with PostgreSQL's own tools.
+Afterwards install the matching client tools on the ManQI machine, or the System page reports
+`pg_dump` as too old.
+
+## Troubleshooting
+
+First look at the log (*First sign-in* lists where it is) and at `/health/ready`:
+
+```bash
+curl -s http://localhost:3000/health/ready
+```
+
+It answers `ready` or `not_ready` with one entry per check: `database`, `data_dir`,
+`scheduler`, `mqtt` and `backup`. Only `database`, `data_dir`, `scheduler` and `mqtt` make
+ManQI "not ready"; `backup` and the free space are reported only. The reasons are in the log.
+*Admin → System* shows the same, in more detail.
+
+| Symptom | Cause and fix |
+|---|---|
+| `Invalid ManQI configuration:` and a list, then exit | A setting is missing or wrong. Each line names the variable and the rule; fix the settings file and start again. |
+| `Start-up failed:` with `ECONNREFUSED`, `password authentication failed` or `does not exist` | ManQI cannot reach the database: check `MANQI_DATABASE_URL` (host, port, role, password, database name), that PostgreSQL runs, and `pg_hba.conf` on a remote server. |
+| `The backup before the database migrations failed: …` | An upgrade needs a backup first and it could not be taken (`pg_dump` missing, too old, no disk space, …). Fix the reason given. Or set `MANQI_AUTO_MIGRATE=false`, take a backup another way, run `migrate`, and start again. |
+| `The database has pending migrations … MANQI_AUTO_MIGRATE is false` | Run the `backup` command, then `migrate`, then start ManQI. |
+| `pg_dump not found or not working` | Install the PostgreSQL client tools, or set `MANQI_PG_DUMP` to the full path of `pg_dump` (always needed on Windows). |
+| `pg_dump 17 is older than the PostgreSQL 18 server` | Install the client tools of the server's version or newer, and point `MANQI_PG_DUMP` at them. |
+| `not enough free space: needs …, has …` | The backup was skipped. Free space on the backup disk, move `MANQI_BACKUP_DIR` to a larger one, or lower *Always keep free*. Old backups are never deleted to make room. |
+| `data_dir` is `error` (ManQI not ready) | `MANQI_DATA_DIR` is missing or not writable by the service user. |
+| `scheduler` is `error` | Background jobs never started; restart ManQI and read the log of the start-up. |
+| `mqtt` is `error` | The embedded broker could not open its port (another program uses 1883?), or the external broker is unreachable. See [MQTT](#connecting-sensors-over-mqtt), or set `MANQI_MQTT_MODE=off` if you use no sensors over MQTT. |
+| `MANQI_PUBLIC_URL is not set; using http://localhost:3000` warning, wrong links in QR codes or push | Set `MANQI_PUBLIC_URL` to the address users open. |
+| Phones cannot scan, install the app or turn push on | ManQI is not served over HTTPS (see [HTTPS](#https)). |
+| `Web Push is off` | Set `MANQI_PUSH_CONTACT`, or use an `https://` `MANQI_PUBLIC_URL` ([Push](#push-notifications)). |
+| "Too many sign-in attempts" or "Too many reports from this connection" for everyone | Behind a proxy without `MANQI_TRUST_PROXY`, all clients look like one. Set it to the proxy's address. |
+| Pages do not update by themselves behind a proxy | The proxy buffers `/api/v1/events` ([Real-time updates](#real-time-updates-behind-a-reverse-proxy)). |
+| Uploads fail with `413` | The proxy's upload limit is too low; allow at least 12 MB (ManQI's limit is 10 MB per file). |
+| No administrator can sign in | Run `create-admin` (see [First sign-in](#first-sign-in)). |
+| Windows: `npm` "cannot be loaded because running scripts is disabled" | Use `npm.cmd` instead of `npm`, or allow local scripts with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. |
+| Windows: the service stops at once | Run it in the foreground to see why: `Set-Location C:\ManQI\app; node --env-file=C:\ManQI\manqi.env src\server\main.ts`. |
 
 ## Publishing the request portal
 
@@ -304,7 +897,7 @@ ManQI takes sensor readings over REST and MQTT; the formats are in [contracts/io
 
 - **TLS.** With `MANQI_TLS_CERT_FILE` and `MANQI_TLS_KEY_FILE` set, the embedded broker listens **only with TLS**, on 8883 (`MANQI_MQTTS_PORT`); the plain port stays closed, because API keys are MQTT passwords. Without certificates, keep port 1883 inside the plant network (or behind a proxy that terminates TLS). With Docker Compose, publish the port you use (`MANQI_MQTT_HOST_PORT`, default 1883).
 - **Firewall.** Open the MQTT port only to the networks where gateways are.
-- **Is it working?** `/health/ready` reports `mqtt: error` while the embedded broker is not listening or the external broker is unreachable. *Admin → API keys → Ingest report* shows what each key's devices sent and why readings were refused; the external broker's report is kept under the name `external` (shown by the admin page in M14). Reports start empty after a restart.
+- **Is it working?** `/health/ready` reports `mqtt: error` while the embedded broker is not listening or the external broker is unreachable. *Admin → API keys → Ingest report* shows what each key's devices sent and why readings were refused; the external broker's report is kept under the name `external` but is not shown in the app yet. Reports start empty after a restart.
 - **Testing a gateway setup.** `npm run simulate -- --url https://manqi.example.com --key mq_… --mqtt mqtt://manqi.example.com:1883 --assets PUMP-03:pressure,temperature` sends a reading per sensor every minute, alternately over REST and MQTT, and prints what ManQI answered (REST) or published (MQTT). Configure the assets and sensors first, in the key's sites; refused readings appear in the key's *Ingest report*. Without `--mqtt` it uses REST only; `--count 10 --interval 5` sends ten rounds five seconds apart. The key is never printed.
 - **QoS.** Use QoS 1 for readings that must not be lost: ManQI acknowledges a message only after storing it, and asks for it again (by reconnecting) when storing failed. With the external broker, its persistent session keeps QoS 1 messages while ManQI restarts.
 

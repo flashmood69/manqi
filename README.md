@@ -91,7 +91,7 @@ With Compose: `docker compose exec manqi node src/server/cli.ts create-admin --e
 ## Other ways to run it
 
 - **Without Docker for the app:** `npm run build:web`, then `npm start` serves the built app on port 3000 (PostgreSQL from `MANQI_DATABASE_URL`).
-- **As a service:** a systemd unit ([deploy/manqi.service](deploy/manqi.service)) and a Windows service definition for WinSW ([deploy/manqi-winsw.xml](deploy/manqi-winsw.xml)); each file starts with install steps. A full operations guide follows in milestone M14.
+- **As a service:** a systemd unit ([deploy/manqi.service](deploy/manqi.service)) and a Windows service definition for WinSW ([deploy/manqi-winsw.xml](deploy/manqi-winsw.xml)); the full steps are in [docs/OPERATIONS.md](docs/OPERATIONS.md).
 - **Command line:** `npm run manqi -- migrate` applies database migrations by hand (useful with `MANQI_AUTO_MIGRATE=false`).
 
 ## Documentation
@@ -102,7 +102,7 @@ With Compose: `docker compose exec manqi node src/server/cli.ts create-admin --e
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How ManQI is built: stack, database rules, API conventions, deployment, testing |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture and product decisions with their reasons |
 | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Milestones and tasks |
-| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Running ManQI (draft): publishing the request portal behind a reverse proxy |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Running ManQI: install (Docker, Linux, Windows Server), HTTPS, backups and restore, full export, upgrades, troubleshooting, and the features that need IT (request portal, push, MQTT) |
 | [CLAUDE.md](CLAUDE.md) | Working rules for contributors and coding agents |
 
 ## Contributing

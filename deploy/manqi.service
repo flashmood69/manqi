@@ -1,7 +1,8 @@
 # ManQI as a systemd service on Linux (ARCHITECTURE §14, native mode).
 #
 # Assumed layout (adjust the paths below if yours differ):
-#   /opt/manqi              the ManQI release: `npm ci --omit=dev && npm run build:web` done
+#   /opt/manqi              the ManQI release: `npm ci && npm run build:web && npm prune --omit=dev`
+#                           done (docs/OPERATIONS.md, "Install on Linux")
 #   /etc/manqi/manqi.env    settings (see .env.example); MANQI_DATA_DIR=/var/lib/manqi
 #   /var/lib/manqi          uploaded files and backups, owned by the `manqi` user
 #

@@ -47,6 +47,11 @@ services:
       MANQI_DATABASE_URL: postgres://${POSTGRES_USER:-manqi}:${POSTGRES_PASSWORD:-manqi-dev-password}@postgres:5432/${POSTGRES_DB:-manqi}
       MANQI_PUBLIC_URL: ${MANQI_PUBLIC_URL:-}
       MANQI_PORTAL_URL: ${MANQI_PORTAL_URL:-}
+      MANQI_TRUST_PROXY: ${MANQI_TRUST_PROXY:-}
+      MANQI_PUSH_CONTACT: ${MANQI_PUSH_CONTACT:-}
+      MANQI_INSTALLATION_NAME: ${MANQI_INSTALLATION_NAME:-}
+      # A path inside the container; mount a volume or host folder there (OPERATIONS.md).
+      MANQI_BACKUP_DIR: ${MANQI_BACKUP_DIR:-}
       MANQI_LOG_LEVEL: ${MANQI_LOG_LEVEL:-info}
       # The embedded MQTT broker (DECISIONS B-91); "external" also needs MANQI_MQTT_URL.
       MANQI_MQTT_MODE: ${MANQI_MQTT_MODE:-embedded}

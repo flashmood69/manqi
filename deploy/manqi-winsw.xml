@@ -2,8 +2,9 @@
   ManQI as a Windows service with WinSW (https://github.com/winsw/winsw, MIT), ARCHITECTURE §14.
 
   Assumed layout (adjust the paths below if yours differ):
-    C:\ManQI\app          the ManQI release, with production dependencies installed (npm ci,
-                          omitting dev dependencies) and the SPA built (npm run build:web)
+    C:\ManQI\app          the ManQI release, built and trimmed: npm ci, npm run build:web,
+                          npm prune omitting dev dependencies (docs/OPERATIONS.md,
+                          "Install on Windows Server")
     C:\ManQI\manqi.env    settings (see .env.example), e.g. MANQI_DATA_DIR=C:\ManQI\data
     C:\ManQI\data         uploaded files and backups
     PostgreSQL 18 from the official Windows installer (service "postgresql-x64-18"),
