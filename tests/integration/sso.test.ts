@@ -7,14 +7,7 @@ import { hashPassword } from '../../src/server/modules/auth/service.ts';
 import { insertSite, insertUser } from '../factories.ts';
 import { SAME_ORIGIN, type SignedIn, signedIn } from '../helpers/session.ts';
 import { createTestApp, type TestApp } from '../helpers/testApp.ts';
-import {
-  CLIENT_ID,
-  CLIENT_SECRET,
-  type MockProvider,
-  startMockProvider,
-} from './oidc-provider.ts';
-
-type LogLine = Record<string, unknown> & { msg: string };
+import { CLIENT_ID, CLIENT_SECRET, type MockProvider, startMockProvider } from './oidc-provider.ts';
 
 const PUBLIC_URL = 'http://localhost:3000';
 const REDIRECT_URI = `${PUBLIC_URL}/api/v1/auth/oidc/callback`;

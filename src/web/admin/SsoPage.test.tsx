@@ -28,10 +28,7 @@ function settings(overrides: Partial<OidcSettingsResponse> = {}): OidcSettingsRe
   };
 }
 
-function ssoServer(
-  initial = settings(),
-  onRequest?: (req: FakeRequest) => Response | undefined,
-) {
+function ssoServer(initial = settings(), onRequest?: (req: FakeRequest) => Response | undefined) {
   let state = initial;
   return fakeServer('admin', (req) => {
     const custom = onRequest?.(req);
@@ -115,9 +112,7 @@ describe('Admin › Single sign-on', () => {
     const form = await screen.findByRole('form', { name: 'Single sign-on' });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await screen.findByText('Single sign-on settings saved.');
-    expect(requests.filter((r) => r.method === 'PUT')[0]?.body).not.toHaveProperty(
-      'client_secret',
-    );
+    expect(requests.filter((r) => r.method === 'PUT')[0]?.body).not.toHaveProperty('client_secret');
     fireEvent.click(within(form).getByLabelText('Remove the stored secret'));
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await vi.waitFor(() => expect(requests.filter((r) => r.method === 'PUT')).toHaveLength(2));

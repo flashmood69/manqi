@@ -13,3 +13,6 @@ d9274c04cc93df92151b93ff97b21e483b0aa518:src/web/push/client.test.ts:generic-api
 d9274c04cc93df92151b93ff97b21e483b0aa518:src/web/push/fake-browser.ts:generic-api-key:12
 d9274c04cc93df92151b93ff97b21e483b0aa518:tests/factories.ts:generic-api-key:533
 d9274c04cc93df92151b93ff97b21e483b0aa518:tests/integration/push.test.ts:generic-api-key:16
+# The words "RS256-signed" after "tokens," in prose about the mock OIDC provider (M15), not a key.
+063996f51e549e0a8d2c4033a5ef0d4a062c7c7e:docs/ARCHITECTURE.md:generic-api-key:420
+063996f51e549e0a8d2c4033a5ef0d4a062c7c7e:tests/integration/oidc-provider.ts:generic-api-key:2

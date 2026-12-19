@@ -46,9 +46,7 @@ export function LoginPage() {
   const next = safeNext(params.get('next'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(() =>
-    ssoErrorMessage(params.get('sso_error')),
-  );
+  const [error, setError] = useState<string | null>(() => ssoErrorMessage(params.get('sso_error')));
   const [submitting, setSubmitting] = useState(false);
   const [sso, setSso] = useState<OidcLoginInfo | null>(null);
   const ssoQuery = next === '/' ? '' : `?next=${encodeURIComponent(next)}`;

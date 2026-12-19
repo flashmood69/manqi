@@ -140,11 +140,7 @@ export async function saveOidcSettings(
     const after: OidcSettings = {
       ...values,
       client_secret:
-        secretInput === undefined
-          ? before.client_secret
-          : secretInput === null
-            ? ''
-            : secretInput,
+        secretInput === undefined ? before.client_secret : secretInput === null ? '' : secretInput,
     };
     if (isDeepStrictEqual(before, after)) return settingsResponse(before, ctx.publicUrl);
     const value = JSON.stringify(after);
@@ -190,9 +186,7 @@ function discover(
   clientId: string,
   clientSecret: string,
 ): Promise<oidc.Configuration> {
-  const execute: Array<(config: oidc.Configuration) => void> = [
-    oidc.enableNonRepudiationChecks,
-  ];
+  const execute: Array<(config: oidc.Configuration) => void> = [oidc.enableNonRepudiationChecks];
   if (insecureAllowed(issuer)) execute.push(oidc.allowInsecureRequests);
   return oidc.discovery(
     new URL(issuer),
