@@ -268,11 +268,11 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 ## M14 — Backups and operations
 
-**PRD:** PLT-02, PLT-05, NFR-07, NFR-14. **Decisions:** A-19, B-10.
+**PRD:** PLT-02, PLT-05, NFR-07, NFR-14. **Decisions:** A-19, B-10, B-100.
 
-- [ ] `backup.daily` job + `manqi backup` command (`pg_dump --format=custom`, retention, `pg_dump` version check); pre-migration backup at start-up; backup status in `/health/ready`.
+- [ ] `backup.daily` job + `manqi backup` command (`pg_dump --format=custom`, retention, `pg_dump` version check); `MANQI_BACKUP_DIR`; free-space pre-flight check and temporary file (B-100 points 2–4); pre-migration backup at start-up; `backup` check in `/health/ready` (reported only); `backup_failed` notification to Admins (B-100).
 - [ ] CI job: seed database → `pg_dump` → restore into an empty database → smoke tests and row-count/file-checksum comparison (PLT-02).
-- [ ] Admin page: version, migration level, PostgreSQL version, data-dir usage, last backup, job status, MQTT status.
+- [ ] Admin page: version, migration level, PostgreSQL version, data-dir usage, last backup, job status, MQTT status; *Backups* section with the four backup settings, *Back up now*, backup directory and free space, kept backups (B-100 points 1, 5, 7).
 - [ ] Operations guide `docs/OPERATIONS.md`: install (Docker Compose, Linux, Windows with the PostgreSQL installer), TLS options, upgrade, backup/restore with `pg_restore`, full export, using an existing PostgreSQL server, troubleshooting.
 
 **Done when:** the backup/restore CI job is green; a restore from an automatic backup is demonstrated.
