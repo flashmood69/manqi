@@ -18,7 +18,6 @@ import {
   TableRow,
 } from '../../components/ui/table.tsx';
 import { ApiError, api } from '../../lib/api.ts';
-import { formatDay } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
 import { nextDueText, PM_KEY, recurrenceText } from './common.tsx';
 import { PmScheduleDialog } from './PmScheduleDialog.tsx';

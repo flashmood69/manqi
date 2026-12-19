@@ -197,7 +197,7 @@ describe('Asset sensors panel › meter readings (B-99)', () => {
   });
 
   test('a technician enters a counter reading; gauges have no such action', async () => {
-    const requests = serve('technician', [HOURS, TEMP], (req) =>
+    const requests = serve('technician', [HOURS, TEMP], (_req) =>
       json({ ...HOURS, last_value: 1400 }),
     );
     renderApp(`/assets/${PRESS.id}`);
