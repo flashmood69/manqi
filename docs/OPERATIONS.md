@@ -647,7 +647,8 @@ ManQI "not ready"; `backup` and the free space are reported only. The reasons ar
 | Pages do not update by themselves behind a proxy | The proxy buffers `/api/v1/events` ([Real-time updates](#real-time-updates-behind-a-reverse-proxy)). |
 | Uploads fail with `413` | The proxy's upload limit is too low; allow at least 12 MB (ManQI's limit is 10 MB per file). |
 | No administrator can sign in | Run `create-admin` (see [First sign-in](#first-sign-in)). |
-| "Single sign-on is not available right now" | The provider cannot be reached or its issuer URL is wrong: use *Test discovery* on *Admin → Single sign-on*; the server log says why (`SSO provider not reachable`). Users can still sign in with a password. |
+| "Single sign-on is not available right now" | ManQI's server cannot reach the provider, or its issuer URL is wrong: use *Test discovery* on *Admin → Single sign-on*; the server log says why (`SSO provider not reachable`). Users can still sign in with a password. |
+| *Sign in with …* leads to a browser error page | The provider is down or cannot be reached from the users' devices (ManQI may still have its details cached and does not check before sending the browser there). Users go back and sign in with a password; check the provider, and the network path from the devices to it. |
 | "Single sign-on did not work" | The sign-in was refused by a check (redirect URI, client secret, token issuer, audience, clock, signature). The server log line `SSO sign-in failed` gives the reason. Check that the redirect URI at the provider is exactly the one shown in ManQI, and that the server clock is right. |
 | SSO users are told their email is not verified (Entra ID) | Turn on *Trust email addresses without "email_verified"*. |
 | SSO users are told there is no email address | The provider sends no `email` claim: in Entra ID add the optional ID-token claim `email` and give users an email address. |

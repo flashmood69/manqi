@@ -285,7 +285,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 **PRD:** IAM-05. **Decisions:** A-12. Skip without impact if the product owner defers it.
 
 - [x] Add `openid-client` (decision A-12 already approves it); admin config for one provider; login button; match by email; optional auto-provision with default role; local admin login always kept. (Rules: DECISIONS B-103; migration `0024_oidc`.)
-- [ ] Tests against a mock OIDC provider; manual test with Entra ID or Keycloak. (Mock-provider tests done: `tests/integration/sso.test.ts`. Manual run with Keycloak (`compose.keycloak.yaml`, `docs/dev/oidc-keycloak.md`) or Entra ID still to be done by the developer.)
+- [x] Tests against a mock OIDC provider; manual test with Entra ID or Keycloak. (Mock-provider tests: `tests/integration/sso.test.ts`. Manual run 2026-12-19 with Keycloak 26.0 (`compose.keycloak.yaml`, `docs/dev/oidc-keycloak.md`), all 12 steps: 11 as written; step 9 showed that a provider going down while its discovery is cached leads to the browser's error page, so B-103 point 9 and the docs were clarified. Entra ID not tested.)
 
 ---
 

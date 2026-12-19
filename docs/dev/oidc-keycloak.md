@@ -95,8 +95,15 @@ not sign you out of Keycloak (B-103 point 8).
 8. **Unlink.** *Admin → Users* → *Unlink* on Tess → audit `user.sso_unlink`; her next SSO
    sign-in links again by email.
 9. **Provider down.** `docker compose -f compose.keycloak.yaml stop`. The sign-in page still
-   shows the button; clicking it returns "Single sign-on is not available right now", and the
-   local administrator can still sign in with a password. Start Keycloak again.
+   shows the button, and the local administrator can still sign in with a password. Clicking
+   the button:
+   - right after earlier sign-ins (ManQI has cached the provider's discovery for up to an
+     hour): the browser goes to Keycloak and shows its own connection-error page; go back to
+     the sign-in page;
+   - after restarting ManQI (empty cache): "Single sign-on is not available right now", and
+     the server log has `SSO provider not reachable`.
+
+   Start Keycloak again (`docker compose -f compose.keycloak.yaml start`).
 10. **Always ask for the password.** Turn on *Always ask for the provider password*: every SSO
     sign-in shows Keycloak's password page, even when you are still signed in there.
 11. **SSO off.** Turn off *Allow sign-in with this provider*: the button disappears and the
