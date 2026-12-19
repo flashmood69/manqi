@@ -79,6 +79,7 @@ async function main(): Promise<void> {
     databaseUrl: config.databaseUrl,
     dataDir: config.dataDir,
     backup,
+    timeZone: serverTimeZone,
     webDir: WEB_DIR,
     scheduler,
     logLevel: config.logLevel,

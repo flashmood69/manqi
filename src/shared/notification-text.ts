@@ -32,7 +32,7 @@ export function notificationPath(n: Pick<Notification, 'entity_type' | 'entity_i
       // The alert log (B-98); an alert has no page of its own.
       return '/alerts';
     case 'backup':
-      // The admin page, where the Backups section shows the last run (B-100 point 7).
-      return '/admin';
+      // The System page, whose Backups section shows the last run (B-100 point 7).
+      return '/admin/system';
   }
 }

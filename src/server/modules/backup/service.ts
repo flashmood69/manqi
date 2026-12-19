@@ -1,25 +1,28 @@
 // Automatic database backups (ARCHITECTURE §6.4, §12; PRD PLT-05, NFR-14; DECISIONS B-100,
 // B-101). One code path for the daily job, `manqi backup`, the pre-migration backup at start-up
-// and (next task) *Back up now*:
+// and the System page's *Back up now*:
 //
 //   pre-flight free-space check → `pg_dump --format=custom` into a temporary file → rename on
 //   success → retention (only now are older backups removed).
 //
 // The rules are pure (`shared/domain/backup.ts`); this module measures the disk, lists the
-// backup directory and runs `pg_dump`. The database password reaches `pg_dump` through
+// backup directory and runs `pg_dump`. It also serves the System page's *Backups* section:
+// its status, the `backup` setting and *Back up now* (B-100 points 1, 5, 7). The database password reaches `pg_dump` through
 // PGPASSWORD, never on its command line.
 
 import { execFile } from 'node:child_process';
 import { mkdir, readdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
-import { sql } from 'kysely';
+import { isDeepStrictEqual, promisify } from 'node:util';
+import { sql, type Transaction } from 'kysely';
 import {
   BACKUP_TEMP_SUFFIX,
   type BackupFile,
   type BackupReadiness,
   backupFileName,
   backupFiles,
+  backupNextRun,
+  backupOutcome,
   backupPreflight,
   backupReadiness,
   backupsToDelete,
@@ -29,14 +32,20 @@ import {
   pgDumpStatus,
   serverMajorVersion,
 } from '../../../shared/domain/backup.ts';
+import { AppError } from '../../../shared/errors.ts';
 import { newId } from '../../../shared/ids.ts';
+import type { SessionUser } from '../../../shared/schemas/auth.ts';
 import {
   BACKUP_SETTING_KEY,
+  type BackupFileInfo,
   type BackupSettings,
+  type BackupStatus,
   backupSettingsSchema,
   DEFAULT_BACKUP_SETTINGS,
 } from '../../../shared/schemas/backup.ts';
+import { audit, userActor } from '../../audit.ts';
 import type { Db } from '../../db/connection.ts';
+import type { Database } from '../../db/schema.ts';
 import { claimJob, errorMessage, finishJob } from '../../jobs/scheduler.ts';
 import { notify } from '../notifications/service.ts';
 
@@ -76,7 +85,7 @@ async function statfsFreeBytes(dir: string): Promise<number> {
 }
 
 /** The `backup` setting with the defaults for a missing row or missing fields (B-100 point 1). */
-export async function readBackupSettings(db: Db): Promise<BackupSettings> {
+export async function readBackupSettings(db: Db | Transaction<Database>): Promise<BackupSettings> {
   const row = await db
     .selectFrom('settings')
     .select('setting_value')
@@ -270,8 +279,8 @@ export async function backupRun(
   deps: BackupDeps,
   now: Date,
   log: BackupLogger,
+  runId: string = newId(),
 ): Promise<BackupResult> {
-  const runId = newId();
   const settings = await readBackupSettings(deps.db);
   try {
     const result = await takeBackup(deps, now, settings);
@@ -299,8 +308,40 @@ export type ManualBackup =
   | { status: 'running' };
 
 /**
- * A backup outside the schedule (`manqi backup`; *Back up now* next): claims the job's
- * `job_state` row unless a run is in progress, then records the result like the scheduler.
+ * Marks a backup outside the schedule as running in the job's `job_state` row; false while
+ * another run is in progress (B-100 point 5). In a transaction for *Back up now*, so the claim
+ * and its audit event commit together.
+ */
+export function claimBackup(db: Db | Transaction<Database>, at: Date): Promise<boolean> {
+  return claimJob(
+    db,
+    { name: BACKUP_JOB_NAME, runningTimeoutMs: BACKUP_RUNNING_TIMEOUT_MS },
+    at,
+    at,
+  );
+}
+
+/** The run after a claim: takes the backup and records the result like the scheduler. */
+export async function runClaimedBackup(
+  deps: BackupDeps,
+  startedAt: Date,
+  now: () => Date,
+  log: BackupLogger,
+  runId: string = newId(),
+): Promise<Exclude<ManualBackup, { status: 'running' }>> {
+  try {
+    const result = await backupRun(deps, startedAt, log, runId);
+    await finishJob(deps.db, BACKUP_JOB_NAME, now(), null);
+    return { status: 'succeeded', result };
+  } catch (err) {
+    await finishJob(deps.db, BACKUP_JOB_NAME, now(), err);
+    return { status: 'failed', error: errorMessage(err) };
+  }
+}
+
+/**
+ * A backup outside the schedule (`manqi backup`): claims the job's `job_state` row unless a
+ * run is in progress, then records the result like the scheduler.
  */
 export async function backupNow(
   deps: BackupDeps,
@@ -308,21 +349,8 @@ export async function backupNow(
   log: BackupLogger,
 ): Promise<ManualBackup> {
   const startedAt = now();
-  const claimed = await claimJob(
-    deps.db,
-    { name: BACKUP_JOB_NAME, runningTimeoutMs: BACKUP_RUNNING_TIMEOUT_MS },
-    startedAt,
-    startedAt,
-  );
-  if (!claimed) return { status: 'running' };
-  try {
-    const result = await backupRun(deps, startedAt, log);
-    await finishJob(deps.db, BACKUP_JOB_NAME, now(), null);
-    return { status: 'succeeded', result };
-  } catch (err) {
-    await finishJob(deps.db, BACKUP_JOB_NAME, now(), err);
-    return { status: 'failed', error: errorMessage(err) };
-  }
+  if (!(await claimBackup(deps.db, startedAt))) return { status: 'running' };
+  return runClaimedBackup(deps, startedAt, now, log);
 }
 
 export type PreMigrationBackup =
@@ -353,22 +381,25 @@ export type BackupHealth = BackupReadiness & { enabled: boolean };
  * per `pgDumpTtlMs`, because load balancers probe every few seconds.
  */
 export function createBackupHealth(
-  deps: Pick<BackupDeps, 'db' | 'backupDir' | 'pgDump'>,
+  db: Db,
+  backup: Pick<BackupDeps, 'backupDir' | 'pgDump'>,
   pgDumpTtlMs = 5 * 60_000,
 ): (now: Date) => Promise<BackupHealth> {
+  const deps = { db, backup };
   let cached: { at: number; status: PgDumpStatus } | null = null;
   return async (now) => {
     const settings = await readBackupSettings(deps.db);
     if (!settings.enabled) return { enabled: false, status: 'ok', reason: null };
     if (cached === null || now.getTime() - cached.at >= pgDumpTtlMs) {
-      cached = { at: now.getTime(), status: (await checkPgDump(deps.db, deps.pgDump)).status };
+      const check = await checkPgDump(deps.db, deps.backup.pgDump);
+      cached = { at: now.getTime(), status: check.status };
     }
     const job = await deps.db
       .selectFrom('job_state')
       .select('last_status')
       .where('job_name', '=', BACKUP_JOB_NAME)
       .executeTakeFirst();
-    const newest = (await listBackups(deps.backupDir))[0];
+    const newest = (await listBackups(deps.backup.backupDir))[0];
     return {
       enabled: true,
       ...backupReadiness({
@@ -380,4 +411,152 @@ export function createBackupHealth(
       }),
     };
   };
+}
+
+// --- The System page's Backups section (B-100 points 1, 4, 5, 7) -------------------------
+
+export type BackupPageDeps = BackupDeps & {
+  /** The server's time zone: the setting's `time` is in it (B-100 point 1). */
+  timeZone: string;
+};
+
+/** Free bytes of the backup directory's disk, or null when it cannot be read (yet). */
+async function freeBytesOrNull(deps: BackupDeps): Promise<number | null> {
+  try {
+    return await (deps.freeBytes ?? statfsFreeBytes)(deps.backupDir);
+  } catch {
+    return null;
+  }
+}
+
+/** `GET /backups`: settings, directory, kept backups, last and next run, `pg_dump`. */
+export async function backupStatus(deps: BackupPageDeps, now: Date): Promise<BackupStatus> {
+  const settings = await readBackupSettings(deps.db);
+  const backups: BackupFileInfo[] = [];
+  for (const file of await listBackups(deps.backupDir)) {
+    try {
+      const { size } = await stat(path.join(deps.backupDir, file.name));
+      backups.push({ name: file.name, at: file.at.toISOString(), size_bytes: size });
+    } catch {
+      // Removed by retention meanwhile.
+    }
+  }
+  const job = await deps.db
+    .selectFrom('job_state')
+    .selectAll()
+    .where('job_name', '=', BACKUP_JOB_NAME)
+    .executeTakeFirst();
+  const pgDump = await checkPgDump(deps.db, deps.pgDump);
+  const next = backupNextRun({
+    enabled: settings.enabled,
+    time: settings.time,
+    last_started_at: job?.last_started_at ?? null,
+    now,
+    timeZone: deps.timeZone,
+  });
+  return {
+    settings,
+    time_zone: deps.timeZone,
+    backup_dir: deps.backupDir,
+    free_bytes: await freeBytesOrNull(deps),
+    total_bytes: backups.reduce((sum, b) => sum + b.size_bytes, 0),
+    backups,
+    last_run: job?.last_status
+      ? {
+          outcome: backupOutcome(job.last_status, job.last_error),
+          started_at: job.last_started_at?.toISOString() ?? null,
+          finished_at: job.last_finished_at?.toISOString() ?? null,
+          error: job.last_error,
+        }
+      : null,
+    next_run: next ? { at: next.at.toISOString(), due_now: next.due_now } : null,
+    pg_dump: {
+      status: pgDump.status,
+      version: pgDump.dump_major,
+      server_version: pgDump.server_major,
+    },
+    running: isRunning(job, now),
+  };
+}
+
+function isRunning(
+  job: { last_status: string | null; last_started_at: Date | null } | undefined,
+  now: Date,
+): boolean {
+  return (
+    job?.last_status === 'running' &&
+    job.last_started_at !== null &&
+    now.getTime() - job.last_started_at.getTime() < BACKUP_RUNNING_TIMEOUT_MS
+  );
+}
+
+export type BackupAdminContext = { db: Db; now: Date; user: SessionUser };
+
+/**
+ * `PUT /backups/settings` (B-100 points 1, 2): saves the setting with a `settings.update` audit
+ * event (old and new values) in the same transaction. Equal values change nothing and write no
+ * event, so the request needs no `op_id`. Nothing is deleted here: a lower `keep` applies after
+ * the next successful backup.
+ */
+export async function saveBackupSettings(
+  ctx: BackupAdminContext,
+  input: BackupSettings,
+): Promise<BackupSettings> {
+  return ctx.db.transaction().execute(async (trx) => {
+    // Serializes two saves: the row exists from the first save on.
+    await trx
+      .selectFrom('settings')
+      .select('setting_key')
+      .where('setting_key', '=', BACKUP_SETTING_KEY)
+      .forUpdate()
+      .execute();
+    const before = await readBackupSettings(trx);
+    if (isDeepStrictEqual(before, input)) return before;
+    const value = JSON.stringify(input);
+    await trx
+      .insertInto('settings')
+      .values({ setting_key: BACKUP_SETTING_KEY, setting_value: value, updated_at: ctx.now })
+      .onConflict((oc) =>
+        oc.column('setting_key').doUpdateSet({ setting_value: value, updated_at: ctx.now }),
+      )
+      .execute();
+    await audit(
+      trx,
+      { now: ctx.now, actor: userActor(ctx.user) },
+      {
+        action: 'settings.update',
+        entity_type: 'setting',
+        entity_id: BACKUP_SETTING_KEY,
+        details: { before, after: input },
+      },
+    );
+    return input;
+  });
+}
+
+/**
+ * *Back up now* (B-100 point 5): claims the run with its `backup.run` audit event in one
+ * transaction, or refuses with `409 BACKUP_RUNNING`. The backup itself runs after the answer:
+ * `done` ends with it (the route keeps it, so shutting down waits for the dump).
+ */
+export async function startBackup(
+  ctx: BackupAdminContext,
+  deps: BackupDeps,
+  clock: () => Date,
+  log: BackupLogger,
+): Promise<{ id: string; done: Promise<unknown> }> {
+  const runId = newId();
+  const claimed = await ctx.db.transaction().execute(async (trx) => {
+    if (!(await claimBackup(trx, ctx.now))) return false;
+    await audit(
+      trx,
+      { now: ctx.now, actor: userActor(ctx.user) },
+      { action: 'backup.run', entity_type: 'backup', entity_id: runId },
+    );
+    return true;
+  });
+  if (!claimed) {
+    throw new AppError('BACKUP_RUNNING', 'A backup is already running. Wait until it has ended.');
+  }
+  return { id: runId, done: runClaimedBackup(deps, ctx.now, clock, log, runId) };
 }

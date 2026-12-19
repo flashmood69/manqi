@@ -22,6 +22,6 @@ test('every entity type opens a page', () => {
     `/requests/${ID}`,
     `/parts/${ID}`,
     '/alerts',
-    '/admin',
+    '/admin/system',
   ]);
 });

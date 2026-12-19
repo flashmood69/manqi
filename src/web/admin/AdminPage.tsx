@@ -36,6 +36,12 @@ export const ADMIN_AREAS: Area[] = [
     action: 'requests.routing',
   },
   { path: '/admin/audit', title: 'audit.title', body: 'admin.audit_body', action: 'audit.view' },
+  {
+    path: '/admin/system',
+    title: 'system.title',
+    body: 'admin.system_body',
+    action: 'settings.manage',
+  },
 ];
 
 export function AdminPage() {

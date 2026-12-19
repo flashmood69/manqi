@@ -1,8 +1,9 @@
-// The `backup` setting (DECISIONS B-100 point 1): one `settings` row, a jsonb object edited on
-// the admin page (next M14 task). A missing row, or missing fields, mean the defaults.
+// Backups on the admin's System page (DECISIONS B-100): the `backup` setting (point 1), one
+// `settings` row with a jsonb object; a missing row, or missing fields, mean the defaults. Also
+// the types of the /backups API.
 
 import { z } from 'zod';
-import { BACKUP_TIME } from '../domain/backup.ts';
+import { BACKUP_TIME, type BackupOutcome, type PgDumpStatus } from '../domain/backup.ts';
 
 export const BACKUP_SETTING_KEY = 'backup';
 
@@ -19,3 +20,46 @@ export const backupSettingsSchema = z.object({
 export type BackupSettings = z.infer<typeof backupSettingsSchema>;
 
 export const DEFAULT_BACKUP_SETTINGS: BackupSettings = backupSettingsSchema.parse({});
+
+/** `PUT /backups/settings`: all four values (B-100 point 1). Saving equal values changes nothing. */
+export const updateBackupSettingsSchema = z
+  .object({
+    enabled: z.boolean(),
+    time: z.string().regex(BACKUP_TIME, 'must be HH:MM, 00:00–23:59'),
+    keep: z.number().int().min(1).max(30),
+    reserve_gb: z.number().int().min(1).max(1000),
+  })
+  .strict();
+
+/** One kept backup: ManQI's own files in the backup directory, newest first. */
+export type BackupFileInfo = { name: string; at: string; size_bytes: number };
+
+/** `GET /backups`: the *Backups* section of the System page (B-100 points 4, 5, 7). */
+export type BackupStatus = {
+  settings: BackupSettings;
+  /** The server's time zone: `time` and every time on the page are in it. */
+  time_zone: string;
+  /** MANQI_BACKUP_DIR; shown, never editable in the app (B-100 point 4). */
+  backup_dir: string;
+  /** Free space of the backup directory's disk; null when it cannot be read. */
+  free_bytes: number | null;
+  /** Total size of the kept backups. */
+  total_bytes: number;
+  backups: BackupFileInfo[];
+  /** The latest run of the job, `manqi backup` or *Back up now*; null before the first. */
+  last_run: {
+    outcome: BackupOutcome;
+    started_at: string | null;
+    finished_at: string | null;
+    /** The reason of a failed or skipped run. */
+    error: string | null;
+  } | null;
+  /** Null while backups are off. */
+  next_run: { at: string; due_now: boolean } | null;
+  pg_dump: { status: PgDumpStatus; version: number | null; server_version: number };
+  /** A backup is running now: *Back up now* is disabled. */
+  running: boolean;
+};
+
+/** `POST /backups/run` (`202`): the run that started; its result shows in `GET /backups`. */
+export type BackupRunStarted = { id: string };

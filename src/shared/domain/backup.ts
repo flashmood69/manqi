@@ -3,7 +3,7 @@
 // what it found in, together with the time.
 
 import { zoneOffsetMs } from './kpi.ts';
-import { siteToday } from './pm.ts';
+import { addDays, siteToday } from './pm.ts';
 
 // --- File names --------------------------------------------------------------------------
 
@@ -79,6 +79,9 @@ export type BackupPreflight =
   | { ok: true }
   | { ok: false; needed_bytes: number; free_bytes: number; message: string };
 
+/** How a skipped run's error starts; it is recorded as `failed` (B-100 point 3). */
+const SKIPPED_PREFIX = 'not enough free space:';
+
 /** One decimal, binary units: `512 B`, `1.5 GB`. */
 export function formatBytes(bytes: number): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -102,7 +105,7 @@ export function backupPreflight(input: BackupPreflightInput): BackupPreflight {
     ok: false,
     needed_bytes: needed,
     free_bytes: input.free_bytes,
-    message: `not enough free space: needs ${formatBytes(needed)}, has ${formatBytes(input.free_bytes)}`,
+    message: `${SKIPPED_PREFIX} needs ${formatBytes(needed)}, has ${formatBytes(input.free_bytes)}`,
   };
 }
 
@@ -130,6 +133,38 @@ export function lastScheduledRun(now: Date, time: string, timeZone: string): Dat
   return wallInstant(yesterday, time, timeZone);
 }
 
+/** The first instant after `now` when the daily backup is due (`time` in `timeZone`). */
+export function nextScheduledRun(now: Date, time: string, timeZone: string): Date {
+  // The latest scheduled run is today's when it has passed, else yesterday's: either way the
+  // one of the day after it is still to come.
+  const last = lastScheduledRun(now, time, timeZone);
+  return wallInstant(addDays(siteToday(last, timeZone), 1), time, timeZone);
+}
+
+export type BackupNextRun = {
+  /** The next scheduled time. */
+  at: Date;
+  /** Never run, or a scheduled run was missed: it runs at the scheduler's next tick. */
+  due_now: boolean;
+};
+
+/** When the daily backup runs next (B-100 point 7); null while backups are off. */
+export function backupNextRun(input: {
+  enabled: boolean;
+  time: string;
+  /** `job_state.last_started_at` of `backup.daily`. */
+  last_started_at: Date | null;
+  now: Date;
+  timeZone: string;
+}): BackupNextRun | null {
+  if (!input.enabled) return null;
+  const last = lastScheduledRun(input.now, input.time, input.timeZone);
+  return {
+    at: nextScheduledRun(input.now, input.time, input.timeZone),
+    due_now: input.last_started_at === null || input.last_started_at.getTime() < last.getTime(),
+  };
+}
+
 /**
  * The daily job runs when its last start was before the latest scheduled time (B-101 d): a new
  * installation (no start yet) at once, a run missed while ManQI was stopped once at the next
@@ -142,6 +177,17 @@ export function backupDueIfStartedBefore(
 ): Date | null {
   if (!settings.enabled) return null;
   return new Date(lastScheduledRun(now, settings.time, timeZone).getTime() - 1);
+}
+
+export type BackupOutcome = 'running' | 'succeeded' | 'failed' | 'skipped';
+
+/** A run's outcome for the admin page: a skip is stored as `failed` with the free-space message. */
+export function backupOutcome(
+  status: 'running' | 'succeeded' | 'failed',
+  error: string | null,
+): BackupOutcome {
+  if (status === 'failed' && error?.startsWith(SKIPPED_PREFIX)) return 'skipped';
+  return status;
 }
 
 // --- pg_dump -----------------------------------------------------------------------------

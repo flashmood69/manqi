@@ -42,6 +42,7 @@ export type TestAppOptions = Partial<
     | 'liveEvents'
     | 'push'
     | 'backup'
+    | 'timeZone'
   >
 > & {
   /** Opens first-run setup with this token (default: setup closed). */
@@ -71,6 +72,8 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     ...(options.liveEvents ? { liveEvents: options.liveEvents } : {}),
     ...(options.push ? { push: options.push } : {}),
     ...(options.backup ? { backup: options.backup } : {}),
+    // Fixed, so tests do not depend on the machine's time zone.
+    timeZone: options.timeZone ?? 'UTC',
   });
   // Before ready(): the feature plugins register their routes while the app loads.
   const { onRoute } = options;

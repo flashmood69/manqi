@@ -7,6 +7,8 @@ import {
   backupFileInstant,
   backupFileName,
   backupFiles,
+  backupNextRun,
+  backupOutcome,
   backupPreflight,
   backupReadiness,
   backupsToDelete,
@@ -14,6 +16,7 @@ import {
   GB,
   isBackupTempFile,
   lastScheduledRun,
+  nextScheduledRun,
   parsePgDumpVersion,
   pgDumpStatus,
   serverMajorVersion,
@@ -271,5 +274,57 @@ describe('readiness check (B-100 point 7, B-101 c)', () => {
         now,
       }),
     ).toEqual({ status: 'ok', reason: null });
+  });
+});
+
+describe('next run on the admin page (B-100 point 7)', () => {
+  test('the next scheduled time is the first after now', () => {
+    expect(nextScheduledRun(at('2026-12-19T09:00:00Z'), '02:00', 'UTC')).toEqual(
+      at('2026-12-20T02:00:00Z'),
+    );
+    expect(nextScheduledRun(at('2026-12-19T01:00:00Z'), '02:00', 'UTC')).toEqual(
+      at('2026-12-19T02:00:00Z'),
+    );
+    // Exactly at the time: that run is due now, the next one is tomorrow.
+    expect(nextScheduledRun(at('2026-12-19T02:00:00Z'), '02:00', 'UTC')).toEqual(
+      at('2026-12-20T02:00:00Z'),
+    );
+    expect(nextScheduledRun(at('2026-12-19T09:00:00Z'), '02:00', 'Europe/Rome')).toEqual(
+      at('2026-12-20T01:00:00Z'),
+    );
+  });
+
+  test('across DST, in the server time zone', () => {
+    // Rome moves to summer time on 29 March 2026: 02:30 does not exist and runs at 03:30.
+    expect(nextScheduledRun(at('2026-03-28T10:00:00Z'), '02:30', 'Europe/Rome')).toEqual(
+      at('2026-03-29T01:30:00Z'),
+    );
+    expect(nextScheduledRun(at('2026-03-29T10:00:00Z'), '02:30', 'Europe/Rome')).toEqual(
+      at('2026-03-30T00:30:00Z'),
+    );
+  });
+
+  test('due now when never run or a scheduled run was missed; none while off', () => {
+    const base = { enabled: true, time: '02:00', now: at('2026-12-19T09:00:00Z'), timeZone: 'UTC' };
+    expect(backupNextRun({ ...base, last_started_at: at('2026-12-19T02:00:05Z') })).toEqual({
+      at: at('2026-12-20T02:00:00Z'),
+      due_now: false,
+    });
+    expect(backupNextRun({ ...base, last_started_at: null })?.due_now).toBe(true);
+    expect(backupNextRun({ ...base, last_started_at: at('2026-12-18T02:00:00Z') })?.due_now).toBe(
+      true,
+    );
+    expect(backupNextRun({ ...base, enabled: false, last_started_at: null })).toBeNull();
+  });
+
+  test('a skipped run is told apart from a failed one', () => {
+    const skip = backupPreflight({ free_bytes: 0, estimate_bytes: 0, reserve_gb: 2 });
+    expect(skip.ok).toBe(false);
+    if (skip.ok) return;
+    expect(backupOutcome('failed', skip.message)).toBe('skipped');
+    expect(backupOutcome('failed', 'pg_dump failed: disk full')).toBe('failed');
+    expect(backupOutcome('failed', null)).toBe('failed');
+    expect(backupOutcome('succeeded', null)).toBe('succeeded');
+    expect(backupOutcome('running', null)).toBe('running');
   });
 });

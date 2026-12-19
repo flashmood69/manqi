@@ -4,6 +4,9 @@
 // gone) fails the first test: every new route must be classified here.
 
 import { createHash, randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { hashPassword } from '../../src/server/modules/auth/service.ts';
 import type { UserRole } from '../../src/shared/domain/permissions.ts';
@@ -167,6 +170,11 @@ const ACCESS: Record<string, Access> = {
   'POST /api/v1/api-keys': ADMIN,
   'POST /api/v1/api-keys/:id/revoke': ADMIN,
   'GET /api/v1/api-keys/:id/ingest-report': ADMIN,
+  // The System page (M14, B-100): status, backup settings and Back up now are Admin only.
+  'GET /api/v1/system/status': ADMIN,
+  'GET /api/v1/backups': ADMIN,
+  'PUT /api/v1/backups/settings': ADMIN,
+  'POST /api/v1/backups/run': ADMIN,
   // Sensor ingestion (B-90): devices with an API key, never a session. Signed out it answers
   // 401 without a key; any signed-in user gets 403 (contracts/iot.md §2.3).
   'POST /api/v1/ingest': [],
@@ -252,9 +260,14 @@ let siteA: { id: string };
 let siteB: { id: string };
 const as: Partial<Record<UserRole, SignedIn>> = {};
 
+let backupDir: string;
+
 beforeAll(async () => {
+  backupDir = await mkdtemp(path.join(os.tmpdir(), 'manqi-access-backups-'));
   t = await createTestApp({
     now: () => NOW,
+    // Back up now is called here: no free space, so each run is skipped at once.
+    backup: { backupDir, pgDump: { file: 'pg_dump', args: [] }, freeBytes: async () => 0 },
     onRoute: (route) => {
       const methods = Array.isArray(route.method) ? route.method : [route.method];
       for (const method of methods) {
@@ -270,7 +283,10 @@ beforeAll(async () => {
     as[role] = await signedIn(t.db, role, [siteA.id]);
   }
 });
-afterAll(() => t.close());
+afterAll(async () => {
+  await t.close();
+  await rm(backupDir, { recursive: true, force: true });
+});
 
 type Called = { statusCode: number; body: string; json: () => { error: { code: string } } };
 
@@ -708,6 +724,9 @@ async function recordSite(entityType: string, entityId: string | null): Promise<
     case 'user':
     case 'api_key':
     case 'file':
+    // Settings and backup runs belong to no site (B-100).
+    case 'setting':
+    case 'backup':
       return null;
     default:
       throw new Error(`Add the site rule of entity type ${entityType} to recordSite()`);
@@ -1333,6 +1352,27 @@ describe('every change is audited (M2 "done when", M5 audit coverage review)', (
       'POST',
       `/api/v1/api-keys/${key.api_key.id}/revoke`,
     );
+
+    // The System page (B-100): backup settings and Back up now.
+    await expectAudited(
+      'settings.update',
+      admin,
+      'PUT',
+      '/api/v1/backups/settings',
+      { enabled: true, time: '03:00', keep: 5, reserve_gb: 3 },
+      { entity: 'backup' },
+    );
+    // A run started by the route × role tests may still be recording its result.
+    for (let i = 0; i < 200; i++) {
+      const job = await t.db
+        .selectFrom('job_state')
+        .select('last_status')
+        .where('job_name', '=', 'backup.daily')
+        .executeTakeFirst();
+      if (job?.last_status !== 'running') break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    await expectAudited('backup.run', admin, 'POST', '/api/v1/backups/run');
 
     // The user's own account: sign in, change the password, sign out.
     const password = 'own-password-123';

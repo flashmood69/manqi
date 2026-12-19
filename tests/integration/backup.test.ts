@@ -376,10 +376,8 @@ describe('/health/ready backup check (B-100 point 7)', () => {
     h = await createTestApp({
       now: () => hClock,
       backup: {
-        get db() {
-          return h.db;
-        },
         backupDir: hDir,
+        // Read at each check, so tests can swap pg_dump.
         get pgDump() {
           return pgDump;
         },

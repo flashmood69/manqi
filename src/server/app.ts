@@ -24,6 +24,7 @@ import { assetTypesRoutes } from './modules/asset-types/routes.ts';
 import { assetsRoutes } from './modules/assets/routes.ts';
 import { auditRoutes } from './modules/audit/routes.ts';
 import { authRoutes } from './modules/auth/routes.ts';
+import { backupRoutes } from './modules/backup/routes.ts';
 import { type BackupDeps, createBackupHealth } from './modules/backup/service.ts';
 import { dashboardRoutes } from './modules/dashboard/routes.ts';
 import {
@@ -47,6 +48,7 @@ import { setupRoutes } from './modules/setup/routes.ts';
 import type { SetupState } from './modules/setup/service.ts';
 import { sitesRoutes } from './modules/sites/routes.ts';
 import { syncRoutes } from './modules/sync/routes.ts';
+import { systemRoutes } from './modules/system/routes.ts';
 import { usersRoutes } from './modules/users/routes.ts';
 import { workOrdersRoutes } from './modules/workorders/routes.ts';
 import type { PushSender } from './push/sender.ts';
@@ -79,10 +81,12 @@ export type AppOptions = {
   databaseUrl: string;
   dataDir: string;
   /**
-   * Database backups (B-100): `/health/ready` reports them as its `backup` check. Unset (tests
-   * that do not test backups): no `backup` check.
+   * Database backups (B-100): `/health/ready` reports them as its `backup` check, and the
+   * System page's /backups routes manage them. Unset (tests that do not test backups): neither.
    */
-  backup?: Pick<BackupDeps, 'db' | 'backupDir' | 'pgDump'>;
+  backup?: Omit<BackupDeps, 'db' | 'databaseUrl'>;
+  /** The server's time zone (backup time, System page); default the process's own. */
+  timeZone?: string;
   /** The built SPA (`npm run build:web` → dist/web). */
   webDir: string;
   /** Reported by /health/ready. */
@@ -179,7 +183,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     dataDir: options.dataDir,
     scheduler: options.scheduler,
     mqtt: options.mqtt,
-    ...(options.backup ? { backup: createBackupHealth(options.backup) } : {}),
+    ...(options.backup ? { backup: createBackupHealth(options.db, options.backup) } : {}),
     now: options.now,
   });
 
@@ -241,6 +245,24 @@ export function buildApp(options: AppOptions): FastifyInstance {
     timings: { ...DEFAULT_EVENTS_TIMINGS, ...options.liveEvents },
   });
   app.register(filesRoutes, { prefix: '/api/v1', db: options.db, files });
+  // The System page (M14): status for Admins, and backups when there is a backup directory.
+  const timeZone = options.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  app.register(systemRoutes, {
+    prefix: '/api/v1',
+    db: options.db,
+    dataDir: options.dataDir,
+    timeZone,
+    scheduler: options.scheduler,
+    ...(options.mqtt ? { mqtt: options.mqtt } : {}),
+  });
+  if (options.backup) {
+    app.register(backupRoutes, {
+      prefix: '/api/v1',
+      db: options.db,
+      backup: { ...options.backup, databaseUrl: options.databaseUrl, timeZone },
+      now: options.now,
+    });
+  }
   // The request portal: the only API routes that answer without a session (B-27).
   app.register(portalRoutes, {
     prefix: '/api/v1',
