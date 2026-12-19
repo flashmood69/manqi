@@ -22,6 +22,7 @@
     "test": "vitest run --project unit",
     "test:int": "vitest run --project integration",
     "test:e2e": "playwright test",
+    "test:restore": "node --env-file-if-exists=.env scripts/restore-check.ts",
     "check": "biome check . && tsc --noEmit && vitest run --project unit --coverage && vitest run --project integration"
   },
   "devDependencies": {

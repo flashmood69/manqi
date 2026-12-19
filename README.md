@@ -48,6 +48,7 @@ PostgreSQL must be running (`docker compose up -d postgres`).
 | `npm run test:int` | Integration tests against PostgreSQL. Each test file gets its own database, copied from a migrated template; nothing is left behind. |
 | `npm run check` | Everything required before a change is done: Biome (lint and format), `tsc`, unit tests with coverage, integration tests |
 | `npm run test:e2e` | Browser tests with Playwright on the real server (desktop and phone sizes) |
+| `npm run test:restore` | Backup and restore check: exports a seeded instance, restores it into empty databases and compares everything (needs `pg_dump`, `psql` and `pg_restore`) |
 
 Before the first `npm run test:e2e`, install Playwright's browsers once:
 

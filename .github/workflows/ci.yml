@@ -78,6 +78,11 @@ jobs:
       - name: Lint, typecheck, unit and integration tests
         run: npm run check
 
+      # PLT-02/PLT-05: export a seeded instance (automatic backup and plain SQL), restore both
+      # into empty databases, compare row counts, sequences and file checksums, smoke test.
+      - name: Backup and restore check
+        run: npm run test:restore
+
       - name: End-to-end tests
         id: e2e
         run: npm run test:e2e

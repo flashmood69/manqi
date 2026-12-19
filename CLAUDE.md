@@ -53,6 +53,7 @@ Read only the sections relevant to the current task, but always read ARCHITECTUR
 | `npm test` | Unit tests only (fast loop; colocated `src/**/*.test.ts`) |
 | `npm run test:int` | Integration tests only (`tests/integration/`; needs `docker compose up -d postgres`) |
 | `npm run test:e2e` | Playwright: builds the SPA, starts ManQI on a fresh `manqi_e2e` database (needs PostgreSQL; browsers once via `npx playwright install chromium webkit`) |
+| `npm run test:restore` | Backup/restore check (`scripts/restore-check.ts`, PLT-02): seeds an instance, exports it as an automatic backup and as plain SQL, restores both into empty databases, compares row counts, sequences and file checksums, then smoke tests each restored instance (needs PostgreSQL and the PostgreSQL 18 client tools: `pg_dump`, `psql`, `pg_restore`) |
 | `npm run typecheck` | `tsc --noEmit` only |
 | `npm run lint` / `npm run format` | Biome check / Biome check with fixes applied |
 | `npm run simulate -- --url … --key mq_… --assets PUMP-03:pressure,temperature [--mqtt mqtt://…] [--interval 60] [--count 0]` | Sample sensor publisher (`scripts/simulate-sensors.ts`): readings with a daily wave, alternately over REST and MQTT; the assets and sensors must exist in ManQI |
