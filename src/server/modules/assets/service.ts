@@ -175,22 +175,27 @@ export async function listAssets(
   return { items: rows.map((row) => forUser(ctx, row)), total };
 }
 
-/** Code and name of the ancestors of `id`, from the top of the site down to its parent. */
-async function ancestorRefs(db: Db, id: string): Promise<AssetRef[]> {
+/**
+ * Code and name of the ancestors of each asset of `ids`, from the top of the site down to its
+ * parent, by asset id.
+ */
+async function ancestorRefsOf(db: Db, ids: readonly string[]): Promise<Map<string, AssetRef[]>> {
   // The depth limit only guards against a cycle, which the hierarchy rules never allow.
-  const { rows } = await sql<AssetRef>`
-    with recursive up (id, parent_id, depth) as (
-      select id, parent_id, 0 from assets where id = ${id}
+  const { rows } = await sql<AssetRef & { start_id: string }>`
+    with recursive up (start_id, id, parent_id, depth) as (
+      select id, id, parent_id, 0 from assets where id in (${sql.join(ids)})
       union all
-      select a.id, a.parent_id, up.depth + 1 from assets a
+      select up.start_id, a.id, a.parent_id, up.depth + 1 from assets a
       join up on a.id = up.parent_id
       where up.depth < 100
     )
-    select a.id, a.code, a.name from up join assets a on a.id = up.id
+    select up.start_id, a.id, a.code, a.name from up join assets a on a.id = up.id
     where up.depth > 0
-    order by up.depth desc
+    order by up.start_id, up.depth desc
   `.execute(db);
-  return rows;
+  const byAsset = new Map<string, AssetRef[]>(ids.map((id) => [id, []]));
+  for (const { start_id, ...ref } of rows) byAsset.get(start_id)?.push(ref);
+  return byAsset;
 }
 
 /** One asset; an asset of a site the user does not have is reported as not found. */
@@ -204,7 +209,34 @@ export async function getAsset(ctx: AssetsContext, id: string): Promise<AssetDet
   if (!row || !can(ctx.user, 'assets.view_basic', { site_id: row.site_id })) throw notFound(id);
   const asset = forUser(ctx, row);
   if (!('has_children' in asset)) return asset;
-  return { ...asset, ancestors: await ancestorRefs(ctx.db, id) };
+  return { ...asset, ancestors: (await ancestorRefsOf(ctx.db, [id])).get(id) ?? [] };
+}
+
+/**
+ * Several assets in two queries, for the offline work package (B-81, M16 load test): the same
+ * answer as `getAsset` for each, in the order of `ids` (an asset the user may not see is not
+ * found, as there).
+ */
+export async function getAssetsOf(
+  ctx: AssetsContext,
+  ids: readonly string[],
+): Promise<Array<AssetDetail | AssetBasic>> {
+  if (ids.length === 0) return [];
+  const rows = await ctx.db
+    .selectFrom('assets as a')
+    .selectAll('a')
+    .select(hasChildren)
+    .where('a.id', 'in', ids)
+    .execute();
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const ancestors = await ancestorRefsOf(ctx.db, ids);
+  return ids.map((id) => {
+    const row = byId.get(id);
+    if (!row || !can(ctx.user, 'assets.view_basic', { site_id: row.site_id })) throw notFound(id);
+    const asset = forUser(ctx, row);
+    if (!('has_children' in asset)) return asset;
+    return { ...asset, ancestors: ancestors.get(id) ?? [] };
+  });
 }
 
 /** Field definitions of the asset's type; a newly chosen type must be active. */

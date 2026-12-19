@@ -284,6 +284,24 @@ async function checkParent(
 }
 
 /** The row of a WO the user may view; one of a site the user cannot view is not found. */
+/**
+ * Rows of several work orders regrouped in the order of `woIds`, keeping each one's own order:
+ * the offline package lists children work order by work order (B-81).
+ */
+export function inWorkOrderOrder<T extends { wo_id: string | null }>(
+  woIds: readonly string[],
+  rows: readonly T[],
+): T[] {
+  const byWo = new Map<string, T[]>();
+  for (const row of rows) {
+    if (row.wo_id === null) continue;
+    const list = byWo.get(row.wo_id);
+    if (list) list.push(row);
+    else byWo.set(row.wo_id, [row]);
+  }
+  return woIds.flatMap((id) => byWo.get(id) ?? []);
+}
+
 export async function readableWorkOrder(ctx: WorkOrdersContext, id: string): Promise<WorkOrderRow> {
   const row = await ctx.db
     .selectFrom('work_orders')

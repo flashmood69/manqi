@@ -6,7 +6,8 @@ FROM node:26-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY index.html vite.config.ts tsconfig.json components.json ./
+COPY index.html vite.config.ts vite.sw.config.ts tsconfig.json components.json ./
+COPY public ./public
 COPY src ./src
 RUN npm run build:web
 

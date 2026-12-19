@@ -1,0 +1,55 @@
+# Load test of the reference workload (DECISIONS B-104, ARCHITECTURE §14). Development only:
+# never part of compose.yaml. `npm run test:load` (scripts/load.ts) starts, limits and stops it.
+#
+# Approximates the reference host (2 vCPU / 4 GB for ManQI and PostgreSQL together) with Docker
+# limits: ManQI 1 CPU / 1 GB, PostgreSQL 1 CPU / 3 GB, PostgreSQL with the image's default
+# configuration. The load script raises the PostgreSQL limits only while it generates the data.
+# Its own volume and database (`manqi_load`); ports on 127.0.0.1 only, apart from the
+# developer's compose.yaml.
+
+name: manqi-load
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: manqi
+      POSTGRES_PASSWORD: manqi-load-password
+      POSTGRES_DB: manqi_load
+    # Core settings only: statements slower than 100 ms go to the log (B-104 point 9).
+    command: ["postgres", "-c", "log_min_duration_statement=100"]
+    ports:
+      - "127.0.0.1:${MANQI_LOAD_PG_PORT:-55432}:5432"
+    volumes:
+      - load-postgres:/var/lib/postgresql
+    # Shared memory for parallel queries; Docker's default /dev/shm is 64 MB.
+    shm_size: 256m
+    cpus: ${MANQI_LOAD_PG_CPUS:-1}
+    mem_limit: ${MANQI_LOAD_PG_MEMORY:-3g}
+    memswap_limit: ${MANQI_LOAD_PG_MEMORY:-3g}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U manqi -d manqi_load"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  manqi:
+    build: .
+    image: manqi:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      MANQI_DATABASE_URL: postgres://manqi:manqi-load-password@postgres:5432/manqi_load
+      MANQI_PUBLIC_URL: http://127.0.0.1:${MANQI_LOAD_HTTP_PORT:-3400}
+      MANQI_MQTT_MODE: embedded
+      MANQI_LOG_LEVEL: warn
+    ports:
+      - "127.0.0.1:${MANQI_LOAD_HTTP_PORT:-3400}:3000"
+      - "127.0.0.1:${MANQI_LOAD_MQTT_PORT:-18830}:1883"
+    cpus: 1
+    mem_limit: 1g
+    memswap_limit: 1g
+
+volumes:
+  load-postgres:

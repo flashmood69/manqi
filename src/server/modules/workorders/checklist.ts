@@ -17,7 +17,12 @@ import type {
 import { audit, userActor } from '../../audit.ts';
 import type { Db } from '../../db/connection.ts';
 import type { WoChecklistItemsTable } from '../../db/schema.ts';
-import { lockOpenWorkOrder, readableWorkOrder, type WorkOrdersContext } from './service.ts';
+import {
+  inWorkOrderOrder,
+  lockOpenWorkOrder,
+  readableWorkOrder,
+  type WorkOrdersContext,
+} from './service.ts';
 
 type ItemRow = Selectable<WoChecklistItemsTable>;
 
@@ -44,20 +49,25 @@ function toItem(row: ItemRow, latest: LatestResult | undefined): ChecklistItem {
   };
 }
 
-/** The steps with the latest result of each (the newest `checklist_result` event). */
-async function withResults(db: Db, woId: string, rows: ItemRow[]): Promise<ChecklistItem[]> {
+/** The latest result of each step of the work orders (the newest `checklist_result` event). */
+async function latestResults(db: Db, woIds: readonly string[]) {
   const latest = await db
     .selectFrom('wo_events as e')
     .innerJoin('users as u', 'u.id', 'e.user_id')
     .distinctOn('e.checklist_item_id')
     .select(['e.checklist_item_id', 'e.result', 'e.value', 'u.name as user_name', 'e.occurred_at'])
-    .where('e.wo_id', '=', woId)
+    .where('e.wo_id', 'in', woIds)
     .where('e.event_type', '=', 'checklist_result')
     .orderBy('e.checklist_item_id')
     .orderBy('e.occurred_at', 'desc')
     .orderBy('e.id', 'desc')
     .execute();
-  const byItem = new Map(latest.map((r) => [r.checklist_item_id, r]));
+  return new Map(latest.map((r) => [r.checklist_item_id, r]));
+}
+
+/** The steps with the latest result of each. */
+async function withResults(db: Db, woId: string, rows: ItemRow[]): Promise<ChecklistItem[]> {
+  const byItem = await latestResults(db, [woId]);
   return rows.map((row) => toItem(row, byItem.get(row.id)));
 }
 
@@ -89,6 +99,24 @@ export async function listChecklist(
 ): Promise<ChecklistItem[]> {
   await readableWorkOrder(ctx, woId);
   return withResults(ctx.db, woId, await itemsOf(ctx.db, woId));
+}
+
+/**
+ * The checklists of several work orders in two queries, for the offline work package (B-81,
+ * M16 load test): the caller has already read these work orders within the user's sites. The
+ * same items as `listChecklist` for each, in the order of `woIds`.
+ */
+export async function listChecklistsOf(db: Db, woIds: readonly string[]): Promise<ChecklistItem[]> {
+  if (woIds.length === 0) return [];
+  const rows = await db
+    .selectFrom('wo_checklist_items')
+    .selectAll()
+    .where('wo_id', 'in', woIds)
+    .orderBy('sort_order')
+    .orderBy('id')
+    .execute();
+  const byItem = await latestResults(db, woIds);
+  return inWorkOrderOrder(woIds, rows).map((row) => toItem(row, byItem.get(row.id)));
 }
 
 /** Appends a step; a retry with the same op_id returns the step it added. */

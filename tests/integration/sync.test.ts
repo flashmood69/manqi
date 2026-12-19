@@ -179,6 +179,108 @@ describe('GET /sync/pull', () => {
     expect(body.lookups.map((l) => l.id)).not.toContain(archived.id);
   });
 
+  test('the package holds exactly what the online routes answer for each work order and asset', async () => {
+    // Read all at once since M16 (B-105): the answer must stay what the screens show.
+    const plant = await insertAsset(t.db, {
+      site_id: siteA.id,
+      kind: 'location',
+      code: 'EQ-PLANT',
+    });
+    const line = await insertAsset(t.db, {
+      site_id: siteA.id,
+      kind: 'location',
+      parent_id: plant.id,
+      code: 'EQ-LINE',
+    });
+    const fan = await insertAsset(t.db, { site_id: siteA.id, parent_id: line.id, code: 'EQ-FAN' });
+    const belt = await insertAsset(t.db, { site_id: siteA.id, code: 'EQ-BELT' });
+    const partA = await insertPart(t.db, { unit_id: unit.id, code: 'EQ-B' });
+    const partB = await insertPart(t.db, { unit_id: unit.id, code: 'EQ-A' });
+    await insertPartStock(t.db, { part_id: partA.id, site_id: siteA.id, on_hand: 2 });
+    await insertAssetPart(t.db, { asset_id: fan.id, part_id: partA.id });
+    await insertAssetPart(t.db, { asset_id: fan.id, part_id: partB.id });
+    await insertAssetPart(t.db, { asset_id: belt.id, part_id: partA.id });
+    // More closed work on the fan than a package carries (5), and work of other people.
+    for (let i = 0; i < 7; i += 1) {
+      await workOrder('verified', { asset_id: fan.id, assignee_id: otherTechnician.user.id });
+    }
+    const first = await workOrder('open', { asset_id: belt.id });
+    const second = await workOrder('in_progress', { asset_id: fan.id });
+    const third = await workOrder('on_hold', { asset_id: fan.id });
+    for (const wo of [second, first, third]) {
+      const steps = [
+        await insertChecklistItem(t.db, { wo_id: wo.id, label: 'Step two', sort_order: 2 }),
+        await insertChecklistItem(t.db, { wo_id: wo.id, label: 'Step one', sort_order: 1 }),
+      ];
+      for (const [k, result] of (['not_ok', 'ok'] as const).entries()) {
+        await insertWoEvent(t.db, {
+          wo_id: wo.id,
+          user_id: technician.user.id,
+          event_type: 'checklist_result',
+          body: null,
+          checklist_item_id: steps[0]?.id,
+          result,
+          occurred_at: new Date(NOW.getTime() - 60_000 + k * 1_000),
+        });
+      }
+      await insertWoEvent(t.db, { wo_id: wo.id, user_id: technician.user.id });
+      await insertStockMovement(t.db, {
+        part_id: partA.id,
+        site_id: siteA.id,
+        user_id: technician.user.id,
+        movement_type: 'consume',
+        quantity: -1,
+        wo_id: wo.id,
+      });
+    }
+
+    const body: SyncPull = (await pull(technician)).json();
+    const get = async (url: string) => {
+      const res = await t.app.inject({
+        method: 'GET',
+        url: `/api/v1${url}`,
+        headers: technician.headers,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json();
+    };
+    const checklists = [];
+    const events = [];
+    const movements = [];
+    for (const wo of body.work_orders) {
+      checklists.push(...(await get(`/work-orders/${wo.id}/checklist`)));
+      events.push(...(await get(`/work-orders/${wo.id}/events`)));
+      movements.push(...(await get(`/work-orders/${wo.id}/parts`)).items);
+    }
+    expect(body.work_orders.map((w) => w.id)).toEqual(
+      expect.arrayContaining([first.id, second.id, third.id]),
+    );
+    expect(body.checklist_items).toEqual(checklists);
+    expect(body.events).toEqual(events);
+    expect(body.part_movements).toEqual(movements);
+
+    const assetIds = [
+      ...new Set(body.work_orders.flatMap((w) => (w.asset_id ? [w.asset_id] : []))),
+    ];
+    expect(body.assets.map((a) => a.id)).toEqual(assetIds);
+    const assetParts = [];
+    for (const asset of body.assets) {
+      const recent = await get(`/work-orders?asset_id=${asset.id}&sort=-number&limit=5`);
+      expect(asset).toEqual({
+        ...(await get(`/assets/${asset.id}`)),
+        recent_work_orders: recent.items,
+      });
+      const parts = (await get(`/assets/${asset.id}/parts`)).items;
+      assetParts.push(...parts.map((p: object) => ({ ...p, asset_id: asset.id })));
+    }
+    expect(body.assets.find((a) => a.id === fan.id)?.recent_work_orders).toHaveLength(5);
+    expect(body.assets.find((a) => a.id === fan.id)?.ancestors.map((a) => a.code)).toEqual([
+      'EQ-PLANT',
+      'EQ-LINE',
+    ]);
+    expect(body.asset_parts).toEqual(assetParts);
+  });
+
   test('another site’s work never travels, even when assigned to the user', async () => {
     const foreign = await insertWorkOrder(t.db, {
       site_id: siteB.id,

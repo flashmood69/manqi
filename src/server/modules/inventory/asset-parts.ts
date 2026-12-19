@@ -29,18 +29,26 @@ async function assetFor(
   return asset;
 }
 
-async function linkedParts(
+/** The parts of each asset with their stock in the asset's site, by asset id, ordered by code. */
+async function linkedPartsOf(
   db: Db,
-  asset: { id: string; site_id: string },
-): Promise<ListResponse<AssetPart>> {
+  assets: readonly { id: string; site_id: string }[],
+): Promise<Map<string, AssetPart[]>> {
+  const byAsset = new Map<string, AssetPart[]>(assets.map((a) => [a.id, []]));
+  if (assets.length === 0) return byAsset;
   const rows = await db
     .selectFrom('asset_parts as ap')
+    .innerJoin('assets as a', 'a.id', 'ap.asset_id')
+    .innerJoin('sites as st', 'st.id', 'a.site_id')
     .innerJoin('parts as p', 'p.id', 'ap.part_id')
     .innerJoin('lookups as u', 'u.id', 'p.unit_id')
     .leftJoin('part_stock as s', (join) =>
-      join.onRef('s.part_id', '=', 'p.id').on('s.site_id', '=', asset.site_id),
+      join.onRef('s.part_id', '=', 'p.id').onRef('s.site_id', '=', 'a.site_id'),
     )
     .select([
+      'ap.asset_id',
+      'a.site_id',
+      'st.code as site_code',
       'p.id as part_id',
       'p.code',
       'p.name',
@@ -55,17 +63,16 @@ async function linkedParts(
       's.created_at',
       's.updated_at',
     ])
-    .where('ap.asset_id', '=', asset.id)
+    .where(
+      'ap.asset_id',
+      'in',
+      assets.map((a) => a.id),
+    )
     .orderBy('p.code')
     .orderBy('p.id')
     .execute();
-  const site = await db
-    .selectFrom('sites')
-    .select('code')
-    .where('id', '=', asset.site_id)
-    .executeTakeFirstOrThrow();
-  const items = rows.map(
-    (r): AssetPart => ({
+  for (const r of rows) {
+    byAsset.get(r.asset_id)?.push({
       part_id: r.part_id,
       code: r.code,
       name: r.name,
@@ -79,8 +86,8 @@ async function linkedParts(
           : toPartStock({
               id: r.stock_id,
               part_id: r.part_id,
-              site_id: asset.site_id,
-              site_code: site.code,
+              site_id: r.site_id,
+              site_code: r.site_code,
               on_hand: r.on_hand as number,
               reorder_point: r.reorder_point,
               low_since: r.low_since,
@@ -88,8 +95,16 @@ async function linkedParts(
               created_at: r.created_at as Date,
               updated_at: r.updated_at as Date,
             }),
-    }),
-  );
+    });
+  }
+  return byAsset;
+}
+
+async function linkedParts(
+  db: Db,
+  asset: { id: string; site_id: string },
+): Promise<ListResponse<AssetPart>> {
+  const items = (await linkedPartsOf(db, [asset])).get(asset.id) ?? [];
   return { items, total: items.length };
 }
 
@@ -100,6 +115,32 @@ export async function listAssetParts(
 ): Promise<ListResponse<AssetPart>> {
   const asset = await assetFor(ctx, ctx.db, assetId, 'parts.view');
   return linkedParts(ctx.db, asset);
+}
+
+/**
+ * The parts of several assets in two queries, for the offline work package (B-81, M16 load
+ * test): the same items as `listAssetParts` for each asset, by asset id; an asset the user may
+ * not read parts of is not found, as there.
+ */
+export async function listAssetPartsOf(
+  ctx: InventoryContext,
+  assetIds: readonly string[],
+): Promise<Map<string, AssetPart[]>> {
+  if (assetIds.length === 0) return new Map();
+  const assets = await ctx.db
+    .selectFrom('assets')
+    .select(['id', 'site_id'])
+    .where('id', 'in', assetIds)
+    .execute();
+  const byId = new Map(assets.map((a) => [a.id, a]));
+  const allowed = assetIds.map((id) => {
+    const asset = byId.get(id);
+    if (!asset || !can(ctx.user, 'parts.view', { site_id: asset.site_id })) {
+      throw new AppError('NOT_FOUND', 'Asset not found.', { id });
+    }
+    return asset;
+  });
+  return linkedPartsOf(ctx.db, allowed);
 }
 
 /**

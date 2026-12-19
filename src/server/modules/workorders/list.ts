@@ -44,12 +44,21 @@ function filtered(ctx: WorkOrdersContext, scope: readonly string[] | null, q: Wo
   if (q.planned_to !== undefined) base = base.where('wo.planned_start_on', '<=', q.planned_to);
   if (q.due_before !== undefined) base = base.where('wo.due_on', '<', q.due_before);
   if (q.q) {
+    // The title, or the asset's code or name. The assets are matched once, not once per work
+    // order (M16 load test, DECISIONS B-106): the same work orders as matching `a.code` and
+    // `a.name` through the join.
     const term = likeContains(q.q);
     base = base.where((eb) =>
       eb.or([
         eb('wo.title', 'ilike', term),
-        eb('a.code', 'ilike', term),
-        eb('a.name', 'ilike', term),
+        eb(
+          'wo.asset_id',
+          'in',
+          eb
+            .selectFrom('assets as m')
+            .select('m.id')
+            .where((m) => m.or([m('m.code', 'ilike', term), m('m.name', 'ilike', term)])),
+        ),
       ]),
     );
   }
@@ -64,9 +73,12 @@ export async function listWorkOrders(
   const scope = siteScope(ctx.user);
   if (scope !== null && scope.length === 0) return { items: [], total: 0 };
   const base = filtered(ctx, scope, query);
-  const { total } = await base
-    .select((eb) => eb.fn.countAll<number>().as('total'))
-    .executeTakeFirstOrThrow();
+  const countAll = () =>
+    base.select((eb) => eb.fn.countAll<number>().as('total')).executeTakeFirstOrThrow();
+  // A search compares every work order, so the page also counts them in the same scan
+  // (DECISIONS B-106); other lists count apart, which lets the page stop early on an index.
+  const counted = Boolean(query.q);
+  const total = counted ? null : (await countAll()).total;
 
   let ordered = base
     .selectAll('wo')
@@ -75,7 +87,8 @@ export async function listWorkOrders(
       'a.name as asset_name',
       'u.name as assignee_name',
       'p.number as parent_number',
-    ]);
+    ])
+    .$if(counted, (qb) => qb.select(sql<number>`count(*) over ()`.as('matching')));
   switch (query.sort) {
     case 'priority':
       ordered = ordered
@@ -99,16 +112,67 @@ export async function listWorkOrders(
       break;
   }
   const rows = await ordered.orderBy('wo.id').limit(query.limit).offset(query.offset).execute();
+  // A page past the end has no row to carry the count.
+  const matching = total ?? rows[0]?.matching ?? (await countAll()).total;
   return {
-    items: rows.map((row) => ({
+    items: rows.map(({ matching: _matching, ...row }) => ({
       ...toWorkOrder(row),
       asset_code: row.asset_code,
       asset_name: row.asset_name,
       assignee_name: row.assignee_name,
       parent_number: row.parent_number,
     })),
-    total,
+    total: matching,
   };
+}
+
+/**
+ * The newest `limit` work orders (by number) of each asset, in the user's sites, in one query,
+ * for the offline work package (B-81, M16 load test): for each asset the same items as
+ * `listWorkOrders` with `asset_id`, `sort=-number` and that limit, by asset id.
+ */
+export async function recentWorkOrdersOf(
+  ctx: WorkOrdersContext,
+  assetIds: readonly string[],
+  limit: number,
+): Promise<Map<string, WorkOrderListItem[]>> {
+  const byAsset = new Map<string, WorkOrderListItem[]>(assetIds.map((id) => [id, []]));
+  const scope = siteScope(ctx.user);
+  if (assetIds.length === 0 || (scope !== null && scope.length === 0)) return byAsset;
+  let ranked = ctx.db
+    .selectFrom('work_orders as wo')
+    .leftJoin('assets as a', 'a.id', 'wo.asset_id')
+    .leftJoin('users as u', 'u.id', 'wo.assignee_id')
+    .leftJoin('work_orders as p', 'p.id', 'wo.parent_wo_id')
+    .selectAll('wo')
+    .select([
+      'a.code as asset_code',
+      'a.name as asset_name',
+      'u.name as assignee_name',
+      'p.number as parent_number',
+      sql<number>`row_number() over (partition by wo.asset_id order by wo.number desc, wo.id)`.as(
+        'rank',
+      ),
+    ])
+    .where('wo.asset_id', 'in', assetIds);
+  if (scope !== null) ranked = ranked.where('wo.site_id', 'in', scope);
+  const rows = await ctx.db
+    .selectFrom(ranked.as('r'))
+    .selectAll()
+    .where('r.rank', '<=', limit)
+    .orderBy('r.number', 'desc')
+    .orderBy('r.id')
+    .execute();
+  for (const { rank: _rank, ...row } of rows) {
+    byAsset.get(row.asset_id as string)?.push({
+      ...toWorkOrder(row),
+      asset_code: row.asset_code,
+      asset_name: row.asset_name,
+      assignee_name: row.assignee_name,
+      parent_number: row.parent_number,
+    });
+  }
+  return byAsset;
 }
 
 /** CSV columns of the work-order export (B-10, B-46): codes and names, not ids. */

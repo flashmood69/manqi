@@ -102,6 +102,55 @@ describe('GET /api/v1/work-orders', () => {
     expect(page.items.map((w: { title: string }) => w.title)).toEqual(['Critical later']);
   });
 
+  test('search: title, asset code or name, with the total on every page', async () => {
+    // Matched since M16 by one scan of the assets and one of the work orders (B-106).
+    const site = await insertSite(t.db, { code: 'SEARCH-1' });
+    const boss = await signedIn(t.db, 'manager', [site.id]);
+    const valve = await insertAsset(t.db, { site_id: site.id, code: 'VLV-7', name: 'Steam valve' });
+    const fan = await insertAsset(t.db, { site_id: site.id, code: 'FAN-1', name: 'Roof fan' });
+    const other = await insertAsset(t.db, {
+      site_id: siteB.id,
+      code: 'VLV-8',
+      name: 'Steam valve',
+    });
+    const base = { site_id: site.id };
+    await insertWorkOrder(t.db, { ...base, title: 'Leaking steam joint', asset_id: fan.id });
+    await insertWorkOrder(t.db, { ...base, title: 'Repack gland', asset_id: valve.id });
+    await insertWorkOrder(t.db, { ...base, title: 'Replace 100% of bolts' });
+    await insertWorkOrder(t.db, { ...base, title: 'No match here', asset_id: fan.id });
+    await insertWorkOrder(t.db, {
+      site_id: siteB.id,
+      title: 'Steam elsewhere',
+      asset_id: other.id,
+    });
+
+    const search = (q: string, extra = '') =>
+      get(
+        `/api/v1/work-orders?site_id=${site.id}&q=${encodeURIComponent(q)}&sort=number${extra}`,
+        boss,
+      );
+    const steam = (await search('STEAM')).json();
+    // The title of one, the asset name of another; never another site's.
+    expect(steam.items.map((w: { title: string }) => w.title)).toEqual([
+      'Leaking steam joint',
+      'Repack gland',
+    ]);
+    expect(steam.total).toBe(2);
+    expect((await search('vlv-7')).json().items.map((w: { title: string }) => w.title)).toEqual([
+      'Repack gland',
+    ]);
+    // Wildcards are literal (likeContains).
+    expect((await search('100%')).json().total).toBe(1);
+    expect((await search('_')).json().total).toBe(0);
+    // Each page carries the whole total, also past the last page.
+    expect((await search('steam', '&limit=1&offset=1')).json()).toMatchObject({
+      items: [{ title: 'Repack gland' }],
+      total: 2,
+    });
+    expect((await search('steam', '&limit=1&offset=5')).json()).toEqual({ items: [], total: 2 });
+    expect((await search('nothing like it')).json()).toEqual({ items: [], total: 0 });
+  });
+
   test('my work: assigned to me and not finished', async () => {
     const mine = await insertWorkOrder(t.db, {
       site_id: siteA.id,

@@ -32,7 +32,7 @@ ARCHITECTURE §14. Everything else is set by admins in the app.
 | PostgreSQL | 18 or newer; no extensions or superuser rights for ManQI itself (DECISIONS A-19) |
 | Node.js | 26 or newer (native installs only; the Docker image has its own) |
 | `pg_dump` | The PostgreSQL client tools of the server's major version or newer, on the ManQI machine (the Docker image and the PostgreSQL packages include them) |
-| Machine | For 5 sites, 100 users and 300 sensors: 2 vCPU, 4 GB RAM, 40 GB disk for ManQI and PostgreSQL together |
+| Machine | For 5 sites, 100 users and 300 sensors: 2 vCPU, 4 GB RAM, 40 GB disk for ManQI and PostgreSQL together. Measured in M16 (DECISIONS B-105): after five years of such use the database is about 6.5 GB, 90 days of readings included; keep room for the backups too |
 | Network | Phones and PCs reach ManQI over HTTPS; sensors reach the MQTT port if you use MQTT |
 
 **Decide first**
@@ -957,6 +957,7 @@ ManQI takes sensor readings over REST and MQTT; the formats are in [contracts/io
 - **Firewall.** Open the MQTT port only to the networks where gateways are.
 - **Is it working?** `/health/ready` reports `mqtt: error` while the embedded broker is not listening or the external broker is unreachable. *Admin → API keys → Ingest report* shows what each key's devices sent and why readings were refused; the external broker's report is kept under the name `external` but is not shown in the app yet. Reports start empty after a restart.
 - **Testing a gateway setup.** `npm run simulate -- --url https://manqi.example.com --key mq_… --mqtt mqtt://manqi.example.com:1883 --assets PUMP-03:pressure,temperature` sends a reading per sensor every minute, alternately over REST and MQTT, and prints what ManQI answered (REST) or published (MQTT). Configure the assets and sensors first, in the key's sites; refused readings appear in the key's *Ingest report*. Without `--mqtt` it uses REST only; `--count 10 --interval 5` sends ten rounds five seconds apart. The key is never printed.
+- **Rate and backlogs.** Each API key may send 10 requests or MQTT messages per second, REST and MQTT together ([contracts/iot.md](contracts/iot.md)); more are refused (`429` over REST, dropped and listed in the *Ingest report* over MQTT). Give each gateway its own key and send one reading set per asset and instant, not one message per reading. A gateway that comes back after an outage should send its backlog over REST, up to 500 readings per request: the load test (DECISIONS B-105) stored such a request in about 50 ms, while the same 500 readings as MQTT asset messages took about 5 seconds within the rate limit.
 - **QoS.** Use QoS 1 for readings that must not be lost: ManQI acknowledges a message only after storing it, and asks for it again (by reconnecting) when storing failed. With the external broker, its persistent session keeps QoS 1 messages while ManQI restarts.
 
 ## PDF reports

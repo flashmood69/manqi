@@ -1,6 +1,8 @@
 // `GET /sync/pull` (ARCHITECTURE §10, PRD MOB-02, DECISIONS B-06, B-81): the signed-in user's
 // offline work package, built from the same read functions as the online screens, so it shows
-// exactly what the user may see online.
+// exactly what the user may see online. The children of the work orders and assets are read
+// for all of them at once (the `…Of` functions next to each screen's own read): the package
+// of a technician with 40 open work orders took 563 queries otherwise (M16 load test, B-105).
 
 import { DEFAULT_COMPLETION_SETTINGS } from '../../../shared/domain/completion.ts';
 import { DEFAULT_INVENTORY_SETTINGS } from '../../../shared/domain/inventory.ts';
@@ -15,15 +17,15 @@ import {
 } from '../../../shared/schemas/sync.ts';
 import { WO_OPEN_STATUSES, workOrderListQuerySchema } from '../../../shared/schemas/work-orders.ts';
 import type { Db } from '../../db/connection.ts';
-import { getAsset } from '../assets/service.ts';
-import { listAssetParts } from '../inventory/asset-parts.ts';
-import { listWoPartMovements } from '../inventory/movements.ts';
+import { getAssetsOf } from '../assets/service.ts';
+import { listAssetPartsOf } from '../inventory/asset-parts.ts';
+import { listWoPartMovementsOf } from '../inventory/movements.ts';
 import { listParts } from '../inventory/parts.ts';
 import { listLookups } from '../lookups/service.ts';
 import { listSites } from '../sites/service.ts';
-import { listChecklist } from '../workorders/checklist.ts';
-import { listEvents } from '../workorders/events.ts';
-import { listWorkOrders } from '../workorders/list.ts';
+import { listChecklistsOf } from '../workorders/checklist.ts';
+import { listEventsOf } from '../workorders/events.ts';
+import { listWorkOrders, recentWorkOrdersOf } from '../workorders/list.ts';
 
 export type SyncContext = { db: Db; now: Date; user: SessionUser };
 
@@ -40,33 +42,24 @@ export async function pullWorkPackage(ctx: SyncContext): Promise<SyncPull> {
     }),
   );
 
-  const checklistItems: SyncPull['checklist_items'] = [];
-  const events: SyncPull['events'] = [];
-  const partMovements: SyncPull['part_movements'] = [];
-  for (const wo of workOrders) {
-    checklistItems.push(...(await listChecklist(ctx, wo.id)));
-    events.push(...(await listEvents(ctx, wo.id)));
-    partMovements.push(...(await listWoPartMovements(ctx, wo.id)).items);
-  }
+  // The work orders come from the user's own list, so each of them is readable.
+  const woIds = workOrders.map((wo) => wo.id);
+  const checklistItems: SyncPull['checklist_items'] = await listChecklistsOf(ctx.db, woIds);
+  const events: SyncPull['events'] = await listEventsOf(ctx.db, woIds);
+  const partMovements: SyncPull['part_movements'] = await listWoPartMovementsOf(ctx.db, woIds);
 
-  const assets: SyncAsset[] = [];
-  const assetParts: SyncPull['asset_parts'] = [];
   const assetIds = [...new Set(workOrders.flatMap((wo) => (wo.asset_id ? [wo.asset_id] : [])))];
-  for (const assetId of assetIds) {
-    // Staff of the work order's site see the full asset (with its parent path).
-    const asset = (await getAsset(ctx, assetId)) as AssetDetail;
-    const recent = await listWorkOrders(
-      ctx,
-      workOrderListQuerySchema.parse({
-        asset_id: assetId,
-        sort: '-number',
-        limit: String(SYNC_ASSET_RECENT_WORK_ORDERS),
-      }),
-    );
-    assets.push({ ...asset, recent_work_orders: recent.items });
-    const linked = await listAssetParts(ctx, assetId);
-    assetParts.push(...linked.items.map((p) => ({ ...p, asset_id: assetId })));
-  }
+  // Staff of the work order's site see the full asset (with its parent path).
+  const details = (await getAssetsOf(ctx, assetIds)) as AssetDetail[];
+  const recent = await recentWorkOrdersOf(ctx, assetIds, SYNC_ASSET_RECENT_WORK_ORDERS);
+  const linked = await listAssetPartsOf(ctx, assetIds);
+  const assets: SyncAsset[] = details.map((asset) => ({
+    ...asset,
+    recent_work_orders: recent.get(asset.id) ?? [],
+  }));
+  const assetParts: SyncPull['asset_parts'] = assetIds.flatMap((assetId) =>
+    (linked.get(assetId) ?? []).map((p) => ({ ...p, asset_id: assetId })),
+  );
 
   const parts: Part[] = [];
   for (let offset = 0; ; ) {

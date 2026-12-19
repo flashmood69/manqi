@@ -13,10 +13,15 @@ import type {
 } from '../../../shared/schemas/work-orders.ts';
 import { audit, userActor } from '../../audit.ts';
 import type { Db } from '../../db/connection.ts';
-import { lockOpenWorkOrder, readableWorkOrder, type WorkOrdersContext } from './service.ts';
+import {
+  inWorkOrderOrder,
+  lockOpenWorkOrder,
+  readableWorkOrder,
+  type WorkOrdersContext,
+} from './service.ts';
 
-/** Events of a WO with their authors' names, oldest first. */
-function eventsQuery(db: Db, woId: string) {
+/** Events with their authors' names. */
+function eventsBase(db: Db) {
   return db
     .selectFrom('wo_events as e')
     .innerJoin('users as u', 'u.id', 'e.user_id')
@@ -37,10 +42,12 @@ function eventsQuery(db: Db, woId: string) {
       'e.result',
       'e.value',
       'e.occurred_at',
-    ])
-    .where('e.wo_id', '=', woId)
-    .orderBy('e.occurred_at')
-    .orderBy('e.id');
+    ]);
+}
+
+/** Events of a WO with their authors' names, oldest first. */
+function eventsQuery(db: Db, woId: string) {
+  return eventsBase(db).where('e.wo_id', '=', woId).orderBy('e.occurred_at').orderBy('e.id');
 }
 
 type EventRow = Awaited<ReturnType<ReturnType<typeof eventsQuery>['execute']>>[number];
@@ -53,6 +60,21 @@ function toEvent(row: EventRow): WoEvent {
 export async function listEvents(ctx: WorkOrdersContext, woId: string): Promise<WoEvent[]> {
   await readableWorkOrder(ctx, woId);
   return (await eventsQuery(ctx.db, woId).execute()).map(toEvent);
+}
+
+/**
+ * The timelines of several work orders in one query, for the offline work package (B-81, M16
+ * load test): the caller has already read these work orders within the user's sites. The same
+ * events as `listEvents` for each, in the order of `woIds`.
+ */
+export async function listEventsOf(db: Db, woIds: readonly string[]): Promise<WoEvent[]> {
+  if (woIds.length === 0) return [];
+  const rows = await eventsBase(db)
+    .where('e.wo_id', 'in', woIds)
+    .orderBy('e.occurred_at')
+    .orderBy('e.id')
+    .execute();
+  return inWorkOrderOrder(woIds, rows).map(toEvent);
 }
 
 /** Appends a note; a retry with the same op_id returns the note it added. */

@@ -30,7 +30,7 @@ import type { Db } from '../../db/connection.ts';
 import { isUniqueViolation } from '../../db/errors.ts';
 import type { PartsTable } from '../../db/schema.ts';
 import { siteScope } from '../../http/authorize.ts';
-import { lockOpenWorkOrder, readableWorkOrder } from '../workorders/service.ts';
+import { inWorkOrderOrder, lockOpenWorkOrder, readableWorkOrder } from '../workorders/service.ts';
 import { type InventoryContext, partArchived, toPartStock } from './parts.ts';
 
 function invalid(path: string, message: string): AppError {
@@ -370,4 +370,23 @@ export async function listWoPartMovements(
     .orderBy('m.id')
     .execute();
   return { items: rows.map(toMovement), total: rows.length };
+}
+
+/**
+ * The parts used and returned on several work orders in one query, for the offline work
+ * package (B-81, M16 load test): the caller has already read these work orders within the
+ * user's sites. The same movements as `listWoPartMovements` for each, in the order of `woIds`.
+ */
+export async function listWoPartMovementsOf(
+  db: Db,
+  woIds: readonly string[],
+): Promise<StockMovement[]> {
+  if (woIds.length === 0) return [];
+  const rows = await movementsQuery(db)
+    .where('m.wo_id', 'in', woIds)
+    .orderBy('m.occurred_at')
+    .orderBy('m.created_at')
+    .orderBy('m.id')
+    .execute();
+  return inWorkOrderOrder(woIds, rows).map(toMovement);
 }
