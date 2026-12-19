@@ -31,6 +31,11 @@ export async function endSession(): Promise<void> {
   }
 }
 
+/** An earlier offline sign-out still has to end its server session. */
+export function isLogoutPending(): boolean {
+  return read();
+}
+
 /** Ends the session of an earlier offline sign-out, if any; never throws. */
 export async function endPendingLogout(): Promise<void> {
   if (read()) await endSession();

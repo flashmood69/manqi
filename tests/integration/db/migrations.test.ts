@@ -79,6 +79,7 @@ const ALL_MIGRATIONS = [
   '0021_rules',
   '0022_meter_pm',
   '0023_backup_notifications',
+  '0024_oidc',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -217,6 +218,7 @@ describe('0001_platform', () => {
       'sync_ops_user_idx',
       'user_sites_site_idx',
       'users_email_key',
+      'users_oidc_identity_key',
       'users_op_id_key',
       'wo_checklist_items_id_wo_key',
       'wo_checklist_items_op_id_key',
@@ -2754,5 +2756,62 @@ describe('0023_backup_notifications', () => {
         .execute(),
     );
     expect(isCheckViolation(mute, 'push_mutes_kind_check')).toBe(true);
+  });
+});
+
+describe('0024_oidc', () => {
+  async function failure(insert: Promise<unknown>): Promise<unknown> {
+    return insert.then(
+      () => null,
+      (e: unknown) => e,
+    );
+  }
+
+  test('users may have no password and one SSO identity, both parts or none', async () => {
+    const noPassword = await insertUser(fresh.db, { password_hash: null });
+    expect(noPassword.password_hash).toBeNull();
+    expect(noPassword).toMatchObject({ oidc_issuer: null, oidc_subject: null });
+    expect(
+      isCheckViolation(
+        await failure(insertUser(fresh.db, { password_hash: '' })),
+        'users_password_hash_check',
+      ),
+    ).toBe(true);
+
+    const issuer = 'https://login.example.test/realms/plant';
+    const linked = await insertUser(fresh.db, { oidc_issuer: issuer, oidc_subject: 'abc' });
+    expect(linked).toMatchObject({ oidc_issuer: issuer, oidc_subject: 'abc' });
+    // The same subject at another issuer is another identity.
+    await insertUser(fresh.db, { oidc_issuer: `${issuer}-2`, oidc_subject: 'abc' });
+    expect(
+      isUniqueViolation(
+        await failure(insertUser(fresh.db, { oidc_issuer: issuer, oidc_subject: 'abc' })),
+        'users_oidc_identity_key',
+      ),
+    ).toBe(true);
+    for (const overrides of [
+      { oidc_issuer: issuer },
+      { oidc_subject: 'x' },
+      { oidc_issuer: '', oidc_subject: 'x' },
+      { oidc_issuer: issuer, oidc_subject: '' },
+    ]) {
+      const err = await failure(insertUser(fresh.db, overrides));
+      expect(isCheckViolation(err, 'users_oidc_identity_check'), JSON.stringify(overrides)).toBe(
+        true,
+      );
+    }
+  });
+
+  test('sessions record how they were opened, password by default', async () => {
+    const user = await insertUser(fresh.db);
+    const session = await insertSession(fresh.db, { user_id: user.id });
+    expect(session.auth_method).toBe('password');
+    expect(
+      (await insertSession(fresh.db, { user_id: user.id, auth_method: 'oidc' })).auth_method,
+    ).toBe('oidc');
+    const err = await failure(
+      insertSession(fresh.db, { user_id: user.id, auth_method: 'saml' as 'oidc' }),
+    );
+    expect(isCheckViolation(err, 'sessions_auth_method_check')).toBe(true);
   });
 });

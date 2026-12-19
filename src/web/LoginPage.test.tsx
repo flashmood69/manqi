@@ -20,6 +20,8 @@ type Options = {
   signedIn?: boolean;
   /** POST /auth/login answer. */
   login?: { status: number; body: unknown } | 'network';
+  /** GET /auth/oidc answer (default: SSO off). */
+  sso?: { enabled: boolean; display_name: string };
 };
 
 type Call = { url: string; method: string; body: unknown };
@@ -38,6 +40,9 @@ function mockServer(options: Options = {}) {
       return signedIn
         ? new Response(JSON.stringify({ user: USER }))
         : new Response(JSON.stringify({ error: { code: 'UNAUTHENTICATED' } }), { status: 401 });
+    }
+    if (url === '/api/v1/auth/oidc') {
+      return new Response(JSON.stringify(options.sso ?? { enabled: false, display_name: '' }));
     }
     if (url === '/api/v1/auth/login') {
       const login = options.login ?? { status: 200, body: { user: USER } };
@@ -163,5 +168,45 @@ describe('LoginPage', () => {
     const router = renderAt('/login');
     expect(await screen.findByLabelText('Email')).toBeTruthy();
     expect(router.state.location.pathname).toBe('/login');
+  });
+});
+
+describe('single sign-on (B-103)', () => {
+  test('no SSO button when single sign-on is off', async () => {
+    mockServer();
+    renderAt('/login');
+    expect(await screen.findByLabelText('Email')).toBeTruthy();
+    await vi.waitFor(() => expect(screen.queryByText(/Sign in with/)).toBeNull());
+  });
+
+  test('the button starts SSO with the remembered page; the password form stays', async () => {
+    const calls = mockServer({ sso: { enabled: true, display_name: 'Keycloak' } });
+    renderAt('/login?next=%2Fassets%3Fsite%3DA');
+    const link = await screen.findByRole('link', { name: 'Sign in with Keycloak' });
+    expect(link.getAttribute('href')).toBe('/api/v1/auth/oidc/start?next=%2Fassets%3Fsite%3DA');
+    expect(screen.getByLabelText('Password')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+    expect(calls.some((c) => c.url === '/api/v1/auth/oidc')).toBe(true);
+    cleanup();
+
+    mockServer({ sso: { enabled: true, display_name: 'Keycloak' } });
+    renderAt('/login?next=%2F%2Fevil.example');
+    const plain = await screen.findByRole('link', { name: 'Sign in with Keycloak' });
+    expect(plain.getAttribute('href')).toBe('/api/v1/auth/oidc/start');
+  });
+
+  test.each([
+    ['unavailable', 'Single sign-on is not available right now.'],
+    ['no_account', 'There is no ManQI account for your email address.'],
+    ['email_unverified', 'The sign-in service has not verified your email address.'],
+    ['linked_elsewhere', 'This email is linked to another sign-in account.'],
+    ['disabled', 'Your ManQI account is disabled.'],
+    ['domain_not_allowed', 'Your email domain may not create a ManQI account.'],
+    ['rate_limited', 'Too many sign-in attempts.'],
+    ['something-else', 'Single sign-on did not work.'],
+  ])('sso_error=%s is explained', async (code, text) => {
+    mockServer({ sso: { enabled: true, display_name: 'Keycloak' } });
+    renderAt(`/login?sso_error=${code}`);
+    expect((await screen.findByRole('alert')).textContent).toContain(text);
   });
 });

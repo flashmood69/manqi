@@ -61,6 +61,7 @@
     "kysely": "0.29.9",
     "lucide-react": "1.73.0",
     "mqtt": "5.16.1",
+    "openid-client": "6.9.1",
     "pdfmake": "0.3.14",
     "pg": "8.23.1",
     "qrcode": "1.5.4",

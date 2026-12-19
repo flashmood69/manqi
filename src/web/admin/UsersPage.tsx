@@ -288,6 +288,7 @@ export function UsersPage() {
   const [importing, setImporting] = useState(false);
   const [resetting, setResetting] = useState<User | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionDone, setActionDone] = useState<string | null>(null);
   const allowed = can(me, 'users.manage');
 
   const params = new URLSearchParams({ status: filters.status, limit: '500' });
@@ -311,6 +312,20 @@ export function UsersPage() {
       void queryClient.invalidateQueries({ queryKey: USERS_KEY });
     },
     onError: (err) => setActionError(userErrorMessage(err)),
+  });
+
+  // Unbinds the user's single sign-on identity (DECISIONS B-103 point 6).
+  const unlink = useMutation({
+    mutationFn: (user: User) => api<User>(`/users/${user.id}/sso-unlink`, { method: 'POST' }),
+    onSuccess: () => {
+      setActionError(null);
+      setActionDone(t('users.sso_unlinked'));
+      void queryClient.invalidateQueries({ queryKey: USERS_KEY });
+    },
+    onError: (err) => {
+      setActionDone(null);
+      setActionError(userErrorMessage(err));
+    },
   });
 
   if (!allowed) return <p className="p-6">{t('admin.not_allowed')}</p>;
@@ -376,6 +391,11 @@ export function UsersPage() {
           {actionError}
         </p>
       )}
+      {actionDone && (
+        <p role="status" className="mt-4 text-sm">
+          {actionDone}
+        </p>
+      )}
       {users.isPending && <p className="mt-6 text-muted-foreground">{t('common.loading')}</p>}
       {users.isError && (
         <p role="alert" className="mt-6 text-destructive">
@@ -416,6 +436,11 @@ export function UsersPage() {
                       {t('users.temporary')}
                     </span>
                   )}
+                  {user.sso_linked && (
+                    <span className="block text-xs text-muted-foreground">
+                      {t('users.sso_linked')}
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell className="space-x-2 text-right whitespace-nowrap">
                   <Button
@@ -443,6 +468,17 @@ export function UsersPage() {
                   >
                     {user.disabled_at ? t('users.enable') : t('users.disable')}
                   </Button>
+                  {user.sso_linked && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={unlink.isPending}
+                      onClick={() => unlink.mutate(user)}
+                      aria-label={`${t('users.sso_unlink')} ${user.name}`}
+                    >
+                      {t('users.sso_unlink')}
+                    </Button>
+                  )}
                 </TableCell>
               </TableRow>
             ))}

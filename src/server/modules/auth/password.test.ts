@@ -43,3 +43,8 @@ test('malformed or unsupported hashes never verify', async () => {
     expect(await verifyPassword('pw', stored), stored).toBe(false);
   }
 });
+
+test('a user without a password never verifies (B-103 point 6)', async () => {
+  expect(await verifyPassword('', null)).toBe(false);
+  expect(await verifyPassword('anything', null)).toBe(false);
+});

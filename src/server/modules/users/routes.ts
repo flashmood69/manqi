@@ -23,6 +23,7 @@ import {
   listUsers,
   setTemporaryPassword,
   setUserDisabled,
+  unlinkSso,
   updateUser,
 } from './service.ts';
 
@@ -103,5 +104,12 @@ export async function usersRoutes(app: FastifyInstance, options: { db: Db }): Pr
     const { id } = idParamsSchema.parse(request.params);
     const body = temporaryPasswordSchema.parse(request.body);
     return setTemporaryPassword({ db, now: request.now, user }, id, body.password);
+  });
+
+  // Unbinds the user's SSO identity (DECISIONS B-103 point 6); idempotent.
+  app.post('/users/:id/sso-unlink', async (request) => {
+    const user = authorize(request, 'users.manage');
+    const { id } = idParamsSchema.parse(request.params);
+    return unlinkSso({ db, now: request.now, user }, id);
   });
 }

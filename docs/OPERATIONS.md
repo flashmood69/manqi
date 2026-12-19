@@ -17,6 +17,7 @@ wrong. Developers start with `README.md`; this guide is for whoever runs ManQI f
 | [Full export](#full-export) | Leaving ManQI, or moving it with open formats |
 | [Upgrading](#upgrading) | Every new version |
 | [Troubleshooting](#troubleshooting) | Start-up errors, health checks, lost access |
+| [Single sign-on](#single-sign-on-oidc) | Signing in through Microsoft Entra ID, Keycloak, Google or another OpenID Connect provider (optional) |
 | [Publishing the request portal](#publishing-the-request-portal), [real-time updates](#real-time-updates-behind-a-reverse-proxy), [push](#push-notifications), [installing the app](#installing-the-app), [MQTT](#connecting-sensors-over-mqtt), [PDF reports](#pdf-reports) | Features that need something from IT |
 
 Every setting is an environment variable, described in [.env.example](../.env.example) and in
@@ -303,6 +304,58 @@ node src/server/cli.ts create-admin --email admin@example.com --name "Plant Admi
 
 Then, as administrator: create the sites (*Admin → Sites*), the users, and look at
 *Admin → System*: it shows the version, the database, the jobs and whether backups work.
+
+## Single sign-on (OIDC)
+
+Optional. Users can sign in through one OpenID Connect provider (Microsoft Entra ID, Keycloak,
+Authentik, Google; an LDAP or Active Directory directory through such a provider). Without a
+provider ManQI works exactly as before. The password sign-in always stays on the sign-in page,
+so a local administrator can sign in when the provider is down or misconfigured.
+
+**Before:** set `MANQI_PUBLIC_URL` to the address users open, over HTTPS. The redirect URI to
+register at the provider is `MANQI_PUBLIC_URL/api/v1/auth/oidc/callback`; *Admin → Single
+sign-on* shows it. There is no environment variable for SSO.
+
+**At the provider:** register a web application (a "confidential client") with that redirect
+URI, the scopes `openid email profile`, and authorization code flow. ManQI always uses PKCE.
+Note the issuer URL, client ID and client secret. For Microsoft Entra ID use the
+tenant-specific issuer `https://login.microsoftonline.com/<tenant id>/v2.0` and add the
+optional ID-token claim `email`. Step-by-step examples for Keycloak and Entra ID:
+[docs/dev/oidc-keycloak.md](dev/oidc-keycloak.md).
+
+**In ManQI** (*Admin → Single sign-on*, administrators only): enter the issuer URL and use *Test
+discovery*, then the client ID, the secret and the button label, and turn the provider on. The
+secret is stored in the ManQI database (so it is in the database backups: protect them as you
+protect the server) and is never shown again; leave the field empty to keep it.
+
+**How people are matched:**
+
+- The first SSO sign-in finds the ManQI user with the same email address (case does not matter)
+  and links that user to the provider account. From then on the link counts, not the email:
+  changing an email at the provider cannot move anyone into another ManQI account.
+- The email must be marked verified by the provider. Entra ID does not send that mark; turn on
+  *Trust email addresses without "email_verified"* for it, and only for a provider whose email
+  addresses you control.
+- Disabled users cannot sign in through SSO either.
+- People without a ManQI account are refused, unless *Create accounts for new users* is on:
+  then a person whose email domain is in *Allowed email domains* gets an account with the chosen
+  role (Technician or Requester) and **no sites**. Assign their sites in *Admin → Users*.
+- *Admin → Users* shows who is linked. *Unlink* removes the link (for example after a
+  provider account was replaced); the next SSO sign-in links by email again.
+- Linked users keep their ManQI password, if they have one. Accounts created through SSO have
+  none until an administrator sets a temporary password.
+
+**Signing out** of ManQI does not sign out of the provider. On shared tablets turn on *Always ask
+for the provider password*, or the next person's click on *Sign in with …* may sign in the
+previous one.
+
+**Audit log:** `auth.login` (with `method: oidc`), `user.sso_link`, `user.sso_unlink`,
+`user.create` (`via: sso`) and `auth.sso_failed` (refused sign-ins with the reason). Technical
+failures (provider down, invalid token) are in the server log only.
+
+**Recovery:** if SSO is broken, sign in with a local administrator's password and fix or turn off
+the provider on *Admin → Single sign-on*. If no administrator knows a password, run
+`create-admin` (see [First sign-in](#first-sign-in)): it works whatever the SSO settings are.
 
 ## HTTPS
 
@@ -594,6 +647,10 @@ ManQI "not ready"; `backup` and the free space are reported only. The reasons ar
 | Pages do not update by themselves behind a proxy | The proxy buffers `/api/v1/events` ([Real-time updates](#real-time-updates-behind-a-reverse-proxy)). |
 | Uploads fail with `413` | The proxy's upload limit is too low; allow at least 12 MB (ManQI's limit is 10 MB per file). |
 | No administrator can sign in | Run `create-admin` (see [First sign-in](#first-sign-in)). |
+| "Single sign-on is not available right now" | The provider cannot be reached or its issuer URL is wrong: use *Test discovery* on *Admin → Single sign-on*; the server log says why (`SSO provider not reachable`). Users can still sign in with a password. |
+| "Single sign-on did not work" | The sign-in was refused by a check (redirect URI, client secret, token issuer, audience, clock, signature). The server log line `SSO sign-in failed` gives the reason. Check that the redirect URI at the provider is exactly the one shown in ManQI, and that the server clock is right. |
+| SSO users are told their email is not verified (Entra ID) | Turn on *Trust email addresses without "email_verified"*. |
+| SSO users are told there is no email address | The provider sends no `email` claim: in Entra ID add the optional ID-token claim `email` and give users an email address. |
 | Windows: `npm` "cannot be loaded because running scripts is disabled" | Use `npm.cmd` instead of `npm`, or allow local scripts with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. |
 | Windows: the service stops at once | Run it in the foreground to see why: `Set-Location C:\ManQI\app; node --env-file=C:\ManQI\manqi.env src\server\main.ts`. |
 

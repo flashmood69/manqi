@@ -47,6 +47,13 @@ const ACCESS: Record<string, Access> = {
   'POST /api/v1/auth/password': ALL,
   'GET /api/v1/setup': 'public',
   'POST /api/v1/setup': 'public',
+  // OIDC single sign-on (B-103): the browser's sign-in is public; its settings are Admin only.
+  'GET /api/v1/auth/oidc': 'public',
+  'GET /api/v1/auth/oidc/start': 'public',
+  'GET /api/v1/auth/oidc/callback': 'public',
+  'GET /api/v1/sso/settings': ADMIN,
+  'PUT /api/v1/sso/settings': ADMIN,
+  'POST /api/v1/sso/test': ADMIN,
   // Sites: everyone reads their own sites; only admins change them (§13 row 1).
   'GET /api/v1/sites': ALL,
   'POST /api/v1/sites': ADMIN,
@@ -165,6 +172,7 @@ const ACCESS: Record<string, Access> = {
   'POST /api/v1/users/:id/disable': ADMIN,
   'POST /api/v1/users/:id/enable': ADMIN,
   'POST /api/v1/users/:id/temporary-password': ADMIN,
+  'POST /api/v1/users/:id/sso-unlink': ADMIN,
   'POST /api/v1/users/import': ADMIN,
   'GET /api/v1/api-keys': ADMIN,
   'POST /api/v1/api-keys': ADMIN,
@@ -331,6 +339,9 @@ describe('what answers without a session (B-27)', () => {
     'POST /api/v1/auth/logout',
     'GET /api/v1/setup',
     'POST /api/v1/setup',
+    'GET /api/v1/auth/oidc',
+    'GET /api/v1/auth/oidc/start',
+    'GET /api/v1/auth/oidc/callback',
   ];
 
   test('only the portal prefix and sign-in routes are public', () => {
@@ -655,6 +666,10 @@ const AUDITED_ELSEWHERE: Record<string, string> = {
   // Measurements, not business changes (B-66, contracts/iot.md §6): ingest.test.ts checks that
   // readings write no audit event.
   'POST /api/v1/ingest': 'no audit: sensor readings',
+  // OIDC single sign-on (B-103): sso.test.ts checks these events against a mock provider.
+  'PUT /api/v1/sso/settings': 'sso.test.ts: settings.update without the client secret',
+  'POST /api/v1/sso/test': 'reads only: discovery of an unsaved issuer',
+  'POST /api/v1/users/:id/sso-unlink': 'sso.test.ts: user.sso_unlink, none when repeated',
 };
 
 /** The ACCESS key ("METHOD /path/:param") of a request, or undefined. */

@@ -29,6 +29,7 @@ const PAGE_SIZE = 50;
 const KNOWN_ACTIONS = [
   'auth.login',
   'auth.logout',
+  'auth.sso_failed',
   'lookup.archive',
   'lookup.create',
   'lookup.restore',
@@ -42,6 +43,8 @@ const KNOWN_ACTIONS = [
   'user.enable',
   'user.password_change',
   'user.password_reset',
+  'user.sso_link',
+  'user.sso_unlink',
   'user.update',
 ];
 

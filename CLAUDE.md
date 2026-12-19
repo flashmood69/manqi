@@ -63,7 +63,7 @@ Read only the sections relevant to the current task, but always read ARCHITECTUR
 | `npm run manqi -- <cmd>` | CLI: `migrate`, `create-admin`, `seed`, `backup` (M14) |
 | `npm run seed` | Load the invented demo plant (2 sites, lookups, asset types, assets); only into an installation without assets (`manqi seed`) |
 
-Start the database once per session with `docker compose up -d postgres`. Docker setup guides: `docs/dev/docker-on-windows.md`, `docs/dev/docker-on-linux.md`.
+Start the database once per session with `docker compose up -d postgres`. Docker setup guides: `docs/dev/docker-on-windows.md`, `docs/dev/docker-on-linux.md`. For manual single sign-on tests, a development-only Keycloak: `docker compose -f compose.keycloak.yaml up -d` (`docs/dev/oidc-keycloak.md`).
 
 ## Workflow for each task
 

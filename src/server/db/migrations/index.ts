@@ -25,6 +25,7 @@ import * as m0020 from './0020_rollup_pending.ts';
 import * as m0021 from './0021_rules.ts';
 import * as m0022 from './0022_meter_pm.ts';
 import * as m0023 from './0023_backup_notifications.ts';
+import * as m0024 from './0024_oidc.ts';
 
 export const migrations: Record<string, Migration> = {
   '0001_platform': m0001,
@@ -50,4 +51,5 @@ export const migrations: Record<string, Migration> = {
   '0021_rules': m0021,
   '0022_meter_pm': m0022,
   '0023_backup_notifications': m0023,
+  '0024_oidc': m0024,
 };

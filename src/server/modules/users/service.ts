@@ -23,8 +23,11 @@ export type NewUser = {
   email: string;
   name: string;
   role: UserRole;
-  password_hash: string;
+  /** Null: no password (a user auto-provisioned through SSO, B-103 point 6). */
+  password_hash: string | null;
   is_password_temporary: boolean;
+  /** Provider identity of a user auto-provisioned through SSO (B-103 point 2). */
+  oidc?: { issuer: string; subject: string };
   /** Ignored for admins, who are global. */
   site_ids?: string[];
   /** Idempotency key: a second create with it returns the first user. */
@@ -88,6 +91,8 @@ export async function createUser(
         role: input.role,
         password_hash: input.password_hash,
         is_password_temporary: input.is_password_temporary,
+        oidc_issuer: input.oidc?.issuer ?? null,
+        oidc_subject: input.oidc?.subject ?? null,
         created_at: ctx.now,
         updated_at: ctx.now,
       })
@@ -129,6 +134,7 @@ function toUser(row: Selectable<UsersTable>, siteIds: string[]): User {
     site_ids: siteIds,
     is_password_temporary: row.is_password_temporary,
     disabled_at: row.disabled_at?.toISOString() ?? null,
+    sso_linked: row.oidc_subject !== null,
     version: row.version,
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
@@ -388,6 +394,38 @@ export async function setTemporaryPassword(
       trx,
       { now: ctx.now, actor: userActor(ctx.user) },
       { action: 'user.password_reset', entity_type: 'user', entity_id: id },
+    );
+    return loadUser(trx, id);
+  });
+}
+
+/**
+ * Unbinds the user from their SSO identity (DECISIONS B-103 point 6): the next SSO sign-in
+ * matches by email again. Sessions stay. Repeating changes nothing and writes no event.
+ */
+export async function unlinkSso(ctx: UsersContext, id: string): Promise<User> {
+  return ctx.db.transaction().execute(async (trx) => {
+    const current = await lockUser(trx, id);
+    if (current.oidc_issuer === null) return loadUser(trx, id);
+    await trx
+      .updateTable('users')
+      .set({
+        oidc_issuer: null,
+        oidc_subject: null,
+        version: current.version + 1,
+        updated_at: ctx.now,
+      })
+      .where('id', '=', id)
+      .execute();
+    await audit(
+      trx,
+      { now: ctx.now, actor: userActor(ctx.user) },
+      {
+        action: 'user.sso_unlink',
+        entity_type: 'user',
+        entity_id: id,
+        details: { issuer: current.oidc_issuer },
+      },
     );
     return loadUser(trx, id);
   });

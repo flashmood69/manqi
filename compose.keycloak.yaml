@@ -1,0 +1,27 @@
+# Development only (DECISIONS B-103 point 14): a local Keycloak to try ManQI's single sign-on by
+# hand. Never part of compose.yaml, never for production: Keycloak runs in `start-dev` mode
+# (plain http, development defaults) with the bootstrap admin `admin` / `admin`, reachable only
+# from this computer. Keycloak is Apache-2.0 and is not shipped with ManQI.
+#
+#   docker compose -f compose.keycloak.yaml up -d      # start (first time: downloads the image)
+#   docker compose -f compose.keycloak.yaml down       # stop; add -v to delete realm and users
+#
+# Then follow docs/dev/oidc-keycloak.md.
+
+name: manqi-keycloak
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: start-dev
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      # The realm, client and test users survive a restart.
+      - keycloak-data:/opt/keycloak/data
+
+volumes:
+  keycloak-data:

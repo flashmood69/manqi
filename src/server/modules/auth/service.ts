@@ -47,8 +47,12 @@ export async function hashPassword(password: string): Promise<string> {
 
 const HASH_FORMAT = /^scrypt\$(\d+)\$(\d+)\$(\d+)\$([A-Za-z0-9+/]+={0,2})\$([A-Za-z0-9+/]+={0,2})$/;
 
-/** False for a wrong password and for any malformed or out-of-bounds stored hash. */
-export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+/**
+ * False for a wrong password, for any malformed or out-of-bounds stored hash, and for a user
+ * without a password (null, B-103 point 6).
+ */
+export async function verifyPassword(password: string, stored: string | null): Promise<boolean> {
+  if (stored === null) return false;
   const m = HASH_FORMAT.exec(stored);
   if (!m) return false;
   const [N, r, p] = [Number(m[1]), Number(m[2]), Number(m[3])];
@@ -76,7 +80,17 @@ function tokenHash(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-async function loadSessionUser(db: Db, userId: string): Promise<SessionUser> {
+export type AuthMethod = 'password' | 'oidc';
+
+/**
+ * The session's user. In an SSO session the temporary-password flag reads as false: the
+ * password-change gate (B-21) applies to password sessions only (DECISIONS B-103 point 7).
+ */
+async function loadSessionUser(
+  db: Db,
+  userId: string,
+  method: AuthMethod = 'password',
+): Promise<SessionUser> {
   const user = await db
     .selectFrom('users')
     .select(['id', 'email', 'name', 'role', 'is_password_temporary'])
@@ -88,7 +102,11 @@ async function loadSessionUser(db: Db, userId: string): Promise<SessionUser> {
     .where('user_id', '=', userId)
     .orderBy('site_id')
     .execute();
-  return { ...user, site_ids: sites.map((s) => s.site_id) };
+  return {
+    ...user,
+    is_password_temporary: method === 'password' && user.is_password_temporary,
+    site_ids: sites.map((s) => s.site_id),
+  };
 }
 
 export type LoginResult = { token: string; user: SessionUser };
@@ -123,8 +141,15 @@ export async function login(
   });
 }
 
-/** Opens a session for a user whose credentials were already checked (login, first-run setup). */
-export async function createSession(ctx: AuthContext, userId: string): Promise<LoginResult> {
+/**
+ * Opens a session with a new random id for a user whose credentials were already checked
+ * (login, first-run setup, SSO).
+ */
+export async function createSession(
+  ctx: AuthContext,
+  userId: string,
+  method: AuthMethod = 'password',
+): Promise<LoginResult> {
   const token = randomBytes(32).toString('base64url');
   await ctx.db
     .insertInto('sessions')
@@ -135,9 +160,10 @@ export async function createSession(ctx: AuthContext, userId: string): Promise<L
       created_at: ctx.now,
       last_seen_at: ctx.now,
       expires_at: new Date(ctx.now.getTime() + SESSION_TTL_MS),
+      auth_method: method,
     })
     .execute();
-  return { token, user: await loadSessionUser(ctx.db, userId) };
+  return { token, user: await loadSessionUser(ctx.db, userId, method) };
 }
 
 export type AuthenticateResult = {
@@ -152,7 +178,7 @@ function validSession(ctx: AuthContext, token: string) {
   return ctx.db
     .selectFrom('sessions')
     .innerJoin('users', 'users.id', 'sessions.user_id')
-    .select(['sessions.id', 'sessions.user_id', 'sessions.last_seen_at'])
+    .select(['sessions.id', 'sessions.user_id', 'sessions.last_seen_at', 'sessions.auth_method'])
     .where('sessions.token_hash', '=', tokenHash(token))
     .where('sessions.expires_at', '>', ctx.now)
     .where('users.disabled_at', 'is', null)
@@ -168,7 +194,7 @@ export async function currentSessionUser(
   token: string,
 ): Promise<SessionUser | null> {
   const session = await validSession(ctx, token);
-  return session ? loadSessionUser(ctx.db, session.user_id) : null;
+  return session ? loadSessionUser(ctx.db, session.user_id, session.auth_method) : null;
 }
 
 /** The user of a valid session, or null (unknown, expired, or the user is disabled). */
@@ -187,7 +213,16 @@ export async function authenticate(
       .where('id', '=', session.id)
       .execute();
   }
-  return { user: await loadSessionUser(ctx.db, session.user_id), sessionId: session.id, refreshed };
+  return {
+    user: await loadSessionUser(ctx.db, session.user_id, session.auth_method),
+    sessionId: session.id,
+    refreshed,
+  };
+}
+
+/** The SHA-256 the sessions table stores for a session token. */
+export function sessionTokenHash(token: string): string {
+  return tokenHash(token);
 }
 
 /** Ends the session of this token, if any, and audits the sign-out of its user. */

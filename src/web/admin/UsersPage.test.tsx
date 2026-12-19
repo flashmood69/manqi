@@ -23,6 +23,7 @@ function user(overrides: Partial<User> = {}): User {
     site_ids: [SITE_A.id],
     is_password_temporary: false,
     disabled_at: null,
+    sso_linked: false,
     version: 1,
     created_at: '2026-11-15T09:00:00.000Z',
     updated_at: '2026-11-15T09:00:00.000Z',
@@ -56,14 +57,18 @@ function usersServer(initial: User[], onWrite?: (req: FakeRequest) => Response |
       users = [...users, created];
       return json(created, 201);
     }
-    const action = req.url.match(/^\/api\/v1\/users\/(.+)\/(disable|enable|temporary-password)$/);
+    const action = req.url.match(
+      /^\/api\/v1\/users\/(.+)\/(disable|enable|temporary-password|sso-unlink)$/,
+    );
     if (req.method === 'POST' && action) {
       users = users.map((u) =>
         u.id !== action[1]
           ? u
           : action[2] === 'temporary-password'
             ? { ...u, is_password_temporary: true }
-            : { ...u, disabled_at: action[2] === 'disable' ? '2026-11-15T10:00:00.000Z' : null },
+            : action[2] === 'sso-unlink'
+              ? { ...u, sso_linked: false }
+              : { ...u, disabled_at: action[2] === 'disable' ? '2026-11-15T10:00:00.000Z' : null },
       );
       return json(users.find((u) => u.id === action[1]));
     }
@@ -186,6 +191,26 @@ describe('Admin › Users', () => {
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'all' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Enable Tess Technician' }));
     expect(await screen.findByRole('button', { name: 'Disable Tess Technician' })).toBeTruthy();
+  });
+
+  test('a user linked to single sign-on can be unlinked (B-103 point 6)', async () => {
+    const requests = usersServer([
+      user({ sso_linked: true }),
+      user({ name: 'Una Unlinked', email: 'una@example.test' }),
+    ]);
+    renderApp('/admin/users');
+    expect(await screen.findByText('Linked to a single sign-on account')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Unlink Una Unlinked' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Unlink Tess Technician' }));
+    expect(
+      await screen.findByText(
+        'Unlinked. The next single sign-on matches this user by email again.',
+      ),
+    ).toBeTruthy();
+    await vi.waitFor(() =>
+      expect(screen.queryByText('Linked to a single sign-on account')).toBeNull(),
+    );
+    expect(requests.filter((r) => r.url.endsWith('/sso-unlink'))).toHaveLength(1);
   });
 
   test('refusals from the lockout rules are shown', async () => {

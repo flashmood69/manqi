@@ -17,6 +17,8 @@ export type User = {
   site_ids: string[];
   is_password_temporary: boolean;
   disabled_at: string | null;
+  /** Bound to an SSO identity (DECISIONS B-103 point 2); an admin can unlink it. */
+  sso_linked: boolean;
   version: number;
   created_at: string;
   updated_at: string;

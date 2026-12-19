@@ -146,10 +146,14 @@ export type UsersTable = {
   email: string;
   name: string;
   role: UserRole;
-  password_hash: string;
+  /** Null for a user without a password (auto-provisioned through SSO, 0024, B-103). */
+  password_hash: string | null;
   /** Set by an admin's temporary password: the user must change it at next login. */
   is_password_temporary: WithDefault<boolean>;
   disabled_at: Date | null;
+  /** OIDC identity the user is bound to (both or neither, unique together; 0024, B-103). */
+  oidc_issuer: WithDefault<string | null>;
+  oidc_subject: WithDefault<string | null>;
   version: WithDefault<number>;
   created_at: WithDefault<Date>;
   updated_at: WithDefault<Date>;
@@ -170,6 +174,8 @@ export type SessionsTable = {
   created_at: WithDefault<Date>;
   last_seen_at: WithDefault<Date>;
   expires_at: Date;
+  /** How the session was opened (0024, B-103 point 7). */
+  auth_method: WithDefault<'password' | 'oidc'>;
 };
 
 export type ApiKeysTable = {

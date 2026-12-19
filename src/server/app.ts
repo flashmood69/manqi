@@ -6,7 +6,7 @@ import https from 'node:https';
 import path from 'node:path';
 import fastifyCookie from '@fastify/cookie';
 import fastifyRateLimit from '@fastify/rate-limit';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { AppError } from '../shared/errors.ts';
 import type { LogLevel } from './config.ts';
 import type { Db } from './db/connection.ts';
@@ -47,6 +47,8 @@ import { sensorsRoutes } from './modules/sensors/routes.ts';
 import { setupRoutes } from './modules/setup/routes.ts';
 import type { SetupState } from './modules/setup/service.ts';
 import { sitesRoutes } from './modules/sites/routes.ts';
+import { ssoRoutes } from './modules/sso/routes.ts';
+import { OIDC_CALLBACK_PATH } from './modules/sso/service.ts';
 import { syncRoutes } from './modules/sync/routes.ts';
 import { systemRoutes } from './modules/system/routes.ts';
 import { usersRoutes } from './modules/users/routes.ts';
@@ -74,6 +76,23 @@ const REDACT_PATHS = [
   'api_key',
   '*.api_key',
 ];
+
+/**
+ * Fastify's request log fields, except that the SSO callback's query (a one-time code and the
+ * state) is never logged (ARCHITECTURE §9, DECISIONS B-103).
+ */
+function serializeRequest(request: FastifyRequest) {
+  const url = request.url.startsWith(OIDC_CALLBACK_PATH)
+    ? request.url.replace(/\?.*$/, '?[REDACTED]')
+    : request.url;
+  return {
+    method: request.method,
+    url,
+    host: request.host,
+    remoteAddress: request.ip,
+    remotePort: request.socket?.remotePort,
+  };
+}
 
 export type AppOptions = {
   db: Db;
@@ -134,6 +153,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     logger: {
       level: options.logLevel,
       redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
+      serializers: { req: serializeRequest },
       ...(options.logStream ? { stream: options.logStream } : {}),
     },
     // One code path for HTTP and HTTPS; Fastify's types only know http.Server here.
@@ -188,6 +208,12 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   app.register(authRoutes, { prefix: '/api/v1', db: options.db, cookie });
+  app.register(ssoRoutes, {
+    prefix: '/api/v1',
+    db: options.db,
+    cookie,
+    publicUrl: options.publicUrl,
+  });
   app.register(setupRoutes, { prefix: '/api/v1', db: options.db, cookie, setup: options.setup });
   app.register(sitesRoutes, { prefix: '/api/v1', db: options.db });
   app.register(lookupsRoutes, { prefix: '/api/v1', db: options.db });
