@@ -1,4 +1,5 @@
-// Starts ManQI: configuration → HTTP app (logger) → database migrations → listen → MQTT
+// Starts ManQI: configuration → HTTP app (logger) → pre-migration backup → database
+// migrations → listen → MQTT
 // (embedded broker or external client, DECISIONS B-91) → scheduler. Logs are JSON lines on
 // stdout; only an invalid
 // configuration (before the logger exists) is reported as plain text on stderr.
@@ -9,10 +10,12 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { createDb } from './db/connection.ts';
-import { migrateToLatest, pendingMigrations } from './db/migrate.ts';
+import { appliedMigrations, migrateToLatest, pendingMigrations } from './db/migrate.ts';
 import { createIngestRuntime } from './ingest/runtime.ts';
+import { backupJob } from './jobs/backup.ts';
 import { JOBS } from './jobs/index.ts';
 import { createScheduler } from './jobs/scheduler.ts';
+import { type BackupDeps, preMigrationBackup } from './modules/backup/service.ts';
 import { createSetupState, hasUsers, newSetupToken } from './modules/setup/service.ts';
 import { startBroker } from './mqtt/broker.ts';
 import { startExternal } from './mqtt/external.ts';
@@ -50,8 +53,21 @@ async function main(): Promise<void> {
   });
   // Web Push (B-68): woken by the real-time hub, and the notifications.push job as a fallback.
   const push = createPushSender({ db, contact: config.pushContact, now: () => new Date() });
+  // Database backups (B-100): the daily job, the pre-migration backup and the readiness check.
+  const backup: BackupDeps = {
+    db,
+    databaseUrl: config.databaseUrl,
+    backupDir: config.backupDir,
+    pgDump: { file: config.pgDump, args: [] },
+  };
+  // The backup time is the server's wall clock (B-100 point 1).
+  const serverTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   // The one place that reads the real clock for the scheduler; jobs get it as ctx.now.
-  const scheduler = createScheduler({ db, jobs: [...JOBS, pushJob(push)], now: () => new Date() });
+  const scheduler = createScheduler({
+    db,
+    jobs: [...JOBS, pushJob(push), backupJob(backup, serverTimeZone)],
+    now: () => new Date(),
+  });
   // Rate limits and error reports per API key, shared by REST and MQTT ingestion (B-90, B-91).
   const ingest = createIngestRuntime();
   // Not ready until MQTT has started (below); MQTT off: no check.
@@ -62,6 +78,7 @@ async function main(): Promise<void> {
     db,
     databaseUrl: config.databaseUrl,
     dataDir: config.dataDir,
+    backup,
     webDir: WEB_DIR,
     scheduler,
     logLevel: config.logLevel,
@@ -80,8 +97,28 @@ async function main(): Promise<void> {
   app = server;
   for (const warning of warnings) server.log.warn(warning);
 
-  // M14 adds the pre-migration backup here.
   if (config.autoMigrate) {
+    // A backup before changing the schema (B-101 a–c); when it cannot be taken, start-up stops.
+    if ((await pendingMigrations(db)).length > 0) {
+      let saved: Awaited<ReturnType<typeof preMigrationBackup>>;
+      try {
+        saved = await preMigrationBackup(backup, new Date(), (await appliedMigrations(db)).length);
+      } catch (err) {
+        server.log.fatal(
+          { err },
+          `The backup before the database migrations failed: ${err instanceof Error ? err.message : String(err)}. Fix the cause, or set MANQI_AUTO_MIGRATE=false and run \`npm run manqi -- migrate\` deliberately.`,
+        );
+        process.exit(1);
+      }
+      if (saved.status === 'saved') {
+        server.log.info(
+          { file: saved.result.file, size_bytes: saved.result.size_bytes },
+          'Saved the backup before the database migrations',
+        );
+      } else if (saved.reason === 'backups_off') {
+        server.log.info('No backup before the database migrations: automatic backups are off.');
+      }
+    }
     const applied = await migrateToLatest(db);
     if (applied.length > 0) server.log.info({ migrations: applied }, 'Applied database migrations');
   } else {

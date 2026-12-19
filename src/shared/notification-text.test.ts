@@ -17,5 +17,11 @@ test('every entity type opens a page', () => {
   const paths = NOTIFICATION_ENTITIES.map((entity_type) =>
     notificationPath({ entity_type, entity_id: ID }),
   );
-  expect(paths).toEqual([`/work-orders/${ID}`, `/requests/${ID}`, `/parts/${ID}`, '/alerts']);
+  expect(paths).toEqual([
+    `/work-orders/${ID}`,
+    `/requests/${ID}`,
+    `/parts/${ID}`,
+    '/alerts',
+    '/admin',
+  ]);
 });

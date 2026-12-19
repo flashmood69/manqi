@@ -25,6 +25,7 @@ describe('parseConfig defaults', () => {
     expect(config).toEqual({
       databaseUrl: DB_URL,
       dataDir: path.resolve(CWD, 'data'),
+      backupDir: path.resolve(CWD, 'data', 'backups'),
       pgDump: 'pg_dump',
       port: 3000,
       publicUrl: 'http://localhost:3000',
@@ -85,6 +86,18 @@ describe('server settings', () => {
     );
     const abs = path.resolve('/var/lib/manqi');
     expect(parse({ MANQI_DATA_DIR: abs }).config.dataDir).toBe(abs);
+  });
+
+  test('MANQI_BACKUP_DIR defaults to backups in the data directory, else is resolved', () => {
+    expect(parse({ MANQI_DATA_DIR: 'var/manqi' }).config.backupDir).toBe(
+      path.resolve(CWD, 'var/manqi', 'backups'),
+    );
+    expect(parse({ MANQI_BACKUP_DIR: 'd/backups' }).config.backupDir).toBe(
+      path.resolve(CWD, 'd/backups'),
+    );
+    expect(parse({ MANQI_BACKUP_DIR: '' }).config.backupDir).toBe(
+      path.resolve(CWD, 'data', 'backups'),
+    );
   });
 
   test('MANQI_PG_DUMP is kept as given', () => {

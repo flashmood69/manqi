@@ -41,6 +41,7 @@ export type TestAppOptions = Partial<
     | 'trustProxy'
     | 'liveEvents'
     | 'push'
+    | 'backup'
   >
 > & {
   /** Opens first-run setup with this token (default: setup closed). */
@@ -69,6 +70,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     ...(options.logStream ? { logStream: options.logStream } : {}),
     ...(options.liveEvents ? { liveEvents: options.liveEvents } : {}),
     ...(options.push ? { push: options.push } : {}),
+    ...(options.backup ? { backup: options.backup } : {}),
   });
   // Before ready(): the feature plugins register their routes while the app loads.
   const { onRoute } = options;

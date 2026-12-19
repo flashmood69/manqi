@@ -8,6 +8,7 @@ ManQI is a self-hosted maintenance management system (CMMS): assets, work orders
 
 - **Node.js 26** or newer: <https://nodejs.org>
 - **Docker** with Compose, for the PostgreSQL 18 database during development. Step-by-step guides: [Windows](docs/dev/docker-on-windows.md), [Linux](docs/dev/docker-on-linux.md).
+- **PostgreSQL 18 client tools** (`pg_dump`) on `PATH`, or `MANQI_PG_DUMP` set to it: backups use it, and so do the backup integration tests. Linux: `postgresql-client-18` from the PostgreSQL apt repository. Windows: the PostgreSQL 18 installer with only *Command Line Tools*, or the zip of binaries from EnterpriseDB unpacked anywhere with its `bin` folder on `PATH`.
 - **Git**
 
 ## Run it locally (development)

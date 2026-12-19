@@ -1,13 +1,15 @@
 // Liveness and readiness (ARCHITECTURE §14, PRD PLT-06). Public and unauthenticated, so
 // failures are reported as "error" only; details go to the log.
-// The backup check is added by the task that builds backups (M14).
 
 import { statfs } from 'node:fs/promises';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { sql } from 'kysely';
 import type { Db } from '../db/connection.ts';
+import type { BackupHealth } from '../modules/backup/service.ts';
 
 const DATABASE_TIMEOUT_MS = 2000;
+/** The backup check reads settings, job state and the backup directory, and may run pg_dump. */
+const BACKUP_TIMEOUT_MS = 5000;
 
 type Check = { status: 'ok' | 'error' } & Record<string, unknown>;
 
@@ -70,9 +72,38 @@ export type SchedulerStatus = { lastTickAt: () => Date | null };
  */
 export type MqttStatus = { ok: () => boolean };
 
+/**
+ * Backups (B-100 point 7, B-101 c): `error` after a failed or skipped run, without a backup
+ * younger than 26 h, or without a usable `pg_dump`; always ok while backups are off. Reported
+ * only, like free space: a backup problem never takes a working instance out of service.
+ */
+async function checkBackup(
+  backup: (now: Date) => Promise<BackupHealth>,
+  now: Date,
+  log: FastifyBaseLogger,
+): Promise<Check> {
+  try {
+    const health = await withTimeout(backup(now), BACKUP_TIMEOUT_MS);
+    if (health.status === 'error') {
+      log.warn({ check: 'backup', reason: health.reason }, 'Readiness check reports a problem');
+    }
+    return { status: health.status, enabled: health.enabled };
+  } catch (err) {
+    log.warn({ err, check: 'backup' }, 'Readiness check failed');
+    return { status: 'error' };
+  }
+}
+
 export function registerHealthRoutes(
   app: FastifyInstance,
-  deps: { db: Db; dataDir: string; scheduler: SchedulerStatus; mqtt?: MqttStatus },
+  deps: {
+    db: Db;
+    dataDir: string;
+    scheduler: SchedulerStatus;
+    mqtt?: MqttStatus;
+    backup?: (now: Date) => Promise<BackupHealth>;
+    now: () => Date;
+  },
 ): void {
   // Probed every few seconds by Docker or a load balancer: log only problems.
   const logLevel = atLeastWarn(app.log.level);
@@ -87,8 +118,10 @@ export function registerHealthRoutes(
     const scheduler = checkScheduler(deps.scheduler);
     const mqtt: Check = { status: (deps.mqtt?.ok() ?? true) ? 'ok' : 'error' };
     if (mqtt.status === 'error') request.log.warn({ check: 'mqtt' }, 'Readiness check failed');
-    const checks = { database, data_dir, scheduler, mqtt };
-    const ready = Object.values(checks).every((check) => check.status === 'ok');
+    const ready = [database, data_dir, scheduler, mqtt].every((check) => check.status === 'ok');
+    // Reported only: not part of `ready`.
+    const backup = deps.backup ? await checkBackup(deps.backup, deps.now(), request.log) : null;
+    const checks = { database, data_dir, scheduler, mqtt, ...(backup ? { backup } : {}) };
     return reply.status(ready ? 200 : 503).send({ status: ready ? 'ready' : 'not_ready', checks });
   });
 }

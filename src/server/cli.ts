@@ -1,8 +1,8 @@
-// `npm run manqi -- <command>`: administrative commands (backup comes later). `npm run seed`
-// is `manqi seed`.
+// `npm run manqi -- <command>`: administrative commands. `npm run seed` is `manqi seed`.
 // Output is plain text for a person at a terminal.
 
 import { randomBytes } from 'node:crypto';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { AppError } from '../shared/errors.ts';
@@ -12,6 +12,7 @@ import { type Config, ConfigError, loadConfig } from './config.ts';
 import { createDb, type Db } from './db/connection.ts';
 import { migrateToLatest, pendingMigrations } from './db/migrate.ts';
 import { hashPassword } from './modules/auth/service.ts';
+import { backupNow } from './modules/backup/service.ts';
 import { createUser } from './modules/users/service.ts';
 import { loadDemoPlant } from './seed/demo-plant.ts';
 
@@ -22,6 +23,7 @@ Commands:
   create-admin   Create an administrator with a temporary password
                  (first admin, or recovery when no admin can sign in)
   seed           Load the invented demo plant (only into an installation without assets)
+  backup         Back up the database now (pg_dump into MANQI_BACKUP_DIR, then retention)
 `;
 
 const CREATE_ADMIN_USAGE = 'Usage: manqi create-admin --email <email> --name <name>';
@@ -153,6 +155,40 @@ async function seed(): Promise<void> {
   }
 }
 
+/**
+ * A backup now, with the same checks, retention and `job_state` record as the daily job
+ * (B-100 point 3). Exits non-zero when it is skipped or fails; the admins are notified too.
+ * The log lines of the job are not printed: the outcome below says the same.
+ */
+async function backup(): Promise<void> {
+  const config = readConfig();
+  const db = openDb(config);
+  try {
+    // Works with pending migrations too: back up first, then `manqi migrate` (B-101 a).
+    const quiet = () => {};
+    const outcome = await backupNow(
+      {
+        db,
+        databaseUrl: config.databaseUrl,
+        backupDir: config.backupDir,
+        pgDump: { file: config.pgDump, args: [] },
+      },
+      // The CLI's own clock, passed on as a value.
+      () => new Date(),
+      { info: quiet, warn: quiet, error: quiet },
+    );
+    if (outcome.status === 'running') {
+      fail('A backup is already running. Try again when it has finished.');
+    }
+    if (outcome.status === 'failed') fail(`Backup failed: ${outcome.error}`);
+    const { file, size_bytes, deleted } = outcome.result;
+    process.stdout.write(`Saved ${path.join(config.backupDir, file)} (${size_bytes} bytes).\n`);
+    if (deleted.length > 0) process.stdout.write(`Removed older backups: ${deleted.join(', ')}\n`);
+  } finally {
+    await db.destroy();
+  }
+}
+
 const command = process.argv[2];
 try {
   if (command === 'migrate') {
@@ -161,6 +197,8 @@ try {
     await createAdmin(process.argv.slice(3));
   } else if (command === 'seed') {
     await seed();
+  } else if (command === 'backup') {
+    await backup();
   } else {
     fail(USAGE.trimEnd(), 2);
   }

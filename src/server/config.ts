@@ -18,6 +18,9 @@ export type Config = {
   databaseUrl: string;
   /** Absolute path. */
   dataDir: string;
+  /** Absolute path of the automatic backups; MANQI_BACKUP_DIR, else `<dataDir>/backups` (B-100). */
+  backupDir: string;
+  /** MANQI_PG_DUMP: the `pg_dump` executable (a path, or a name found on PATH). */
   pgDump: string;
   port: number;
   /** Base URL without trailing slash, e.g. `https://manqi.example.com`. */
@@ -110,6 +113,7 @@ const envSchema = z.object({
       'must be a PostgreSQL connection URL like postgres://user:password@host:5432/manqi',
     ),
   MANQI_DATA_DIR: z.string().default('./data'),
+  MANQI_BACKUP_DIR: z.string().optional(),
   MANQI_PG_DUMP: z.string().default('pg_dump'),
   MANQI_PORT: portSchema(3000),
   MANQI_PUBLIC_URL: z
@@ -222,10 +226,15 @@ export function parseConfig(env: Record<string, string | undefined>, cwd: string
     .map((entry) => entry.trim())
     .filter((entry) => entry !== '');
 
+  const dataDir = path.resolve(cwd, e.MANQI_DATA_DIR);
+
   return {
     config: {
       databaseUrl: e.MANQI_DATABASE_URL,
-      dataDir: path.resolve(cwd, e.MANQI_DATA_DIR),
+      dataDir,
+      backupDir: e.MANQI_BACKUP_DIR
+        ? path.resolve(cwd, e.MANQI_BACKUP_DIR)
+        : path.join(dataDir, 'backups'),
       pgDump: e.MANQI_PG_DUMP,
       port: e.MANQI_PORT,
       publicUrl,

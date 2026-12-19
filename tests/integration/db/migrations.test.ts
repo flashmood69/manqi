@@ -78,6 +78,7 @@ const ALL_MIGRATIONS = [
   '0020_rollup_pending',
   '0021_rules',
   '0022_meter_pm',
+  '0023_backup_notifications',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -2708,5 +2709,50 @@ describe('0022_meter_pm', () => {
     const otherAsset = await insertAsset(fresh.db, { site_id: site.id });
     const err = await failure(insertPmSchedule(fresh.db, { ...meter, asset_id: otherAsset.id }));
     expect(isForeignKeyViolation(err, 'pm_schedules_sensor_fkey')).toBe(true);
+  });
+});
+
+describe('0023_backup_notifications', () => {
+  /** Awaits `insert` and returns the error it throws, or null. */
+  async function failure(insert: Promise<unknown>): Promise<unknown> {
+    return insert.then(
+      () => null,
+      (e: unknown) => e,
+    );
+  }
+
+  test('a backup_failed notification of a backup run, of no site; mutable for push', async () => {
+    const user = await insertUser(fresh.db, { role: 'admin' });
+    const row = await insertNotification(fresh.db, {
+      user_id: user.id,
+      site_id: null,
+      kind: 'backup_failed',
+      entity_type: 'backup',
+      entity_id: newId(),
+      params: JSON.stringify({ reason: 'not enough free space' }),
+    });
+    expect(row).toMatchObject({ kind: 'backup_failed', entity_type: 'backup', site_id: null });
+    await fresh.db
+      .insertInto('push_mutes')
+      .values({ user_id: user.id, kind: 'backup_failed' })
+      .execute();
+
+    // The earlier kinds and entity types are still accepted; unknown ones still are not.
+    expect((await insertNotification(fresh.db, { user_id: user.id })).kind).toBe('wo_assigned');
+    const checks: [Record<string, unknown>, string][] = [
+      [{ kind: 'backup_done' }, 'notifications_kind_check'],
+      [{ entity_type: 'backups' }, 'notifications_entity_type_check'],
+    ];
+    for (const [overrides, constraint] of checks) {
+      const err = await failure(insertNotification(fresh.db, { user_id: user.id, ...overrides }));
+      expect(isCheckViolation(err, constraint), constraint).toBe(true);
+    }
+    const mute = await failure(
+      fresh.db
+        .insertInto('push_mutes')
+        .values({ user_id: user.id, kind: 'backup_done' as 'backup_failed' })
+        .execute(),
+    );
+    expect(isCheckViolation(mute, 'push_mutes_kind_check')).toBe(true);
   });
 });

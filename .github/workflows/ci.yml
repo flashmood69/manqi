@@ -63,6 +63,18 @@ jobs:
             exit 1
           }
 
+      # The backup integration tests run a real pg_dump, which must be the server's major
+      # version or newer (ARCHITECTURE §6.4). Ubuntu has no PostgreSQL 18 client: install it from
+      # the PostgreSQL project's apt repository (PGDG), as the Dockerfile does. Small packages
+      # only, no browsers.
+      - name: PostgreSQL 18 client tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends postgresql-common
+          /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          apt-get install -y --no-install-recommends postgresql-client-18
+          pg_dump --version
+
       - name: Lint, typecheck, unit and integration tests
         run: npm run check
 

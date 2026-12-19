@@ -31,6 +31,7 @@ const KIND_LABEL: Record<NotificationKind, MessageKey> = {
   request_recategorized: 'push.kind.request_recategorized',
   low_stock: 'push.kind.low_stock',
   sync_rejected: 'push.kind.sync_rejected',
+  backup_failed: 'push.kind.backup_failed',
 };
 
 type DeviceState = 'checking' | 'unsupported' | 'blocked' | 'off' | 'on' | 'error';

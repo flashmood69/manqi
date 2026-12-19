@@ -1148,6 +1148,7 @@
   "notification.request_recategorized": "Work request {number} moved to {category}: {summary}",
   "notification.low_stock": "Low stock of {part} at {site}: {on_hand} on hand, reorder point {reorder_point}",
   "notification.sync_rejected": "A change to {number} was not saved: {reason}",
+  "notification.backup_failed": "The database backup failed: {reason}",
   "push.title": "Push on this device",
   "push.server_off": "Push notifications are not set up on this server. Your administrator can turn them on (MANQI_PUSH_CONTACT). Everything still appears in the list above.",
   "push.state.checking": "Checking this browser…",
@@ -1168,6 +1169,7 @@
   "push.kind.request_recategorized": "Work requests moved to my category",
   "push.kind.low_stock": "Low stock",
   "push.kind.sync_rejected": "My offline changes that were not saved",
+  "push.kind.backup_failed": "Failed database backups",
   "dashboard.open_work": {
     "one": "Open work: {count} work order",
     "other": "Open work: {count} work orders"

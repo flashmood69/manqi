@@ -65,7 +65,7 @@ export type KpiPeriod = { from: string; to: string };
 const wallFormatters = new Map<string, Intl.DateTimeFormat>();
 
 /** How far the site's wall clock is ahead of UTC at instant `t`, in milliseconds. */
-function zoneOffsetMs(t: number, timeZone: string): number {
+export function zoneOffsetMs(t: number, timeZone: string): number {
   let formatter = wallFormatters.get(timeZone);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat('en-US', {

@@ -130,6 +130,7 @@ Channels: in-app list (always) + Web Push (opt-in per device). Events and recipi
 | Work request submitted | users routed for the request's site and category, else site managers (B-30) |
 | Part stock fell to or below reorder point | site managers (once per crossing) |
 | WO rejected during sync | the technician (in-app) |
+| Database backup failed or skipped (added by B-100) | every active Admin |
 
 No email in release 1. Users can mute push per event type.
 
@@ -1189,3 +1190,14 @@ Settles how M14's backups (PLT-05, NFR-14, ARCHITECTURE §6.4, §12) avoid filli
 5. ***Back up now*.** A button on the same page runs the same code as the job, for example before an upgrade. It answers `202` and runs in the background. While a backup is running, the button is disabled and a second request gets `409 BACKUP_RUNNING`, so a double click never starts two dumps. It writes a `backup.run` audit event (actor: the admin).
 6. **Admins are told when a backup fails or is skipped.** A new notification kind `backup_failed` (in-app and push, B-11, B-67) goes to every active Admin, once per failed run. This adds one event to B-11's list.
 7. **Status, not readiness.** The page shows the last backup (time, size, ok/failed/skipped with the reason), the next scheduled run and the list of kept backups (name, time, size; no download or restore in the app). Restore stays a documented `pg_restore` procedure in OPERATIONS.md. `/health/ready` gains a `backup` check: `error` when the last run failed or was skipped, when no successful backup is younger than 26 h while backups are on, or when `pg_dump` is missing or too old. Like free space, this check is **reported only**: a backup problem must not make Docker or a load balancer take a working instance out of service.
+
+### B-101 Pre-migration backup, readiness with backups off, first backup — Proposed (2026-12-19; a–d confirmed by the developer)
+
+B-100 and ARCHITECTURE §6.4 say migrations run "right after a pre-migration backup", but not what happens around it. The developer approved these answers before the task was built:
+
+- **(a) When the pre-migration backup runs.** Only at start-up with `MANQI_AUTO_MIGRATE=true`, only when migrations are pending **and** the database already has applied migrations (a new, empty installation has nothing to back up). `manqi migrate` takes none: the operator runs it on purpose and can run `manqi backup` first. It is an ordinary backup (same directory, name, pre-flight check and retention).
+- **(b) When it cannot be taken** (no usable `pg_dump`, not enough free space, `pg_dump` failed): start-up **stops** with a message saying why, and that the operator can fix it, or set `MANQI_AUTO_MIGRATE=false` and run `manqi migrate` deliberately. No notification (the database may not be migrated yet); the log and the exit code report it.
+- **(c) With the daily backup turned off** (`enabled: false`, the operator backs up PostgreSQL another way): no pre-migration backup either (one log line), and the readiness `backup` check is always `ok` (`enabled: false`), even without `pg_dump`.
+- **(d) The first automatic backup** of an installation runs at the first scheduler tick after start, not at the next `time`, so a new installation has a backup (and an `ok` readiness check) within minutes. Afterwards it runs once a day at `time`; a run missed while ManQI was stopped runs once at the next start.
+
+Implementation details settled with the task (ARCHITECTURE §6.4, §12): the job, `manqi backup` and *Back up now* share the `backup.daily` row of `job_state`, and a run still marked `running` after 6 h counts as crashed; `manqi backup` also works with migrations pending; a failed run is not retried before the next day (the admins are told); the `backup_failed` notification's entity is the run (`entity_type` `backup`, a new id per run, opening `/admin`), so it needs no nullable columns (migration `0023_backup_notifications`); the readiness check answers `{ status, enabled }` and takes "the last successful backup" from the newest backup file, so manual and pre-migration backups count.

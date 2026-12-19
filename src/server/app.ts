@@ -24,6 +24,7 @@ import { assetTypesRoutes } from './modules/asset-types/routes.ts';
 import { assetsRoutes } from './modules/assets/routes.ts';
 import { auditRoutes } from './modules/audit/routes.ts';
 import { authRoutes } from './modules/auth/routes.ts';
+import { type BackupDeps, createBackupHealth } from './modules/backup/service.ts';
 import { dashboardRoutes } from './modules/dashboard/routes.ts';
 import {
   DEFAULT_EVENTS_TIMINGS,
@@ -77,6 +78,11 @@ export type AppOptions = {
   /** The database of `db`; the real-time hub opens its own LISTEN connection to it. */
   databaseUrl: string;
   dataDir: string;
+  /**
+   * Database backups (B-100): `/health/ready` reports them as its `backup` check. Unset (tests
+   * that do not test backups): no `backup` check.
+   */
+  backup?: Pick<BackupDeps, 'db' | 'backupDir' | 'pgDump'>;
   /** The built SPA (`npm run build:web` → dist/web). */
   webDir: string;
   /** Reported by /health/ready. */
@@ -173,6 +179,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
     dataDir: options.dataDir,
     scheduler: options.scheduler,
     mqtt: options.mqtt,
+    ...(options.backup ? { backup: createBackupHealth(options.backup) } : {}),
+    now: options.now,
   });
 
   app.register(authRoutes, { prefix: '/api/v1', db: options.db, cookie });
