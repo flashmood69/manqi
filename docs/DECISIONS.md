@@ -99,7 +99,7 @@ Labor is entered as minutes per entry (with optional labor category); no timers 
 
 ### B-06 Offline scope and sync (closes OD-06) — Accepted (see ARCHITECTURE §10)
 
-Supported offline actions: start, hold, resume, note, labor, checklist result, part consumption, photo, complete, create work request. No offline creation of work orders, no editing of WO descriptive fields, no manager functions. Cache is replaced on each pull; no expiry while signed in. Logout wipes local data after confirming unsynced ops.
+Supported offline actions: start, hold, resume, note, labor, checklist result, part consumption, photo, complete, create work request (**release 1: online only**, B-84). No offline creation of work orders, no editing of WO descriptive fields, no manager functions. Cache is replaced on each pull; no expiry while signed in. Logout wipes local data after confirming unsynced ops.
 
 ### B-07 Sensor data contract (closes OD-07) — Accepted (see ARCHITECTURE §11)
 
@@ -943,9 +943,11 @@ Implements the push, pull triggers, photo-first ordering and optimistic local ap
 - **After completing** the execute screen shows "Completed by <me>, <time>" with the device's time (the server's time arrives with the next pull, on the full page).
 - **Loading:** with nothing stored, *My work* and the execute screen wait for the engine's first cycle before saying that the work is not on this device yet.
 
-### B-84 Creating work requests offline — Open (2026-11-18, before the end of M11)
+### B-84 Creating work requests offline — Accepted: (c) (decided by the developer 2026-12-20)
 
 B-06 lists "create work request" among the offline actions, and the server accepts `create_request` ops (B-81). The request form, however, needs the user's sites, the assets of a site and the active work categories (B-30, B-43), while the work package carries only the assets of the user's work orders (ARCHITECTURE §10). Options: (a) a technician can report offline only against the assets in their work package (or no asset), with the categories already in the package's lookups; (b) the package also carries every active asset of the user's sites (code and name only), which can be large; (c) requests stay online in release 1 and B-06 is amended. Until decided, requests are created online only. The product owner decides before M11 is accepted.
+
+**Decided 2026-12-20: (c).** In release 1 a problem is reported online only (the in-app form, or the request portal); B-06 is amended. The server keeps accepting `create_request` ops (B-81), so a later version can add (a) without a server change; the app does not queue them. Listed in `docs/KNOWN_LIMITATIONS.md`; the technician quick start already says reporting needs a connection.
 
 ### B-85 Sync status, "Needs attention" and the outbox warnings — Proposed (2026-11-18; points 1–5 approved by the developer)
 
