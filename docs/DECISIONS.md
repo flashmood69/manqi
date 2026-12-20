@@ -1339,3 +1339,28 @@ Completes B-13 for release 1; B-80 already covers the technician screens at phon
 3. **Closing a dialog lost the focus** (2.4.3): Radix gives the focus back only to a `DialogTrigger`, and ManQI opens every dialog from an ordinary button, so after Escape, *Cancel* or saving, a keyboard user started again from the top of the page. `DialogContent` now gives the focus back to the element that had it when the dialog opened, if it is still on the page (`src/web/components/ui/dialog.test.tsx`).
 
 **Not covered:** this keyboard pass is scripted, run by the coding agent, not a person. A screen reader (NVDA, VoiceOver, TalkBack), zoom to 400 %, and the phone's on-screen keyboard (B-80) were not tried. They belong in UAT with pilot users (M16).
+
+### B-109 Clean-install timing — Proposed (2026-12-20, closes the M16 clean-install task)
+
+**Target** (B-12, PRD NFR-08): a documented clean install reaches a working dashboard in under 10 minutes, under the stated prerequisites (OPERATIONS *Before you start*).
+
+**Method:** `npm run test:install` (`scripts/install-check.ts`, no new dependency) follows OPERATIONS step by step from an empty folder and stops the clock when the dashboard is shown:
+- **Docker Compose:** `git clone`, `.env`, the image built without build cache (`build --no-cache --pull`), `up -d --wait` (both containers healthy).
+- **Native:** `git clone`, `npm ci` with an empty npm cache of its own, `npm run build:web`, `npm prune --omit=dev`, a new database, the settings file, ManQI started with `node`.
+- **Both:** the setup token read from the log, then `/setup` completed in Chromium. The test uses its own ports and Compose project (`manqi-install`), so a development stack keeps running, and it removes its containers, volumes and database afterwards.
+
+**Results** (2026-12-20, `606f07a`, a Windows 11 workstation, Docker Desktop 29.9, PostgreSQL 18.7 for Windows; the script's typing takes no time):
+
+| Install | Clone | Install/build | Start to ready | Setup to dashboard | **Total** | Target |
+|---|--:|--:|--:|--:|--:|---|
+| Docker Compose | 0.8 s | 36 s (image) | 12 s | 0.5 s | **50 s** | pass |
+| Windows native | 0.8 s | 16 s (npm ci 12 s, build 2 s, prune 1 s) | 2 s | 0.5 s | **19 s** | pass |
+
+**What the numbers leave out, and what a person adds:**
+- **Docker base images.** The two base images were already on the machine: `node:26-slim` 87 MB and `postgres:18` 169 MB compressed. On an empty machine that is about 45 s more at 50 Mbit/s, or 3.5 minutes at 10 Mbit/s. The build's own downloads (Debian packages, npm) are included above.
+- **A person's reading and typing:** the `.env` or settings file, finding the token in the log, and the setup form. Estimated at 3–5 minutes on top. Even on a slow line the Docker install stays well under 10 minutes.
+- **The Windows prerequisites** are not timed: the PostgreSQL, Node.js and Git installers, and on Windows Server the WinSW service (download, `install`, `start`), `icacls` and the firewall rule. These steps need an administrator, and they were not run on this workstation: the test started ManQI with `node` in the foreground against a PostgreSQL 18 cluster from the zip build. With the installers, a person following the guide needs about 10–15 minutes from an empty Windows Server, most of it the PostgreSQL installer. B-12 sets the 10-minute target for Docker Compose; the native install meets it once its prerequisites are installed, as NFR-08 allows ("under stated prerequisites").
+
+**Found:** nothing in the guides had to change. The test itself first read the setup token wrongly from the JSON log line, which is a script bug and not a guide problem; a person copies the 24 characters after *setup token*.
+
+**Still to do by a person:** the Windows Server service install, timed once on a clean VM before the release (M16 release checklist).

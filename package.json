@@ -24,6 +24,7 @@
     "test:e2e": "playwright test",
     "test:restore": "node --env-file-if-exists=.env scripts/restore-check.ts",
     "test:load": "node scripts/load.ts",
+    "test:install": "node scripts/install-check.ts",
     "check": "biome check . && tsc --noEmit && vitest run --project unit --coverage && vitest run --project integration"
   },
   "devDependencies": {
