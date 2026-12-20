@@ -611,6 +611,12 @@ saved just before the upgrade, and start ManQI. Work entered since the upgrade i
 **Upgrading by hand.** With `MANQI_AUTO_MIGRATE=false`, ManQI refuses to start while the
 database needs changes. Then run the `backup` command, then `migrate`, then start ManQI.
 
+**Security updates of the Docker image.** The image is based on Debian, whose security fixes
+ManQI cannot ship in a release. Every `docker compose build --pull` applies the ones available
+that day, so rebuild every month or so, and when a Debian advisory concerns you, even without a
+new ManQI version: `docker compose build --pull`, then `docker compose up -d`. The image has no
+`npm`; run ManQI's commands with `node`, e.g. `docker compose exec manqi node src/server/cli.ts backup`.
+
 **PostgreSQL itself** is upgraded independently (e.g. 18 to 19) with PostgreSQL's own tools.
 Afterwards install the matching client tools on the ManQI machine, or the System page reports
 `pg_dump` as too old.

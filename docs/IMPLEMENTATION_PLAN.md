@@ -294,7 +294,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 **PRD:** §16.5 acceptance gate; NFR-01–16.
 
 - [x] Performance: load script (`scripts/load.ts` with autocannon or k6) on the reference workload; compare with B-12; fix hot spots (indexes, `EXPLAIN ANALYZE`) on PostgreSQL with the reference-workload hardware. (Done 2026-12-19: `npm run test:load`, built without autocannon or k6, method DECISIONS B-104; results B-105: every B-12 target measured is met after batching the offline work package's reads, except work-order search in all statuses, improved to p95 323 ms and accepted as a known limitation for the release notes, B-106.)
-- [ ] Security: review against ARCHITECTURE §9; dependency audit; container scan; manual test of auth, uploads, sync, ingest abuse; fix all high/critical.
+- [x] Security: review against ARCHITECTURE §9; dependency audit; container scan; manual test of auth, uploads, sync, ingest abuse; fix all high/critical. (Done 2026-12-20: DECISIONS B-107; the image's fixable highs removed by `apt-get upgrade` and dropping npm from the runtime image, no open high or critical.)
 - [ ] Accessibility: axe on all main screens + manual keyboard pass (B-13).
 - [ ] Clean-install timing test (< 10 min to dashboard) on Docker and on Windows native.
 - [ ] User guides: technician quick start, manager guide, admin guide (short, task-oriented, in `docs/guides/`).

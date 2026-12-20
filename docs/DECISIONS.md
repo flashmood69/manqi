@@ -1299,3 +1299,25 @@ Writes (no target): create, transition, labor, note, request p95 25–40 ms. Exp
 The agent recommended (b) now, as it changes nothing visible, together with counting a search's matches in the same scan as its page (`count(*) over ()`; other lists keep their separate count, which lets the page stop early on an index), and (a) over (c) if that was not enough; the developer took the recommendation.
 
 **Done (2026-12-19):** `listWorkOrders` (`src/server/modules/workorders/list.ts`) matches the assets once (`wo.asset_id in (select id from assets where code ilike … or name ilike …)`) and, with `q`, counts in the page's own scan; a page past the end counts apart. The same work orders, order and `total` as before (`tests/integration/work-order-lists.test.ts`, *search*). Re-measured (reference phase, `npm run test:load -- --keep --phase reference`): p50 / p95 / p99 183 / 323 / 426 ms, against 161 / 721 / 738 before. Still 23 ms over the target, so **(a)**: release 1 lists "search in all statuses takes up to about half a second at 200,000 work orders" under known limitations (M16 release notes). The backlog search (the default filter) is fast. (c) `pg_trgm` stays the way out if pilot users find search slow at UAT; it needs PLT-01 changed first.
+
+### B-107 Security review before release 1 — Proposed (2026-12-20, closes the M16 security task)
+
+**Scope.** The release gate of NFR-06: the code against ARCHITECTURE §9, the dependency audit, a scan of the Docker image, and by hand the abuse of sign-in, uploads, offline sync and ingestion. Not in scope: a formal threat model or an external penetration test (a pilot customer may ask for one), and the browser side beyond the headers it gets.
+
+**Method.**
+- *Code against §9:* every route either calls `authorize()` or is one of the public routes §9 lists (sign-in, setup, SSO, the portal: checked by listing every route of every `routes.ts`); no `sql.raw`, `sql.lit` or string-built SQL (only `sql.ref` of fixed column names); no `eval`, `new Function` or `dangerouslySetInnerHTML`; CSV export cells that a spreadsheet would run as a formula are prefixed with `'`; log redaction of cookies, authorization, passwords, secrets, tokens and API keys, and of the SSO callback's query.
+- *Dependencies:* `npm audit` (all and production only).
+- *Image:* Trivy (`aquasec/trivy`, run as a container, nothing added to the repository) on `manqi:local` built from `main`, HIGH and CRITICAL.
+- *By hand:* a probe script against the load stack (`compose.load.yaml`, the reference data of B-104) with real HTTP and MQTT, 49 checks: session cookie flags; identical answers for a wrong password and an unknown email; the login rate limit; CSRF with a foreign or missing `Origin`; `text/plain` bodies; foreign-site work orders, notes, assets and list filters (404 or empty); Technician and Requester refused the users, audit, API-key and sync endpoints; forged sessions; CSP and headers; SSO `next=//evil`; error bodies and `/health/ready` without internals. Uploads: HTML as JPEG, SVG, `text/html`, 11 MB, a path in the id, another user's read and overwrite of an unattached file, download headers, no session. Sync: a push for another `user_id`, an op on a foreign-site work order (rejected, nothing written), 5,000 ops. REST ingest: no key, wrong secret, a session cookie, 300 KB body, 501 readings, a foreign-site asset, a future time, `1e400`, an SQL-looking sensor key, more than 10 requests per second, `text/plain`. MQTT: wrong password, anonymous, subscribe, a topic outside `manqi/`, a 300 KB packet, a foreign-site asset. The probe was a scratch script run once and not kept in the repository.
+
+**Results.**
+
+| Area | Finding | Severity | Done |
+|---|---|---|---|
+| Image | 154 HIGH (0 CRITICAL) in the base image: 96 with a Debian or npm fix not yet in `node:26-slim` (krb5, OpenSSL, glibc, zlib, zstd, shadow; and `tar`, `undici`, `brace-expansion` inside the bundled npm) | high | The runtime stage runs `apt-get upgrade` and removes npm, npx and corepack, which ManQI does not use at runtime. After: 58 HIGH, all Debian `affected` or `fix_deferred` (no fix published: util-linux, ncurses, SQLite, systemd, Perl, krb5, dpkg, acl), none reachable from ManQI's network surface; a rebuild picks up their fixes (OPERATIONS *Upgrading*). |
+| Dependencies | `minimatch` 11.0.8 (via `@fastify/static` → `glob`): a cache-key weighting issue | low | `npm audit fix` (lockfile only, now 11.0.19, BlueOak-1.0.0). `npm audit` now finds 0. |
+| Code | none | — | — |
+| By hand | 49 of 49 checks as designed | — | — |
+| Logs | The portal status link's token is in the request log's URL (`/api/v1/public/requests/<token>`, `/r/<token>`); it only shows one report's public status | low | Accepted; the log is the administrator's |
+
+**Consequences.** No high or critical finding is open. Release 1 image users rebuild with `--pull` to get Debian's fixes (OPERATIONS). The CI job audits production dependencies at `high`; it does not scan the image. Adding an image scan to CI would need a third-party action or a Trivy download in the workflow, which is a decision of its own: not done here.

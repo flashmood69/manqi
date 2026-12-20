@@ -16,7 +16,10 @@ FROM node:26-slim
 
 # pg_dump for the automatic backups (§6.4) must match PostgreSQL 18, which Debian does not
 # ship yet: add the PostgreSQL project's apt repository (PGDG) with Debian's own helper.
+# Debian's security updates are applied at every build, so a rebuild picks up fixes the base
+# image does not have yet (M16 security review, DECISIONS B-107).
 RUN apt-get update \
+  && apt-get upgrade -y --no-install-recommends \
   && apt-get install -y --no-install-recommends ca-certificates postgresql-common \
   && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
   && apt-get install -y --no-install-recommends postgresql-client-18 \
@@ -24,7 +27,11 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# npm is needed only to install: ManQI runs with `node`, so npm, npx and corepack (and the
+# packages they bundle) are removed from the image (B-107).
+RUN npm ci --omit=dev && npm cache clean --force \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 # The server runs its TypeScript directly (Node type stripping); no server build step.
 COPY src/server ./src/server
 COPY src/shared ./src/shared
