@@ -1,0 +1,152 @@
+# ManQI release notes
+
+## 1.0.0 — draft, not released
+
+> **Draft.** This release is not tagged yet. It waits for user acceptance testing with pilot
+> users and the go/no-go decision (IMPLEMENTATION_PLAN M16). The date, the tag and any fixes
+> from UAT are added then.
+
+The first release of ManQI: a self-hosted maintenance management system (CMMS) for small and
+medium plants. It runs as one Node.js process with one PostgreSQL database, in Docker or as a
+Linux or Windows service, and is free software under the MIT License.
+
+### What it does
+
+**Assets**
+- A hierarchy per site: buildings, areas, lines, equipment and components.
+- Asset types with their own custom fields, criticality, and the status Operational, Degraded,
+  Down or Decommissioned.
+- A maintenance history per asset: its work orders, preventive maintenance and status changes.
+- QR labels, printed from ManQI, that open the asset on a phone, or the problem report for
+  people without an account.
+- Spare parts linked to the assets they fit.
+
+**Requests and work orders**
+- A request portal for staff without an account, reached from a label or a link; it can be
+  published on its own, without the rest of ManQI.
+- Requests routed by site and category to the right people.
+- Work orders with priority (Critical, High, Medium, Low), assignment, planned start, due date
+  and estimate; a backlog and a week view.
+- The lifecycle Open, In progress, On hold (*Pending parts* when waiting for parts), Completed,
+  Verified and Cancelled, with reasons where they matter.
+- Checklists, notes, photos, labor, parts used, and problem, cause and remedy codes; a PDF
+  report of each work order.
+
+**Preventive maintenance**
+- Schedules by calendar interval, by meter reading (from a counter sensor or a reading entered
+  by hand), or by condition (a sensor rule with a PM template).
+- Work orders generated when a schedule is due, once, even after a restart.
+- Templates with checklists, a forecast of the coming work, and PM compliance with its due,
+  on-time and late work shown.
+
+**Technician app**
+- Installable from the browser on Android and iPhone, no app store.
+- *My work* stays on the phone: start, hold, complete, notes, labor, checklist, parts and photos
+  all work without a connection and sync later, without overwriting what changed on the server.
+- QR scanning with the camera, photo capture, and push notifications for new assignments and
+  escalations.
+
+**Spare parts**
+- A catalog with stock per site, reorder points, receipts, adjustments, consumption and returns,
+  each with its movement history.
+- A low-stock list and a notification when a part falls to its reorder point.
+
+**Sensors and alerts**
+- Readings over MQTT (a built-in broker, or an existing one such as Mosquitto, HiveMQ or EMQX)
+  and over a REST API with API keys.
+- Rules on thresholds, with an optional duration, that raise alerts and can open work orders.
+- Readings charts per asset; raw readings kept 90 days by default, hourly and daily summaries
+  kept for trends.
+
+**Dashboard and reports**
+- A live dashboard of open and overdue work, overdue PM and asset health.
+- Reports on MTTR, PM compliance and technician workload, with CSV and PDF export.
+- Every list and report exports to CSV and JSON; the work-order list and the MTTR, PM
+  compliance and workload reports also to PDF.
+
+**Users and administration**
+- The roles Admin, Manager, Technician and Requester, each user limited to their sites;
+  enforced by the server, not only hidden in the screens.
+- Local accounts, and optional single sign-on with one OpenID Connect provider (for example
+  Microsoft Entra ID, Google or Keycloak).
+- *Technician permissions*: whether technicians may create corrective work orders, and whether
+  they may work on any work order of their sites.
+- An audit log of every business and security change.
+- CSV import of sites, users, assets, parts and stock, and sensors, with a dry run.
+- Daily automatic backups (7 kept by default), a full export in open formats, and health
+  endpoints for monitoring.
+
+The screens are in English. Times are shown in each site's time zone.
+
+### Requirements
+
+| | |
+|---|---|
+| Database | PostgreSQL 18 or newer, no extensions or superuser rights needed |
+| Server | Linux x64 or arm64 (Docker or native), or Windows Server 2019 or newer (native). Raspberry Pi 4 or 5 with 4 GB works for a smaller plant, best effort |
+| Native installs | Node.js 26 or newer, and the PostgreSQL client tools (`pg_dump`) of the server's version or newer |
+| Size | 2 vCPU, 4 GB RAM and 40 GB disk for 5 sites, 100 users and 300 sensors, ManQI and PostgreSQL together |
+| Browsers | The latest two versions of Chrome, Edge, Firefox and Safari; Safari on iOS 16.4 or newer and Chrome on Android for the technician app |
+| Network | HTTPS for phones (camera, installed app and push) |
+
+### Installing
+
+There is no earlier version, so there is nothing to upgrade. Install from the repository at the
+release tag:
+
+```bash
+git clone https://github.com/flashmood69/manqi.git
+cd manqi
+git checkout v1.0.0
+```
+
+Then follow [docs/OPERATIONS.md](OPERATIONS.md) for Docker Compose, Linux or Windows Server,
+HTTPS, backups and the features that need IT (request portal, push, MQTT). The Docker image is
+built on your machine from that folder; no image is published.
+
+The user guides are in [docs/guides/](guides/): a technician quick start, a manager guide and an
+admin guide.
+
+### Known limitations
+
+The full list, with workarounds, is in [docs/KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md). In short:
+
+- Reporting a problem needs a connection; the rest of the technician's work does not.
+- A wrong labor entry cannot be corrected.
+- Seven work and stock rules are fixed at their defaults; only the two technician permissions
+  can be changed.
+- The phone keeps only the work assigned to its user, together with the whole parts catalog.
+- Searching work orders in all statuses at 200,000 work orders is slightly slower than the
+  target (about 0.3 to 0.5 s).
+- Not in this release: bills of materials beyond linking parts to assets, part reservations,
+  several storerooms per site, purchasing, email notifications, other languages, Modbus and
+  OPC-UA (planned as bridges to MQTT, not native protocols).
+
+### How it was tested
+
+- Automated tests on every change: unit tests (business rules fully covered), integration tests
+  on PostgreSQL 18, browser tests on desktop and phone sizes, and a backup-and-restore check
+  that restores both backup formats into empty databases.
+- **Load** (DECISIONS B-105): the reference workload of 5 sites, 25 concurrent users, 20,000
+  assets, 200,000 work orders and 300 sensors, on ManQI and PostgreSQL limited to 1 CPU each.
+  Every target was met except the all-status search above; 50 readings a second were stored
+  without loss, and bursts of 500 over REST.
+- **Security** (B-107): a code review against the security rules, a dependency audit with no
+  open findings, an image scan with every fixable high finding fixed, and 49 attacks by hand on
+  sign-in, sites, roles, uploads, sync and sensors, all refused.
+- **Accessibility** (B-108): automated WCAG 2.2 AA checks on every main screen and dialog, and a
+  keyboard-only pass.
+- **Installation** (B-109): from an empty folder to the dashboard in under a minute with Docker
+  Compose and natively, not counting downloads of the base images and prerequisites.
+- **Licenses** (B-111): every one of the 328 packages a release ships is under an allowed
+  license; their texts are in [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES), also in the image
+  and at `/third-party-notices.txt`.
+
+Still to be checked with people during UAT: the technician app in the field, screen readers and
+zoom, and the Windows Server service install on a clean machine.
+
+### License
+
+ManQI is released under the [MIT License](../LICENSE). Contributions are welcome; see
+[CONTRIBUTING.md](../CONTRIBUTING.md). Report security problems privately as
+[SECURITY.md](../SECURITY.md) describes.

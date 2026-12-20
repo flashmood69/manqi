@@ -79,6 +79,7 @@ Without a `.env` file, Compose uses development defaults. For anything beyond a 
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture and product decisions with their reasons |
 | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Milestones and tasks |
 | [docs/guides/](docs/guides/) | For users: [technician quick start](docs/guides/technician-quick-start.md), [manager guide](docs/guides/manager-guide.md), [admin guide](docs/guides/admin-guide.md) |
+| [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) | What each release contains (1.0.0 is a draft until it is tagged) |
 | [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) | What release 1 does not do yet, or does more slowly than its targets |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Running ManQI: install (Docker, Linux, Windows Server), HTTPS, backups and restore, full export, upgrades, troubleshooting, and the features that need IT (request portal, push, MQTT) |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |

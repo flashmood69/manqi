@@ -301,7 +301,7 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 - [ ] UAT with pilot users across PRD §16.3 scenarios; fix release blockers.
 - [x] License compliance (B-17): verify every production dependency's license against the allowed list; generate `THIRD_PARTY_NOTICES` for the Docker image and SPA bundle. (Done 2026-12-20: `npm run licenses`, checked in CI; 328 packages, none disallowed; the notices ship in the image and at `/third-party-notices.txt`, DECISIONS B-111.)
 - [ ] Community files and repository settings per B-17 (`README.md` final version, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`; private vulnerability reporting, Discussions, branch protection, DCO check). Do this earlier if the repository is made public before M16. (2026-12-20: files and the DCO check done; the conduct contact and the repository settings wait for the developer and for going public, DECISIONS B-112.)
-- [ ] Release: version tag, release notes, known limitations. (Known limitations drafted 2026-12-20 in `docs/KNOWN_LIMITATIONS.md`; update after UAT.)
+- [ ] Release: version tag, release notes, known limitations. (Known limitations drafted 2026-12-20 in `docs/KNOWN_LIMITATIONS.md`, release notes for 1.0.0 drafted in `docs/RELEASE_NOTES.md`; update both after UAT, then set `package.json` to 1.0.0, date the notes and tag `v1.0.0`.)
 
 **Done when:** every item of PRD §16.5 has evidence (link to CI run, report or signed UAT sheet).
 **Human checkpoint:** go/no-go meeting (product owner + developer + pilot IT admin).
