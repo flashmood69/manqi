@@ -31,3 +31,13 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
 }
 
 export const TabsContent = TabsPrimitive.Content;
+
+/**
+ * The id that filter tabs (tabs without a `TabsContent`, which only change the list below them)
+ * pass as `aria-controls` to every trigger and put on that list, so each tab names a panel that
+ * exists (WCAG 4.1.2, DECISIONS B-108).
+ */
+export const filterTabPanel = (id: string) => ({
+  triggers: { 'aria-controls': id },
+  panel: { id },
+});

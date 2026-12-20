@@ -21,7 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table.tsx';
-import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs.tsx';
+import { filterTabPanel, Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs.tsx';
 import { api } from '../../lib/api.ts';
 import { formatInstant, formatNumber } from '../../lib/format.ts';
 import { SELECT_CLASS, useSites } from '../assets/common.tsx';
@@ -100,7 +100,7 @@ export function AlertsPage() {
         <Tabs value={view} onValueChange={(value) => show({ view: value as AlertView })}>
           <TabsList aria-label={t('alerts.view')}>
             {ALERT_VIEWS.map((v) => (
-              <TabsTrigger key={v} value={v}>
+              <TabsTrigger key={v} value={v} {...LIST_PANEL.triggers}>
                 {t(VIEW_LABEL[v])}
               </TabsTrigger>
             ))}
@@ -136,118 +136,122 @@ export function AlertsPage() {
         </p>
       )}
 
-      {list.isPending ? (
-        <p className="mt-4 text-muted-foreground">{t('common.loading')}</p>
-      ) : list.isError ? (
-        <p role="alert" className="mt-4 text-destructive">
-          {t('common.load_error')}
-        </p>
-      ) : alerts.length === 0 ? (
-        <p className="mt-4 text-muted-foreground">{t(`alerts.empty.${view}`)}</p>
-      ) : (
-        <>
-          <p className="mt-4 text-sm text-muted-foreground">
-            {t('alerts.count', { count: total })}
+      <div {...LIST_PANEL.panel}>
+        {list.isPending ? (
+          <p className="mt-4 text-muted-foreground">{t('common.loading')}</p>
+        ) : list.isError ? (
+          <p role="alert" className="mt-4 text-destructive">
+            {t('common.load_error')}
           </p>
-          <Table className="mt-2">
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('alerts.fired')}</TableHead>
-                <TableHead>{t('alerts.asset')}</TableHead>
-                <TableHead>{t('alerts.rule')}</TableHead>
-                <TableHead>{t('alerts.value')}</TableHead>
-                <TableHead>{t('alerts.cleared')}</TableHead>
-                <TableHead>{t('alerts.work_order')}</TableHead>
-                <TableHead>{t('alerts.acknowledged')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {alerts.map((a) => {
-                const zone = zoneOf(a.site_id);
-                return (
-                  <TableRow key={a.id}>
-                    <TableCell className="whitespace-nowrap">
-                      {formatInstant(a.fired_at, zone)}
-                    </TableCell>
-                    <TableCell>
-                      <Link
-                        to={`/assets/${a.asset_id}`}
-                        className="font-medium underline-offset-4 hover:underline"
-                      >
-                        {a.asset_code}
-                      </Link>{' '}
-                      <span className="text-muted-foreground">{a.asset_name}</span>
-                    </TableCell>
-                    <TableCell>
-                      <span className="font-medium">{a.rule_name}</span>
-                      <span className="block text-sm text-muted-foreground">
-                        {a.sensor_key} {alertCondition(a)}
-                      </span>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {formatNumber(a.value)} {a.unit}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {a.cleared_at ? (
-                        formatInstant(a.cleared_at, zone)
-                      ) : (
-                        <span className="rounded border border-destructive px-1.5 text-xs text-destructive">
-                          {t('alerts.active')}
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {a.wo_id && a.wo_number !== null ? (
+        ) : alerts.length === 0 ? (
+          <p className="mt-4 text-muted-foreground">{t(`alerts.empty.${view}`)}</p>
+        ) : (
+          <>
+            <p className="mt-4 text-sm text-muted-foreground">
+              {t('alerts.count', { count: total })}
+            </p>
+            <Table className="mt-2">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('alerts.fired')}</TableHead>
+                  <TableHead>{t('alerts.asset')}</TableHead>
+                  <TableHead>{t('alerts.rule')}</TableHead>
+                  <TableHead>{t('alerts.value')}</TableHead>
+                  <TableHead>{t('alerts.cleared')}</TableHead>
+                  <TableHead>{t('alerts.work_order')}</TableHead>
+                  <TableHead>{t('alerts.acknowledged')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {alerts.map((a) => {
+                  const zone = zoneOf(a.site_id);
+                  return (
+                    <TableRow key={a.id}>
+                      <TableCell className="whitespace-nowrap">
+                        {formatInstant(a.fired_at, zone)}
+                      </TableCell>
+                      <TableCell>
                         <Link
-                          to={`/work-orders/${a.wo_id}`}
-                          className="underline-offset-4 hover:underline"
+                          to={`/assets/${a.asset_id}`}
+                          className="font-medium underline-offset-4 hover:underline"
                         >
-                          {woNumber(a.wo_number)}
-                        </Link>
-                      ) : (
-                        '—'
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {a.acknowledged_at ? (
-                        <span className="text-sm">
-                          {a.acknowledged_by_name}
-                          <span className="block text-muted-foreground">
-                            {formatInstant(a.acknowledged_at, zone)}
-                          </span>
+                          {a.asset_code}
+                        </Link>{' '}
+                        <span className="text-muted-foreground">{a.asset_name}</span>
+                      </TableCell>
+                      <TableCell>
+                        <span className="font-medium">{a.rule_name}</span>
+                        <span className="block text-sm text-muted-foreground">
+                          {a.sensor_key} {alertCondition(a)}
                         </span>
-                      ) : (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={acknowledge.isPending}
-                          onClick={() => acknowledge.mutate(a.id)}
-                          aria-label={t('alerts.acknowledge_label', {
-                            rule: a.rule_name,
-                            asset: a.asset_code,
-                          })}
-                        >
-                          {t('alerts.acknowledge')}
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-          {list.hasNextPage && (
-            <Button
-              className="mt-4"
-              variant="outline"
-              disabled={list.isFetchingNextPage}
-              onClick={() => void list.fetchNextPage()}
-            >
-              {t('alerts.load_more')}
-            </Button>
-          )}
-        </>
-      )}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {formatNumber(a.value)} {a.unit}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {a.cleared_at ? (
+                          formatInstant(a.cleared_at, zone)
+                        ) : (
+                          <span className="rounded border border-destructive px-1.5 text-xs text-destructive">
+                            {t('alerts.active')}
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {a.wo_id && a.wo_number !== null ? (
+                          <Link
+                            to={`/work-orders/${a.wo_id}`}
+                            className="underline-offset-4 hover:underline"
+                          >
+                            {woNumber(a.wo_number)}
+                          </Link>
+                        ) : (
+                          '—'
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {a.acknowledged_at ? (
+                          <span className="text-sm">
+                            {a.acknowledged_by_name}
+                            <span className="block text-muted-foreground">
+                              {formatInstant(a.acknowledged_at, zone)}
+                            </span>
+                          </span>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={acknowledge.isPending}
+                            onClick={() => acknowledge.mutate(a.id)}
+                            aria-label={t('alerts.acknowledge_label', {
+                              rule: a.rule_name,
+                              asset: a.asset_code,
+                            })}
+                          >
+                            {t('alerts.acknowledge')}
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+            {list.hasNextPage && (
+              <Button
+                className="mt-4"
+                variant="outline"
+                disabled={list.isFetchingNextPage}
+                onClick={() => void list.fetchNextPage()}
+              >
+                {t('alerts.load_more')}
+              </Button>
+            )}
+          </>
+        )}
+      </div>
     </section>
   );
 }
+
+const LIST_PANEL = filterTabPanel('alerts-list');

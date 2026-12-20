@@ -25,7 +25,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table.tsx';
-import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs.tsx';
+import { filterTabPanel, Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs.tsx';
 import { api } from '../../lib/api.ts';
 import { addDays, isDay, mondayOf, todayIn } from '../../lib/calendar.ts';
 import { formatDay } from '../../lib/format.ts';
@@ -67,15 +67,21 @@ export function WorkOrdersPage() {
         onValueChange={(value) => update({ view: value === 'list' ? '' : value })}
       >
         <TabsList aria-label={t('wo.view')}>
-          <TabsTrigger value="list">{t('wo.view.list')}</TabsTrigger>
-          <TabsTrigger value="calendar">{t('wo.view.calendar')}</TabsTrigger>
+          <TabsTrigger value="list" {...VIEW_PANEL.triggers}>
+            {t('wo.view.list')}
+          </TabsTrigger>
+          <TabsTrigger value="calendar" {...VIEW_PANEL.triggers}>
+            {t('wo.view.calendar')}
+          </TabsTrigger>
         </TabsList>
       </Tabs>
-      {view === 'list' ? (
-        <Backlog params={params} update={update} sites={siteList} />
-      ) : (
-        <WeekCalendar params={params} update={update} sites={siteList} />
-      )}
+      <div {...VIEW_PANEL.panel}>
+        {view === 'list' ? (
+          <Backlog params={params} update={update} sites={siteList} />
+        ) : (
+          <WeekCalendar params={params} update={update} sites={siteList} />
+        )}
+      </div>
       {creating && (
         <WorkOrderFormDialog
           workOrder={null}
@@ -86,6 +92,8 @@ export function WorkOrdersPage() {
     </section>
   );
 }
+
+const VIEW_PANEL = filterTabPanel('work-orders-view');
 
 type Site = { id: string; code: string; name: string; time_zone: string };
 

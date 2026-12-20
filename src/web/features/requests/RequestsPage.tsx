@@ -23,7 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table.tsx';
-import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs.tsx';
+import { filterTabPanel, Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs.tsx';
 import { api } from '../../lib/api.ts';
 import { formatInstant } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
@@ -86,8 +86,12 @@ export function RequestsPage() {
           onValueChange={(value) => show({ scope: value as Scope })}
         >
           <TabsList aria-label={t('requests.scope')}>
-            <TabsTrigger value="routed">{t('requests.scope.routed')}</TabsTrigger>
-            <TabsTrigger value="all">{t('requests.scope.all')}</TabsTrigger>
+            <TabsTrigger value="routed" {...LIST_PANEL.triggers}>
+              {t('requests.scope.routed')}
+            </TabsTrigger>
+            <TabsTrigger value="all" {...LIST_PANEL.triggers}>
+              {t('requests.scope.all')}
+            </TabsTrigger>
           </TabsList>
         </Tabs>
       )}
@@ -95,11 +99,13 @@ export function RequestsPage() {
       <Tabs className="mt-4" value={filter} onValueChange={(value) => show({ status: value })}>
         <TabsList aria-label={t('requests.filter')}>
           {REQUEST_STATUSES.map((s) => (
-            <TabsTrigger key={s} value={s}>
+            <TabsTrigger key={s} value={s} {...LIST_PANEL.triggers}>
               {t(REQUEST_STATUS_LABEL[s])}
             </TabsTrigger>
           ))}
-          <TabsTrigger value="all">{t('requests.filter.all')}</TabsTrigger>
+          <TabsTrigger value="all" {...LIST_PANEL.triggers}>
+            {t('requests.filter.all')}
+          </TabsTrigger>
         </TabsList>
       </Tabs>
 
@@ -110,53 +116,57 @@ export function RequestsPage() {
         </div>
       )}
 
-      {list.isPending ? (
-        <p className="mt-4 text-muted-foreground">{t('common.loading')}</p>
-      ) : list.isError ? (
-        <p role="alert" className="mt-4 text-destructive">
-          {t('common.load_error')}
-        </p>
-      ) : list.data.items.length === 0 ? (
-        <p className="mt-4 text-muted-foreground">{t('requests.empty')}</p>
-      ) : (
-        <Table className="mt-4">
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t('requests.number')}</TableHead>
-              <TableHead>{t('requests.description')}</TableHead>
-              <TableHead>{t('requests.asset')}</TableHead>
-              <TableHead>{t('requests.category')}</TableHead>
-              {user.role !== 'requester' && <TableHead>{t('requests.requester')}</TableHead>}
-              <TableHead>{t('requests.created')}</TableHead>
-              <TableHead>{t('requests.status')}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {list.data.items.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell className="font-medium whitespace-nowrap">
-                  <Link to={`/requests/${r.id}`} className="underline-offset-4 hover:underline">
-                    {requestNumber(r.number)}
-                  </Link>
-                </TableCell>
-                <TableCell className="max-w-xs truncate">{r.description}</TableCell>
-                <TableCell>{r.asset_code ?? '—'}</TableCell>
-                <TableCell>{categoryLabel(categories.data?.items, r.category_id)}</TableCell>
-                {user.role !== 'requester' && <TableCell>{r.requester_name}</TableCell>}
-                <TableCell className="whitespace-nowrap">
-                  {formatInstant(r.created_at, zoneOf(r.site_id))}
-                </TableCell>
-                <TableCell>
-                  <RequestStatusBadge status={r.status} />
-                </TableCell>
+      <div {...LIST_PANEL.panel}>
+        {list.isPending ? (
+          <p className="mt-4 text-muted-foreground">{t('common.loading')}</p>
+        ) : list.isError ? (
+          <p role="alert" className="mt-4 text-destructive">
+            {t('common.load_error')}
+          </p>
+        ) : list.data.items.length === 0 ? (
+          <p className="mt-4 text-muted-foreground">{t('requests.empty')}</p>
+        ) : (
+          <Table className="mt-4">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('requests.number')}</TableHead>
+                <TableHead>{t('requests.description')}</TableHead>
+                <TableHead>{t('requests.asset')}</TableHead>
+                <TableHead>{t('requests.category')}</TableHead>
+                {user.role !== 'requester' && <TableHead>{t('requests.requester')}</TableHead>}
+                <TableHead>{t('requests.created')}</TableHead>
+                <TableHead>{t('requests.status')}</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
+            </TableHeader>
+            <TableBody>
+              {list.data.items.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell className="font-medium whitespace-nowrap">
+                    <Link to={`/requests/${r.id}`} className="underline-offset-4 hover:underline">
+                      {requestNumber(r.number)}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="max-w-xs truncate">{r.description}</TableCell>
+                  <TableCell>{r.asset_code ?? '—'}</TableCell>
+                  <TableCell>{categoryLabel(categories.data?.items, r.category_id)}</TableCell>
+                  {user.role !== 'requester' && <TableCell>{r.requester_name}</TableCell>}
+                  <TableCell className="whitespace-nowrap">
+                    {formatInstant(r.created_at, zoneOf(r.site_id))}
+                  </TableCell>
+                  <TableCell>
+                    <RequestStatusBadge status={r.status} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </div>
     </section>
   );
 }
+
+const LIST_PANEL = filterTabPanel('requests-list');
 
 /** /requests/new, optionally `?asset=<id>` from an asset page's "Report a problem". */
 export function NewRequestPage() {

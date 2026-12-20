@@ -1321,3 +1321,21 @@ The agent recommended (b) now, as it changes nothing visible, together with coun
 | Logs | The portal status link's token is in the request log's URL (`/api/v1/public/requests/<token>`, `/r/<token>`); it only shows one report's public status | low | Accepted; the log is the administrator's |
 
 **Consequences.** No high or critical finding is open. Release 1 image users rebuild with `--pull` to get Debian's fixes (OPERATIONS). The CI job audits production dependencies at `high`; it does not scan the image. Adding an image scan to CI would need a third-party action or a Trivy download in the workflow, which is a decision of its own: not done here.
+
+### B-108 Accessibility of all main screens and the keyboard pass — Proposed (2026-12-20, closes the M16 accessibility task)
+
+Completes B-13 for release 1; B-80 already covers the technician screens at phone size.
+
+**Axe** (`tests/e2e/accessibility.spec.ts`, desktop Chromium, as the admin, on records the test creates; the same WCAG 2.0–2.2 A/AA rules as B-80, none switched off):
+- 30 screens: the dashboard, work orders (list and detail), requests (list, detail, new), assets (list and detail), PM and PM templates, parts (list, detail, low stock), alerts, reports, notifications, my work, scan, sync, the admin overview and its nine pages, and *not found*.
+- 12 dialogs, each checked on its own: new work order, add asset, part, schedule, template, user, site, lookup entry, asset type, API key, and convert and reject on a request.
+- 3 signed-out pages: sign-in, the request portal, an unknown status link.
+
+**Keyboard** (`tests/e2e/keyboard.spec.ts`, desktop Chromium): sign in with Tab, typing and Enter. The first stop is a visible *Skip to content* link that leads into the page. Every one of the first 45 stops of the shell and the work-order list is visible and shows a focus indicator (outline or ring). A dialog keeps the focus inside over 25 presses of Tab, and Escape gives it back to the button that opened it. A work order is created without the mouse (site with the arrow keys, title, *Save*).
+
+**Found and fixed:**
+1. **Inactive tabs below AA contrast** (1.4.3): `--muted-foreground` on `--muted` was 4.34:1, now 4.8:1 (`oklch(0.556)` → `oklch(0.53)` in `src/web/styles.css`; 5.3:1 on white; dark mode unchanged, 5:1). This changes the grey of every secondary text slightly.
+2. **Filter tabs pointed to panels that do not exist** (4.1.2, axe *critical*): the tab bars of work orders (list/calendar), requests (scope and status) and alerts only filter the list below them and had no `TabsContent`. They now name that list as their panel (`filterTabPanel()` in `src/web/components/ui/tabs.tsx`).
+3. **Closing a dialog lost the focus** (2.4.3): Radix gives the focus back only to a `DialogTrigger`, and ManQI opens every dialog from an ordinary button, so after Escape, *Cancel* or saving, a keyboard user started again from the top of the page. `DialogContent` now gives the focus back to the element that had it when the dialog opened, if it is still on the page (`src/web/components/ui/dialog.test.tsx`).
+
+**Not covered:** this keyboard pass is scripted, run by the coding agent, not a person. A screen reader (NVDA, VoiceOver, TalkBack), zoom to 400 %, and the phone's on-screen keyboard (B-80) were not tried. They belong in UAT with pilot users (M16).
