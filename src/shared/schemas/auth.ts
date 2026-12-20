@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { ROLES } from '../domain/permissions.ts';
+import { permissionSettingsSchema } from './settings.ts';
 
 /** Minimum length of a new password (no composition rules, NIST SP 800-63B). */
 export const PASSWORD_MIN_LENGTH = 12;
@@ -36,6 +37,8 @@ export const sessionUserSchema = z.object({
   site_ids: z.array(z.uuid()),
   /** Set by an admin's temporary password: the user must change it. */
   is_password_temporary: z.boolean(),
+  /** The installation's matrix settings (B-110); missing in packages stored before them. */
+  permission_settings: permissionSettingsSchema.optional(),
 });
 export type SessionUser = z.infer<typeof sessionUserSchema>;
 

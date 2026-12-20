@@ -220,6 +220,21 @@ describe('conditional rules', () => {
     ).toBe(true);
   });
 
+  test('without explicit settings, the ones that came with the session apply (B-110)', () => {
+    const withAny = {
+      ...user('technician'),
+      permission_settings: { technician_create_corrective: false, technician_execute_any: true },
+    };
+    const others = { site_id: SITE_A, assignee_id: OTHER };
+    expect(can(withAny, 'work_orders.execute', others)).toBe(true);
+    expect(can(withAny, 'work_orders.create', { site_id: SITE_A, wo_kind: 'corrective' })).toBe(
+      false,
+    );
+    // Explicit settings still win, and a user without settings gets the defaults.
+    expect(can(withAny, 'work_orders.execute', others, DEFAULT_PERMISSION_SETTINGS)).toBe(false);
+    expect(can(user('technician'), 'work_orders.execute', others)).toBe(false);
+  });
+
   test('defaults follow the PRD: technicians create corrective WOs, execute assigned only', () => {
     expect(DEFAULT_PERMISSION_SETTINGS).toEqual({
       technician_create_corrective: true,

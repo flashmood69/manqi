@@ -2,6 +2,8 @@
 
 How to install, secure, back up, restore and upgrade ManQI, and what to do when something goes
 wrong. Developers start with `README.md`; this guide is for whoever runs ManQI for a plant.
+What to do inside the app is in the user guides: [admin](guides/admin-guide.md),
+[manager](guides/manager-guide.md) and [technician](guides/technician-quick-start.md).
 
 | Section | For |
 |---|---|
@@ -946,8 +948,10 @@ ManQI is an installable web app (PWA, DECISIONS B-76): no app store is needed.
   browser asks once for permission; if it was refused, the page explains how to allow it, and
   the asset code can always be typed instead. iPhones and iPads decode with a WebAssembly file
   that ManQI serves itself; no internet access is needed (DECISIONS B-78).
-- **Offline:** the installed app opens without a network, but shows data only when online
-  until offline work arrives (milestone M11).
+- **Offline:** technicians (and managers and admins, who may also work offline) keep their
+  assigned work on the phone: the app opens without a network and their changes are sent when
+  it is back (DECISIONS B-82, B-86; the [technician quick start](guides/technician-quick-start.md)
+  explains it to users). Other screens need a connection.
 
 ## Connecting sensors over MQTT
 

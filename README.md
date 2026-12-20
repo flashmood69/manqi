@@ -102,6 +102,7 @@ With Compose: `docker compose exec manqi node src/server/cli.ts create-admin --e
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How ManQI is built: stack, database rules, API conventions, deployment, testing |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture and product decisions with their reasons |
 | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Milestones and tasks |
+| [docs/guides/](docs/guides/) | For users: [technician quick start](docs/guides/technician-quick-start.md), [manager guide](docs/guides/manager-guide.md), [admin guide](docs/guides/admin-guide.md) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Running ManQI: install (Docker, Linux, Windows Server), HTTPS, backups and restore, full export, upgrades, troubleshooting, and the features that need IT (request portal, push, MQTT) |
 | [CLAUDE.md](CLAUDE.md) | Working rules for contributors and coding agents |
 

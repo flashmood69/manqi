@@ -12,8 +12,8 @@ import { Link, Navigate, useParams } from 'react-router';
 import { can } from '../../../shared/domain/permissions.ts';
 import {
   availableTransitions,
-  DEFAULT_WORK_ORDER_SETTINGS,
   type WoTransitionName,
+  workOrderSettingsFor,
 } from '../../../shared/domain/workorder.ts';
 import { t } from '../../../shared/i18n/index.ts';
 import { newId } from '../../../shared/ids.ts';
@@ -169,7 +169,7 @@ function Execute({
       assignee_id: wo.assignee_id,
       completed_by: completion?.user_id ?? null,
     },
-    DEFAULT_WORK_ORDER_SETTINGS,
+    workOrderSettingsFor(user),
   ).filter(isFieldTransition);
   // The big button is the next step forward; hold is the smaller one beside it.
   const primary = actions.find((a) => a !== 'hold') ?? null;

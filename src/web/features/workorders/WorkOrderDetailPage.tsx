@@ -13,6 +13,7 @@ import {
   DEFAULT_WORK_ORDER_SETTINGS,
   WO_TRANSITIONS,
   type WoTransitionName,
+  workOrderSettingsFor,
 } from '../../../shared/domain/workorder.ts';
 import { t } from '../../../shared/i18n/index.ts';
 import { newId } from '../../../shared/ids.ts';
@@ -151,7 +152,7 @@ export function WorkOrderDetailPage() {
       assignee_id: wo.assignee_id,
       completed_by: completedBy,
     },
-    DEFAULT_WORK_ORDER_SETTINGS,
+    workOrderSettingsFor(user),
   );
 
   function act(transition: WoTransitionName) {

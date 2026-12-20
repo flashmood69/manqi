@@ -11,6 +11,7 @@ import {
   WO_TRANSITIONS,
   type WorkOrderSettings,
   type WoTransitionName,
+  workOrderSettingsFor,
 } from './workorder.ts';
 
 const SITE = 'site-1';
@@ -329,5 +330,27 @@ describe('allowsFollowUp (B-53)', () => {
     const off = { ...DEFAULT_WORK_ORDER_SETTINGS, require_verification: false };
     expect(allowsFollowUp('completed', off)).toBe(true);
     expect(allowsFollowUp('in_progress', off)).toBe(false);
+  });
+});
+
+describe('workOrderSettingsFor (B-110)', () => {
+  test('the matrix settings of the session over the fixed defaults', () => {
+    expect(workOrderSettingsFor(tech)).toEqual(DEFAULT_WORK_ORDER_SETTINGS);
+    const settings = { technician_create_corrective: false, technician_execute_any: true };
+    expect(workOrderSettingsFor({ ...tech, permission_settings: settings })).toEqual({
+      ...DEFAULT_WORK_ORDER_SETTINGS,
+      ...settings,
+    });
+  });
+
+  test('with technician_execute_any a colleague may start work assigned to someone else', () => {
+    const colleague = {
+      ...otherTech,
+      permission_settings: { technician_create_corrective: true, technician_execute_any: true },
+    };
+    const start = (user: PermissionUser) =>
+      checkTransition(input(user, 'start', 'open', { settings: workOrderSettingsFor(user) }));
+    expect(start(otherTech).ok).toBe(false);
+    expect(start(colleague).ok).toBe(true);
   });
 });

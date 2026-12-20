@@ -4,6 +4,7 @@ import { ApiKeysPage } from './admin/ApiKeysPage.tsx';
 import { AssetTypesPage } from './admin/AssetTypesPage.tsx';
 import { AuditPage } from './admin/AuditPage.tsx';
 import { LookupsPage } from './admin/LookupsPage.tsx';
+import { PermissionsPage } from './admin/PermissionsPage.tsx';
 import { RoutingPage } from './admin/RoutingPage.tsx';
 import { SitesPage } from './admin/SitesPage.tsx';
 import { SsoPage } from './admin/SsoPage.tsx';
@@ -110,6 +111,7 @@ export const routes: RouteObject[] = [
           { path: '/admin/routing', element: <RoutingPage /> },
           { path: '/admin/audit', element: <AuditPage /> },
           { path: '/admin/system', element: <SystemPage /> },
+          { path: '/admin/permissions', element: <PermissionsPage /> },
           { path: '/admin/sso', element: <SsoPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],

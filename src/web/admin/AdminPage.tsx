@@ -42,6 +42,12 @@ export const ADMIN_AREAS: Area[] = [
     body: 'admin.system_body',
     action: 'settings.manage',
   },
+  {
+    path: '/admin/permissions',
+    title: 'permissions.title',
+    body: 'admin.permissions_body',
+    action: 'settings.manage',
+  },
   { path: '/admin/sso', title: 'sso.title', body: 'admin.sso_body', action: 'settings.manage' },
 ];
 

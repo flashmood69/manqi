@@ -11,6 +11,7 @@ import { newId } from '../../../shared/ids.ts';
 import type { SessionUser } from '../../../shared/schemas/auth.ts';
 import { audit } from '../../audit.ts';
 import type { Db } from '../../db/connection.ts';
+import { readPermissionSettings } from '../settings/service.ts';
 
 export type AuthContext = { db: Db; now: Date };
 
@@ -106,6 +107,8 @@ async function loadSessionUser(
     ...user,
     is_password_temporary: method === 'password' && user.is_password_temporary,
     site_ids: sites.map((s) => s.site_id),
+    // Read with every session, so an admin's change applies to everyone's next request (B-110).
+    permission_settings: await readPermissionSettings(db),
   };
 }
 

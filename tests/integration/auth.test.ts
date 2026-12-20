@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { hashPassword } from '../../src/server/modules/auth/service.ts';
+import { DEFAULT_PERMISSION_SETTINGS } from '../../src/shared/domain/permissions.ts';
 import { insertSession, insertSite, insertUser, insertUserSite } from '../factories.ts';
 import { createTestApp, type TestApp } from '../helpers/testApp.ts';
 
@@ -78,6 +79,7 @@ describe('POST /api/v1/auth/login', () => {
         role: 'technician',
         site_ids: [site.id],
         is_password_temporary: false,
+        permission_settings: DEFAULT_PERMISSION_SETTINGS,
       },
     });
 

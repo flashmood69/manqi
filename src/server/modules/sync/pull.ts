@@ -6,7 +6,7 @@
 
 import { DEFAULT_COMPLETION_SETTINGS } from '../../../shared/domain/completion.ts';
 import { DEFAULT_INVENTORY_SETTINGS } from '../../../shared/domain/inventory.ts';
-import { DEFAULT_WORK_ORDER_SETTINGS } from '../../../shared/domain/workorder.ts';
+import { workOrderSettingsFor } from '../../../shared/domain/workorder.ts';
 import type { AssetDetail } from '../../../shared/schemas/assets.ts';
 import type { SessionUser } from '../../../shared/schemas/auth.ts';
 import { type Part, partListQuerySchema } from '../../../shared/schemas/inventory.ts';
@@ -77,7 +77,7 @@ export async function pullWorkPackage(ctx: SyncContext): Promise<SyncPull> {
     user: ctx.user,
     sites: sites.items,
     settings: {
-      work_orders: DEFAULT_WORK_ORDER_SETTINGS,
+      work_orders: workOrderSettingsFor(ctx.user),
       completion: DEFAULT_COMPLETION_SETTINGS,
       inventory: DEFAULT_INVENTORY_SETTINGS,
     },

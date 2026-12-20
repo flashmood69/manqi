@@ -13,6 +13,7 @@ import {
   type TransitionProblem,
   WO_TRANSITIONS,
   type WorkOrderSettings,
+  workOrderSettingsFor,
 } from '../../../shared/domain/workorder.ts';
 import { AppError } from '../../../shared/errors.ts';
 import { newId } from '../../../shared/ids.ts';
@@ -602,7 +603,7 @@ export async function transitionWorkOrder(
       },
       hold_reason: input.hold_reason,
       reason: input.reason,
-      settings: DEFAULT_WORK_ORDER_SETTINGS,
+      settings: workOrderSettingsFor(ctx.user),
     });
     if (!result.ok) throw transitionError(result.problem, input, current.status);
     const failure =

@@ -17,6 +17,11 @@ export type PermissionUser = {
   role: UserRole;
   /** Assigned sites (`user_sites`). Ignored for admins. */
   site_ids: readonly string[];
+  /**
+   * The installation's matrix settings, as the server loaded them with the session (B-110), so
+   * every check, the browser and the offline package apply the same ones. Missing: the defaults.
+   */
+  permission_settings?: PermissionSettings;
 };
 
 export type PermissionResource = {
@@ -161,12 +166,15 @@ export type Action = keyof typeof PERMISSIONS;
 
 export const ACTIONS = Object.keys(PERMISSIONS) as Action[];
 
-/** Whether `user` may perform `action` (on `resource`, when given). */
+/**
+ * Whether `user` may perform `action` (on `resource`, when given), under `settings`: by default
+ * the ones that came with the user's session (B-110).
+ */
 export function can(
   user: PermissionUser,
   action: Action,
   resource?: PermissionResource,
-  settings: PermissionSettings = DEFAULT_PERMISSION_SETTINGS,
+  settings: PermissionSettings = user.permission_settings ?? DEFAULT_PERMISSION_SETTINGS,
 ): boolean {
   if (user.role === 'admin') return true;
   const entry: Entry = PERMISSIONS[action];

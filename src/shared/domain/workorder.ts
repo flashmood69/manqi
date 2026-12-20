@@ -35,6 +35,14 @@ export const DEFAULT_WORK_ORDER_SETTINGS: WorkOrderSettings = {
 };
 
 /**
+ * The work-order settings that apply to `user`: the matrix settings of their session (B-110);
+ * the others are fixed in release 1.
+ */
+export function workOrderSettingsFor(user: PermissionUser): WorkOrderSettings {
+  return { ...DEFAULT_WORK_ORDER_SETTINGS, ...user.permission_settings };
+}
+
+/**
  * What a transition needs besides its permission:
  * - `none`: nothing (an optional text is still recorded);
  * - `hold`: a hold reason code (parts / access / other), text optional;

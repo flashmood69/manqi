@@ -1364,3 +1364,32 @@ Completes B-13 for release 1; B-80 already covers the technician screens at phon
 **Found:** nothing in the guides had to change. The test itself first read the setup token wrongly from the JSON log line, which is a script bug and not a guide problem; a person copies the 24 characters after *setup token*.
 
 **Still to do by a person:** the Windows Server service install, timed once on a clean VM before the release (M16 release checklist).
+
+### B-110 The admin-changeable settings — Accepted: (c) (decided by the developer 2026-12-20; found while writing the admin guide)
+
+PRD §13 marks two permissions as *(setting)*, changeable by an admin, and B-04, B-15 and B-18 name more settings with defaults. ManQI has no table row, page or API that stores any of them: every check uses the built-in default (`DEFAULT_PERMISSION_SETTINGS`, `DEFAULT_WORK_ORDER_SETTINGS`, `DEFAULT_INVENTORY_SETTINGS`, `DEFAULT_PM_GRACE_DAYS`; `src/server/modules/workorders/service.ts` says so).
+
+| Setting | Default | Source |
+|---|---|---|
+| `wo.technician_create_corrective` | on | PRD §13, B-19 |
+| `wo.technician_execute_any` | off | PRD §13, B-19 |
+| `wo.self_assign` | on | B-02 |
+| `wo.require_verification`, `wo.verify_not_self` | on, on | B-02 |
+| `wo.require_failure_codes`, `wo.require_labor`, `wo.require_photo` | on, on, off | B-04 |
+| `inventory.allow_negative` | off | B-15 |
+| `pm.grace_days` | 3 | B-18 |
+
+Options:
+- **(a) Fixed in release 1.** PRD §13 and the decisions say "default, fixed in release 1"; the guides already describe the defaults. No code.
+- **(b) A *Settings* card under *Admin*** storing them as one `settings` row (the table exists, like `oidc` and `backup`), audited as `settings.update`, read by the services and the offline package. It is a feature of its own, of the size of the backup settings (M14): a small migration-free change, but it touches authorization and offline sync, so it needs review.
+- **(c) Only the two PRD §13 permissions** as in (b), the others fixed (a).
+
+The agent recommends **(c)** before release: sites that do not assign work (any technician takes any job) cannot use ManQI without `wo.technician_execute_any`, and that is a pilot-blocking difference, while the other defaults are sound practice. The developer chose (c).
+
+**Done (2026-12-20):**
+- **Stored** as the `permissions` row of `settings` (no migration), read with the PRD defaults for a missing row or field (`src/server/modules/settings`). `GET`/`PUT /api/v1/settings/permissions`, Admin only (`settings.manage`). `PUT` takes both booleans (strict) and writes a `settings.update` audit event with before and after; equal values write nothing, so no `op_id` is needed.
+- **Applied everywhere through the session:** `loadSessionUser` adds `permission_settings` to the signed-in user on every request, and `can()` uses the user's settings when none are passed. So `authorize()`, every service check, the transitions (`workOrderSettingsFor()`), `/auth/me`, the browser's buttons and the offline package (`user` and `settings.work_orders`) all follow the stored values. A change applies to every user's next request; a browser screen already open shows it after a reload, and a phone offline after its next pull, while the server enforces the new value at once. A missing field (a package stored before) means the defaults.
+- **Page:** *Admin → Technician permissions* (`/admin/permissions`), two checkboxes with a line each on what they change.
+- **Unchanged:** the work package still holds only the user's assigned work (B-82); with `technician_execute_any` a technician works on colleagues' work orders online.
+- **The other settings** (`wo.self_assign`, `wo.require_verification`, `wo.verify_not_self`, `wo.require_failure_codes`, `wo.require_labor`, `wo.require_photo`, `inventory.allow_negative`, `pm.grace_days`) are **fixed at their defaults in release 1**; where B-02, B-04, B-15 and B-18 say "setting", read "fixed in release 1" until a later version adds them to this page.
+- **Tests:** `tests/integration/permission-settings.test.ts` (defaults, save and audit, idempotent save, Admin only, validation, `/auth/me`, a colleague's note and start with `technician_execute_any` and the foreign site still refused, creation refused with `technician_create_corrective` off, the offline package), the domain tests of `can()` and `workOrderSettingsFor()`, `src/web/admin/PermissionsPage.test.tsx`, and the page in the axe check (B-108).

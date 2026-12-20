@@ -100,6 +100,7 @@ test('every main screen passes axe (WCAG 2.2 AA)', async ({ page }, testInfo) =>
     ['Audit log', '/admin/audit'],
     ['System', '/admin/system'],
     ['Single sign-on', '/admin/sso'],
+    ['Technician permissions', '/admin/permissions'],
     ['Not found', '/no-such-page'],
   ];
   const failures: string[] = [];

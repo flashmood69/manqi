@@ -54,6 +54,9 @@ const ACCESS: Record<string, Access> = {
   'GET /api/v1/sso/settings': ADMIN,
   'PUT /api/v1/sso/settings': ADMIN,
   'POST /api/v1/sso/test': ADMIN,
+  // The matrix settings of PRD §13 (B-110): Admin only; everyone gets them with /auth/me.
+  'GET /api/v1/settings/permissions': ADMIN,
+  'PUT /api/v1/settings/permissions': ADMIN,
   // Sites: everyone reads their own sites; only admins change them (§13 row 1).
   'GET /api/v1/sites': ALL,
   'POST /api/v1/sites': ADMIN,
@@ -670,6 +673,8 @@ const AUDITED_ELSEWHERE: Record<string, string> = {
   'PUT /api/v1/sso/settings': 'sso.test.ts: settings.update without the client secret',
   'POST /api/v1/sso/test': 'reads only: discovery of an unsaved issuer',
   'POST /api/v1/users/:id/sso-unlink': 'sso.test.ts: user.sso_unlink, none when repeated',
+  'PUT /api/v1/settings/permissions':
+    'permission-settings.test.ts: settings.update with before and after, none when equal',
 };
 
 /** The ACCESS key ("METHOD /path/:param") of a request, or undefined. */

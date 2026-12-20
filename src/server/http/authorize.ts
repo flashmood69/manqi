@@ -2,20 +2,14 @@
 // with the action from the permission matrix. Hiding a button in the UI is not a control.
 
 import type { FastifyRequest } from 'fastify';
-import {
-  type Action,
-  can,
-  DEFAULT_PERMISSION_SETTINGS,
-  type PermissionResource,
-} from '../../shared/domain/permissions.ts';
+import { type Action, can, type PermissionResource } from '../../shared/domain/permissions.ts';
 import { AppError } from '../../shared/errors.ts';
 import type { SessionUser } from '../../shared/schemas/auth.ts';
 import { requireUser } from './auth.ts';
 
 /**
  * The signed-in user if they may perform `action` (on `resource`); otherwise 401 when signed
- * out, 403 when not allowed. The matrix settings are read from `settings` by a later task;
- * until then the PRD defaults apply.
+ * out, 403 when not allowed, under the matrix settings loaded with the session (B-110).
  */
 export function authorize(
   request: FastifyRequest,
@@ -23,7 +17,7 @@ export function authorize(
   resource?: PermissionResource,
 ): SessionUser {
   const user = requireUser(request);
-  if (!can(user, action, resource, DEFAULT_PERMISSION_SETTINGS)) {
+  if (!can(user, action, resource)) {
     throw new AppError('FORBIDDEN', 'You are not allowed to do this.', { action });
   }
   return user;
