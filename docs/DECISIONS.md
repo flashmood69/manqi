@@ -1428,3 +1428,21 @@ Result: **no package with a disallowed license**. One package, `png-js` 2.0.0 (v
 - **Not listed, per B-17 point 4:** Node.js and the Debian packages of the base image (including `pg_dump`). They keep their own notices under `/usr/share/doc`.
 
 **Keeping it current:** CI runs `npm run licenses -- --check` after `npm run check`. It fails when a license is not allowed or when the committed file differs from a fresh run, so any dependency change needs `npm run licenses` and a commit of the file (CLAUDE.md *Commands*). The output is deterministic: sorted, with LF line endings. The secret scan (gitleaks) finds nothing in it.
+
+### B-112 Community files and repository settings — Open (2026-12-20, two points before going public)
+
+Implements the community files of B-17 (M16 task).
+
+**Done:**
+- **`README.md`**, final version: what ManQI does, a screenshot, a Docker Compose quick start, first start, the docs table, development, and links to the community files. Badges for the license and CI.
+  - **Screenshot** (`docs/images/work-orders.png`): the work-order backlog of the invented demo plant (`manqi seed`), with invented users and work orders, made with a one-off script on its own database. Nothing comes from a real installation (B-17).
+- **`CONTRIBUTING.md`**: ways to help, what to discuss first, the dependency and license budget, setup, the working rules, the DCO sign-off with how to fix a branch, and a pull-request checklist that mirrors the CLAUDE.md Definition of Done.
+- **`SECURITY.md`**: only the latest release is supported; reports go through GitHub's private vulnerability reporting, never public issues; acknowledgment aimed within 14 days, fix in the next release with an advisory; scope.
+- **`CODE_OF_CONDUCT.md`**: adopts the Contributor Covenant 2.1 by reference (link to its official text), with a short summary in ManQI's own words and how reports are handled.
+- **DCO check** in CI (`.github/workflows/ci.yml`, job `dco`, pull requests only): every non-merge commit must end with `Signed-off-by:` naming its author. Plain git, no third-party action.
+
+**Not done yet: repository settings.** The repository is private on a free plan, where GitHub offers neither branch protection nor private vulnerability reporting. They are set when the repository is made public, together with Discussions.
+
+**Open, for the developer:**
+1. **Conduct contact.** The Contributor Covenant needs an address for reports, read only by the maintainers. `CODE_OF_CONDUCT.md` holds the placeholder `TODO-CONDUCT-CONTACT` until one is given. A dedicated mailbox for the project is recommended over a personal or work address.
+2. **Branch protection with one maintainer.** B-17 asks for "CI green + review required" on `main`. GitHub does not let an author approve their own pull request, and today the maintainer commits directly to `main`. Options: (a) require pull requests with CI green, and a review only once there is a second maintainer; (b) require a review now, which needs a second person for every change; (c) protect `main` with CI green but let the maintainer push directly. Recommended: (a).

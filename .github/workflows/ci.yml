@@ -1,6 +1,7 @@
 # Continuous integration (IMPLEMENTATION_PLAN M1, ARCHITECTURE §15).
 # check:    npm run check (Biome, tsc, unit + integration tests on PostgreSQL 18), then e2e.
 # security: secret scan of the whole git history, audit of production dependencies.
+# dco:      on pull requests, every commit is signed off by its author (DECISIONS B-17).
 
 name: CI
 
@@ -124,3 +125,34 @@ jobs:
         # High and critical findings fail the build; lower ones are listed (M16 fixes all
         # high/critical before release).
         run: npm audit --omit=dev --audit-level=high
+
+  dco:
+    # Developer Certificate of Origin (DECISIONS B-17, CONTRIBUTING.md): every commit of a pull
+    # request ends with `Signed-off-by:` naming its author, as `git commit -s` writes it.
+    # Merge commits are skipped. Plain git, no third-party action.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Every commit is signed off
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for commit in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            author="$(git log -1 --format='%an <%ae>' "$commit")"
+            if ! git log -1 --format='%B' "$commit" | grep -Fqx "Signed-off-by: $author"; then
+              echo "::error::$(git log -1 --format='%h %s' "$commit"): no 'Signed-off-by: $author' line"
+              missing=1
+            fi
+          done
+          if [ "$missing" = 1 ]; then
+            echo "Sign off each commit with 'git commit -s'; CONTRIBUTING.md shows how to fix a branch."
+            exit 1
+          fi
