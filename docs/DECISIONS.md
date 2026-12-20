@@ -1393,3 +1393,36 @@ The agent recommends **(c)** before release: sites that do not assign work (any 
 - **Unchanged:** the work package still holds only the user's assigned work (B-82); with `technician_execute_any` a technician works on colleagues' work orders online.
 - **The other settings** (`wo.self_assign`, `wo.require_verification`, `wo.verify_not_self`, `wo.require_failure_codes`, `wo.require_labor`, `wo.require_photo`, `inventory.allow_negative`, `pm.grace_days`) are **fixed at their defaults in release 1**; where B-02, B-04, B-15 and B-18 say "setting", read "fixed in release 1" until a later version adds them to this page.
 - **Tests:** `tests/integration/permission-settings.test.ts` (defaults, save and audit, idempotent save, Admin only, validation, `/auth/me`, a colleague's note and start with `technician_execute_any` and the foreign site still refused, creation refused with `technician_create_corrective` off, the offline package), the domain tests of `can()` and `workOrderSettingsFor()`, `src/web/admin/PermissionsPage.test.tsx`, and the page in the axe check (B-108).
+
+### B-111 License compliance of a release — Proposed (2026-12-20, closes the M16 license task)
+
+Implements B-17 obligations 1–3 and checks point 5 for every release.
+
+**What a release ships, and how it is found** (`scripts/licenses.ts`, `npm run licenses`, no new dependency):
+- **Server** (the Docker image and native installs): every package `npm ci --omit=dev` installs, i.e. the `package-lock.json` entries that are not `dev` or `devOptional`. That is 328 packages, the browser libraries included, because they are production dependencies.
+- **Web app** (`dist/web`): the packages Vite actually bundles into the SPA and the service worker, found by building both with `write: false` and reading the module ids of every chunk. That is 66 packages, all of them also in the server list; no development dependency is bundled.
+- **Embedded components** without a license file of their own, listed by hand: the Roboto fonts inside `pdfmake` (Apache-2.0, used for PDFs) and ZXing-C++ compiled into `zxing-wasm` (Apache-2.0, the QR decoder). ManQI ships the reader build only, which does not contain zint.
+
+**Check** against B-17 point 5 and A-21: MIT, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, BlueOak-1.0.0, MPL-2.0. An SPDX `OR` passes when one alternative is allowed; an `AND` passes when all are.
+
+| License | Packages |
+|---|--:|
+| MIT | 277 |
+| ISC | 30 |
+| BSD-3-Clause | 7 |
+| BlueOak-1.0.0 | 7 |
+| Apache-2.0 | 3 (`@swc/helpers`, `class-variance-authority`, `ecdsa-sig-formatter`) |
+| 0BSD | 1 |
+| MPL-2.0 | 1 (`web-push`, unmodified, B-17 point 2) |
+| `(MIT OR CC0-1.0)` | 1 (`type-fest`, used under MIT) |
+| `MIT AND ISC AND BSD-3-Clause` | 1 (`victory-vendor`) |
+
+Result: **no package with a disallowed license**. One package, `png-js` 2.0.0 (via `pdfmake`), names no license in its `package.json`. Its `LICENSE` file is MIT, so the script records it as MIT by name (`DECLARED_BY_FILE`). Any other package without a declared license fails the check.
+
+**`THIRD_PARTY_NOTICES`** (repository root, generated, about 500 KB):
+- **Contents:** the list of packages with version, license and where they ship (server, web app or both), then each package's license files (`LICENSE*`, `LICENCE*`, `COPYING*`) and `NOTICE*` files, then the Apache-2.0 text for the embedded components.
+- **Packages without a license file:** 9 packages ship none. For these the file gives the README's license section when there is one. For MIT packages without the MIT text, it also adds the standard MIT text, naming the `package.json` author as the copyright holder.
+- **Where it ships:** in the image as `/app/THIRD_PARTY_NOTICES` next to `/app/LICENSE` (`Dockerfile`). In the web app as `/third-party-notices.txt` (a Vite plugin in `vite.config.ts`). The service worker does not cache it.
+- **Not listed, per B-17 point 4:** Node.js and the Debian packages of the base image (including `pg_dump`). They keep their own notices under `/usr/share/doc`.
+
+**Keeping it current:** CI runs `npm run licenses -- --check` after `npm run check`. It fails when a license is not allowed or when the committed file differs from a fresh run, so any dependency change needs `npm run licenses` and a commit of the file (CLAUDE.md *Commands*). The output is deterministic: sorted, with LF line endings. The secret scan (gitleaks) finds nothing in it.

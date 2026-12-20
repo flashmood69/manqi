@@ -68,6 +68,14 @@ test('unknown pages show "Page not found"', async ({ page }) => {
   await expect(page).toHaveURL('/');
 });
 
+test('the web app ships its third-party notices (B-111)', async ({ request }) => {
+  const res = await request.get('/third-party-notices.txt');
+  expect(res.status()).toBe(200);
+  const text = await res.text();
+  expect(text).toContain('THIRD-PARTY NOTICES');
+  expect(text).toMatch(/^- react \d+\.\d+\.\d+ \(MIT; server and web app\)$/m);
+});
+
 test('the server reports itself ready', async ({ request }) => {
   const res = await request.get('/health/ready');
   expect(res.status()).toBe(200);

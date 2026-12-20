@@ -6,7 +6,7 @@ FROM node:26-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY index.html vite.config.ts vite.sw.config.ts tsconfig.json components.json ./
+COPY index.html vite.config.ts vite.sw.config.ts tsconfig.json components.json THIRD_PARTY_NOTICES ./
 COPY public ./public
 COPY src ./src
 RUN npm run build:web
@@ -36,6 +36,8 @@ RUN npm ci --omit=dev && npm cache clean --force \
 COPY src/server ./src/server
 COPY src/shared ./src/shared
 COPY --from=build /app/dist/web ./dist/web
+# The license and the notices of the third-party code in the image (DECISIONS B-17, B-111).
+COPY LICENSE THIRD_PARTY_NOTICES ./
 
 # Uploaded files and backups. Owned by the unprivileged `node` user the app runs as.
 RUN mkdir /data && chown node:node /data

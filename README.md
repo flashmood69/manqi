@@ -112,4 +112,6 @@ Every commit must be signed off under the [Developer Certificate of Origin](http
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The third-party software a release contains, with its licenses, is listed in
+[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) (also in the Docker image and at
+`/third-party-notices.txt` of a running ManQI).

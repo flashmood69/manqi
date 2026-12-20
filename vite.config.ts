@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
@@ -23,12 +24,31 @@ function serviceWorkerInDev(): Plugin {
   };
 }
 
+/**
+ * Puts THIRD_PARTY_NOTICES (written by `npm run licenses`) into the built app as
+ * /third-party-notices.txt, with the bundled packages' licenses (DECISIONS B-17, B-111). The
+ * service worker does not cache it (sw-cache.ts).
+ */
+function thirdPartyNotices(): Plugin {
+  return {
+    name: 'manqi-third-party-notices',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'third-party-notices.txt',
+        source: readFileSync('THIRD_PARTY_NOTICES', 'utf8'),
+      });
+    },
+  };
+}
+
 // The SPA is built into dist/web and served by the ManQI server (ARCHITECTURE §3.4).
 // In development (`npm run dev`) Vite serves it on :5173 and forwards API calls to the server.
 const serverPort = process.env.MANQI_PORT || '3000';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), serviceWorkerInDev()],
+  plugins: [react(), tailwindcss(), serviceWorkerInDev(), thirdPartyNotices()],
   build: {
     outDir: 'dist/web',
     emptyOutDir: true,

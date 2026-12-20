@@ -78,6 +78,10 @@ jobs:
       - name: Lint, typecheck, unit and integration tests
         run: npm run check
 
+      - name: License compliance
+        # Every shipped package's license against DECISIONS B-17, and THIRD_PARTY_NOTICES current.
+        run: npm run licenses -- --check
+
       # PLT-02/PLT-05: export a seeded instance (automatic backup and plain SQL), restore both
       # into empty databases, compare row counts, sequences and file checksums, smoke test.
       - name: Backup and restore check
