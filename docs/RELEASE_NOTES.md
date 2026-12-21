@@ -100,7 +100,16 @@ cd manqi
 git checkout v1.0.0
 ```
 
-Then follow [docs/OPERATIONS.md](OPERATIONS.md) for Docker Compose, Linux or Windows Server,
+On an Ubuntu server, one script installs everything instead, and later versions come with
+`sudo manqi-upgrade` ([Install on Ubuntu with one
+script](OPERATIONS.md#install-on-ubuntu-with-one-script)):
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/flashmood69/manqi/main/deploy/install-ubuntu.sh
+sudo bash install-ubuntu.sh --no-demo --public-url https://manqi.example.com
+```
+
+Otherwise follow [docs/OPERATIONS.md](OPERATIONS.md) for Docker Compose, Linux or Windows Server,
 HTTPS, backups and the features that need IT (request portal, push, MQTT). The Docker image is
 built on your machine from that folder; no image is published.
 
@@ -147,6 +156,7 @@ zoom, and the Windows Server service install on a clean machine.
 
 ### License
 
-ManQI is released under the [MIT License](../LICENSE). Contributions are welcome; see
-[CONTRIBUTING.md](../CONTRIBUTING.md). Report security problems privately as
+ManQI is released under the [MIT License](../LICENSE). Contributions are paused until
+release 1 has been tested in practice; bug reports as issues are welcome
+([CONTRIBUTING.md](../CONTRIBUTING.md)). Report security problems privately as
 [SECURITY.md](../SECURITY.md) describes.

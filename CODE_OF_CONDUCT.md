@@ -11,11 +11,10 @@ at the link above is what counts.
 
 ## Reporting
 
-Report conduct that breaks this code to **TODO-CONDUCT-CONTACT**. Reports are read only by
-the maintainers and handled confidentially. If a maintainer is involved, say so in the report;
-they will not take part in handling it.
+Report conduct that breaks this code with GitHub's own tool: open the **…** menu of the issue
+or comment and choose **Report content**. The report goes to GitHub, not to the maintainers.
 
 The maintainers decide on the consequences following the Covenant's enforcement guidelines:
 correction, warning, temporary ban or permanent ban.
 
-Do not use this address for security problems; see [SECURITY.md](SECURITY.md).
+For security problems, follow [SECURITY.md](SECURITY.md) instead.

@@ -13,23 +13,33 @@
 #      sample work (`manqi seed --with-activity`), and saves their sign-in details next to
 #      `.env`; with --no-demo it prints the first-run setup token instead.
 #
-# Running it again updates the installation: it fetches the requested ref, rebuilds and
-# restarts. It never deletes data and never loads the demo into an installation that has some.
+# It also installs the command `manqi-upgrade`. Upgrading is `sudo manqi-upgrade`: it runs this
+# script again from the installation, which backs up the database, fetches the version to
+# install, continues with that version's installer, rebuilds and restarts ManQI, and reports
+# "upgraded from … to …" (also in install-history.log). It never deletes data and never loads
+# the demo into an installation that has some.
+#
+# Which version: the newest release tag (vX.Y.Z; a pre-release such as v1.0.0-rc.1 only while no
+# release exists; `main` while there are no tags). Another --ref is remembered: later upgrades
+# follow it (a branch: its newest commit; a tag: stays there) until another --ref is given.
 #
 # Usage (as root, e.g. with sudo):
-#   sudo bash install-ubuntu.sh [options]
+#   sudo bash install-ubuntu.sh [options]      first install (or upgrade)
+#   sudo manqi-upgrade [options]               upgrade an installation (same options)
 #
 # Options:
 #   --dir DIR            Install directory (default /opt/manqi)
 #   --source URL|PATH    Git repository to clone (default: the checkout this script is in,
 #                        else https://github.com/flashmood69/manqi.git)
-#   --ref REF            Branch, tag or commit to install (default main)
+#   --ref REF            latest (newest release, the default), or a branch, tag or commit
 #   --public-url URL     The address users open (default http(s)://<this server's IP>:<port>)
 #   --port PORT          Host port of ManQI (default 3000)
-#   --name NAME          Installation name on PDF reports (default "ManQI test")
+#   --name NAME          Installation name on PDF reports (default "ManQI test", with
+#                        --no-demo "ManQI")
 #   --tls-cert FILE      Built-in HTTPS: certificate chain (PEM); needs --tls-key
 #   --tls-key FILE       Built-in HTTPS: private key (PEM)
 #   --no-demo            Start empty: no demo data, create the first admin at /setup
+#   --no-backup          Upgrade without backing up the database first (not recommended)
 #   -h, --help           Show this help
 #
 # Phones need HTTPS for the camera, the installed app, offline work and push. Over plain HTTP
@@ -41,13 +51,16 @@ set -Eeuo pipefail
 DEFAULT_SOURCE="https://github.com/flashmood69/manqi.git"
 INSTALL_DIR="/opt/manqi"
 SOURCE=""
-REF="main"
+REF=""
 PUBLIC_URL=""
 PORT="3000"
-INSTALLATION_NAME="ManQI test"
+INSTALLATION_NAME=""
 TLS_CERT=""
 TLS_KEY=""
 DEMO=1
+BACKUP=1
+# The arguments as given, for continuing with the installed version's installer.
+ORIGINAL_ARGS=("$@")
 
 # ── Output ────────────────────────────────────────────────────────
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
@@ -76,6 +89,7 @@ while [[ $# -gt 0 ]]; do
     --tls-cert) need_value "$@"; TLS_CERT="$2"; shift 2 ;;
     --tls-key) need_value "$@"; TLS_KEY="$2"; shift 2 ;;
     --no-demo) DEMO=0; shift ;;
+    --no-backup) BACKUP=0; shift ;;
     -h | --help) usage; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
@@ -90,6 +104,14 @@ if [[ -n "$TLS_CERT" ]]; then
 fi
 [[ "$INSTALLATION_NAME" != *$'\n'* && "$INSTALLATION_NAME" != *'"'* ]] ||
   die "--name must be one line without double quotes"
+if [[ -z "$INSTALLATION_NAME" ]]; then
+  if [[ "$DEMO" -eq 1 ]]; then INSTALLATION_NAME="ManQI test"; else INSTALLATION_NAME="ManQI"; fi
+fi
+
+# A copy of this script as it was started: the checkout below may replace the file itself.
+SELF_COPY="$(mktemp)"
+cp "${BASH_SOURCE[0]}" "$SELF_COPY" 2>/dev/null || : >"$SELF_COPY"
+trap 'rm -f "$SELF_COPY"' EXIT
 
 # ── Checks ────────────────────────────────────────────────────────
 step "Checking the server"
@@ -126,6 +148,11 @@ if [[ -z "$SOURCE" ]]; then
     SOURCE="$DEFAULT_SOURCE"
   fi
 fi
+# The version to install: --ref, else the one remembered by an earlier run, else the newest
+# release.
+REF_FILE="$INSTALL_DIR/.install-ref"
+if [[ -z "$REF" && -f "$REF_FILE" ]]; then REF="$(head -n 1 "$REF_FILE")"; fi
+REF="${REF:-latest}"
 # Never print a token given in the URL.
 info "Source: $(echo "$SOURCE" | sed -E 's#://[^/@]+@#://***@#') ($REF)"
 info "Install directory: $INSTALL_DIR"
@@ -174,6 +201,11 @@ if [[ -d "$SOURCE" ]]; then
   trust_dir "$SOURCE"
   trust_dir "${SOURCE%/}/.git"
 fi
+# The version installed before this run (empty on a first install), kept across the restart below.
+FROM_VERSION="${MANQI_INSTALLER_FROM:-}"
+if [[ -z "${MANQI_INSTALLER_RESTARTED:-}" && -d "$INSTALL_DIR/.git" ]]; then
+  FROM_VERSION="$(git -C "$INSTALL_DIR" describe --tags --always 2>/dev/null || true)"
+fi
 if [[ -d "$INSTALL_DIR/.git" ]]; then
   info "Updating the existing clone"
   if [[ "$SOURCE_GIVEN" -eq 1 ]]; then git -C "$INSTALL_DIR" remote set-url origin "$SOURCE"; fi
@@ -186,13 +218,36 @@ else
     die "cannot clone $SOURCE. For a private repository use --source https://<token>@github.com/... or copy the repository to the server and pass its path"
 fi
 cd "$INSTALL_DIR"
-# A branch follows its remote; a tag or commit is checked out as it is.
-if git rev-parse --verify --quiet "refs/remotes/origin/$REF" >/dev/null; then
-  git checkout -q -B "$REF" "origin/$REF"
-else
-  git checkout -q --detach "$REF" || die "no branch, tag or commit $REF in $SOURCE"
+# `latest`: the newest release tag; a pre-release only while there is no release; else main.
+TARGET="$REF"
+if [[ "$REF" == "latest" ]]; then
+  TARGET="$(git tag -l 'v[0-9]*' --sort=-v:refname | { grep -v -- '-' || true; } | head -n 1)"
+  if [[ -z "$TARGET" ]]; then TARGET="$(git tag -l 'v[0-9]*' --sort=-v:refname | head -n 1)"; fi
+  if [[ -z "$TARGET" ]]; then
+    TARGET="main"
+    info "No release tags yet: installing main"
+  else
+    info "Newest release: $TARGET"
+  fi
 fi
-info "At $(git log -1 --format='%h %s')"
+# A branch follows its remote; a tag or commit is checked out as it is.
+if git rev-parse --verify --quiet "refs/remotes/origin/$TARGET" >/dev/null; then
+  git checkout -q -B "$TARGET" "origin/$TARGET"
+else
+  git checkout -q --detach "$TARGET" || die "no branch, tag or commit $TARGET in $SOURCE"
+fi
+TO_VERSION="$(git describe --tags --always)"
+info "At $TO_VERSION: $(git log -1 --format='%s')"
+
+# Continue with the installer of the version being installed, which knows what that version
+# needs. Once only: it fetches again (nothing new) and picks the same version.
+if [[ -z "${MANQI_INSTALLER_RESTARTED:-}" ]] && ! cmp -s "$SELF_COPY" deploy/install-ubuntu.sh; then
+  info "Continuing with the installer of $TO_VERSION"
+  rm -f "$SELF_COPY"
+  trap - EXIT ERR
+  MANQI_INSTALLER_RESTARTED=1 MANQI_INSTALLER_FROM="$FROM_VERSION" \
+    exec bash "$INSTALL_DIR/deploy/install-ubuntu.sh" "${ORIGINAL_ARGS[@]}"
+fi
 
 # ── Configuration ─────────────────────────────────────────────────
 step "Writing the configuration"
@@ -317,6 +372,22 @@ MQTTS_NOTE=""
 if [[ "$SCHEME" == "https" ]]; then MQTTS_NOTE=", MQTT/TLS 8883"; fi
 info "Free: ManQI $PORT, MQTT $MQTT_PORT$MQTTS_NOTE, PostgreSQL 127.0.0.1:$PG_PORT"
 
+# ── Backup before an upgrade ──────────────────────────────────────
+manqi_cli() { docker compose exec -T manqi node src/server/cli.ts "$@"; }
+if [[ -n "$(docker compose ps -q --status running manqi 2>/dev/null)" ]]; then
+  if [[ "$BACKUP" -eq 1 ]]; then
+    step "Backing up the database before the upgrade"
+    # The running (old) version backs up into its backup directory (Admin → System shows it).
+    if ! BACKUP_OUTPUT="$(manqi_cli backup 2>&1)"; then
+      echo "$BACKUP_OUTPUT" | sed 's/^/    /' >&2
+      die "the backup failed, so nothing was changed. Fix the cause (Admin → System), or upgrade without a backup with --no-backup"
+    fi
+    echo "$BACKUP_OUTPUT" | sed 's/^/    /'
+  else
+    warn "upgrading without a backup first (--no-backup)"
+  fi
+fi
+
 # ── Containers ────────────────────────────────────────────────────
 step "Building ManQI and starting PostgreSQL and ManQI (the first build takes a few minutes)"
 docker compose pull postgres
@@ -340,7 +411,6 @@ done
 
 # ── Demo data or first admin ─────────────────────────────────────
 CREDENTIALS="$INSTALL_DIR/demo-credentials.txt"
-manqi_cli() { docker compose exec -T manqi node src/server/cli.ts "$@"; }
 USERS=$(docker compose exec -T postgres sh -c 'psql -tAq -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select count(*) from users"' | tr -d '[:space:]')
 
 if [[ "$DEMO" -eq 1 && "$USERS" == "0" ]]; then
@@ -372,14 +442,32 @@ else
   if [[ -f "$CREDENTIALS" ]]; then info "Demo sign-in details: $CREDENTIALS"; fi
 fi
 
+# ── Version and the upgrade command ──────────────────────────────
+echo "$REF" >"$REF_FILE"
+if [[ -z "$FROM_VERSION" ]]; then
+  CHANGE="installed $TO_VERSION"
+elif [[ "$FROM_VERSION" == "$TO_VERSION" ]]; then
+  CHANGE="rebuilt $TO_VERSION (no new version; base image updates applied)"
+else
+  CHANGE="upgraded from $FROM_VERSION to $TO_VERSION"
+fi
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $CHANGE (ref $REF)" >>install-history.log
+cat >/usr/local/bin/manqi-upgrade <<UPGRADE
+#!/bin/sh
+# Written by ManQI's deploy/install-ubuntu.sh: upgrades the ManQI installed in $INSTALL_DIR.
+# Options as for the installer, e.g. --ref v1.2.0 (see --help).
+exec bash "$INSTALL_DIR/deploy/install-ubuntu.sh" --dir "$INSTALL_DIR" "\$@"
+UPGRADE
+chmod 0755 /usr/local/bin/manqi-upgrade
+
 # ── Summary ───────────────────────────────────────────────────────
-step "Done"
+step "Done: $CHANGE"
 info "ManQI:          ${PUBLIC_URL}"
 info "Request portal: ${PUBLIC_URL}/request"
 info "Install dir:    ${INSTALL_DIR} (settings in .env)"
 info "Status:         cd ${INSTALL_DIR} && docker compose ps"
 info "Logs:           cd ${INSTALL_DIR} && docker compose logs -f manqi"
-info "Update:         sudo bash ${INSTALL_DIR}/deploy/install-ubuntu.sh --ref <tag or branch>"
+info "Upgrade:        sudo manqi-upgrade   (follows: $REF; history in install-history.log)"
 info "Start over:     cd ${INSTALL_DIR} && docker compose down -v   (deletes all data)"
 if [[ "$SCHEME" == "http" ]]; then
   info ""

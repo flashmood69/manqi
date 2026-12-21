@@ -1,5 +1,9 @@
 # Contributing to ManQI
 
+> **Contributions are paused** until release 1 has been tested in practice. Pull requests are
+> limited to the maintainer for now. Bug reports as GitHub issues are welcome. This page
+> describes how contributing will work once it reopens.
+
 Thank you for helping. ManQI is a spare-time open-source project, kept small on purpose so
 that one person can maintain it. That shapes what gets accepted, so please read this page
 before you start on a change.
@@ -8,16 +12,16 @@ before you start on a change.
 
 | You want to… | Go to |
 |---|---|
-| Ask a question or discuss an idea | GitHub Discussions |
+| Ask a question or discuss an idea | A GitHub issue (Discussions open once contributions reopen) |
 | Report a bug | A GitHub issue: what you did, what you expected, what happened, the ManQI version, and how it runs (Docker or native, browser, phone) |
 | Report a security problem | **Not an issue.** Follow [SECURITY.md](SECURITY.md) |
-| Change code or docs | A pull request, as described below |
+| Change code or docs | A pull request, as described below, once contributions reopen. Until then, describe the change in an issue |
 
 Support is best effort: there are no guaranteed response times (DECISIONS B-17).
 
 ## Before you write code
 
-- **Talk first about anything larger than a fix.** Open an issue or a discussion and describe
+- **Talk first about anything larger than a fix.** Open an issue and describe
   the problem you want to solve. What ManQI does is written down in
   [docs/PRD.md](docs/PRD.md) and [docs/DECISIONS.md](docs/DECISIONS.md); a change of behavior
   starts as a change there.

@@ -22,6 +22,12 @@ backups/
 .env.*
 !.env.example
 
+# Written by deploy/install-ubuntu.sh in the install directory
+/demo-credentials.txt
+/install-history.log
+/.install-ref
+/certs/
+
 # TLS material for built-in HTTPS / MQTT over TLS
 *.pem
 *.key

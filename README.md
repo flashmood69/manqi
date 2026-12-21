@@ -35,8 +35,11 @@ docker compose up -d --build
 
 Open <http://localhost:3000>, then follow *First start* below. This is a try-out setup;
 for a real installation (passwords, HTTPS, backups, updates) follow
-[docs/OPERATIONS.md](docs/OPERATIONS.md). To look around with invented data, load the demo plant
-once: `docker compose exec manqi node src/server/cli.ts seed`.
+[docs/OPERATIONS.md](docs/OPERATIONS.md); on an Ubuntu server one script installs and upgrades
+everything ([Install on Ubuntu with one
+script](docs/OPERATIONS.md#install-on-ubuntu-with-one-script)). To look around with invented
+data, load the demo plant once: `docker compose exec manqi node src/server/cli.ts seed`
+(add `--with-activity` for demo users of every role and sample work).
 
 ## First start: create the first administrator
 
@@ -87,8 +90,8 @@ Without a `.env` file, Compose uses development defaults. For anything beyond a 
 
 ## Development
 
-Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) first. The steps below set up
-a development copy.
+Contributions are paused until release 1 has been tested in practice; bug reports as issues
+are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)). The steps below set up a development copy.
 
 ### Requirements
 
@@ -147,11 +150,12 @@ On Windows, Playwright's WebKit build needs a system library that is usually mis
 ## Contributing, conduct and security
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to propose a change, the rules every change follows,
-  and the sign-off every commit needs (Developer Certificate of Origin).
+  and the sign-off every commit needs (Developer Certificate of Origin). **Contributions are
+  paused** until release 1 has been tested in practice: pull requests are limited to the
+  maintainer for now, bug reports as issues are welcome.
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): the Contributor Covenant 2.1.
 - [SECURITY.md](SECURITY.md): report vulnerabilities privately, never in public issues.
-- Support is best effort through GitHub Issues and Discussions, with no guaranteed response
-  times.
+- Support is best effort through GitHub Issues, with no guaranteed response times.
 
 ManQI is an independent open-source project. Its demo and test data are invented.
 

@@ -8,7 +8,7 @@ What to do inside the app is in the user guides: [admin](guides/admin-guide.md),
 | Section | For |
 |---|---|
 | [Before you start](#before-you-start) | Requirements and the four things to decide first |
-| [Install on Ubuntu with one script](#install-on-ubuntu-with-one-script) | A test or first server: Docker, ManQI and demo data in one step |
+| [Install on Ubuntu with one script](#install-on-ubuntu-with-one-script) | An Ubuntu server: install in one step, upgrade with `sudo manqi-upgrade`; optional demo data for testing |
 | [Install with Docker Compose](#install-with-docker-compose) | A Linux or Windows host with Docker |
 | [Install on Linux](#install-on-linux) | A native systemd service |
 | [Install on Windows Server](#install-on-windows-server) | A native Windows service, with the PostgreSQL installer |
@@ -52,55 +52,96 @@ ARCHITECTURE §14. Everything else is set by admins in the app.
    ManQI), or a server IT already runs ([Using an existing PostgreSQL
    server](#using-an-existing-postgresql-server)).
 
-**Getting ManQI.** Until the first release is published, ManQI is installed from its source
-repository: `git clone https://github.com/flashmood69/manqi.git`, then
-`git checkout <version tag>` (or stay on `main` before the first tag). The Docker image is built
-from that folder on your machine. The same folder serves the native installs.
+**Getting ManQI.** ManQI is installed from its source repository:
+`git clone https://github.com/flashmood69/manqi.git`, then `git checkout <version tag>` (or stay
+on `main` before the first tag). The Docker image is built from that folder on your machine. The
+same folder serves the native installs. On Ubuntu, the [one-script
+install](#install-on-ubuntu-with-one-script) does all of this.
 
 ## Install on Ubuntu with one script
 
-`deploy/install-ubuntu.sh` does the [Docker Compose install](#install-with-docker-compose) on a
-fresh Ubuntu server (22.04 or newer, amd64 or arm64), from Docker itself to signing in. By
-default it also loads an invented demo plant with a **demo account for every role** and sample
-work, so testers can explore ManQI right away. Use it for test and evaluation servers. For
-production, start with `--no-demo` (or follow the manual steps), and set up
-[HTTPS](#https) and [backups](#backups).
+`deploy/install-ubuntu.sh` does the [Docker Compose install](#install-with-docker-compose) on an
+Ubuntu server (22.04 or newer, amd64 or arm64), from Docker itself to signing in, and installs
+the command `manqi-upgrade` for every later upgrade (DECISIONS B-113).
+
+**A company installation** starts empty and gets the newest release:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/flashmood69/manqi/main/deploy/install-ubuntu.sh
+sudo bash install-ubuntu.sh --no-demo --public-url https://manqi.example.com
+```
+
+**A test or evaluation server** gets an invented demo plant with a **demo account for every
+role** and sample work, so testers can explore ManQI right away. Leave out `--no-demo`; add
+`--ref main` to follow the newest development state instead of the newest release.
+
+Download the script and then run it, as above: piped straight into `sudo bash`, a command inside
+the script can read the rest of the script as its input.
 
 **What it does:** installs Docker Engine and the Compose plugin from Docker's repository (plus
-git, curl and openssl), clones ManQI into `/opt/manqi`, writes `.env` with a random database
-password and the server's address, checks the host ports, builds the image, starts PostgreSQL
-and ManQI, waits until ManQI answers, then runs `manqi seed --with-activity` (DECISIONS B-113).
+git, curl and openssl), clones ManQI into `/opt/manqi`, picks the version (below), writes `.env`
+with a random database password and the server's address, checks the host ports, builds the
+image, starts PostgreSQL and ManQI, and waits until ManQI answers. On a new installation it then
+loads the demo (`manqi seed --with-activity`), or with `--no-demo` prints the setup token for
+[First sign-in](#first-sign-in).
 
-**Ports.** ManQI uses 3000 (`MANQI_HOST_PORT`), MQTT 1883 (`MANQI_MQTT_HOST_PORT`, 8883 with
-TLS) and PostgreSQL 5432 on `127.0.0.1` only (`MANQI_POSTGRES_HOST_PORT`). If another program
-already listens on the PostgreSQL port, often a PostgreSQL installed on the server, the script
-publishes it on the next free port from 5433 and writes that to `.env`; nothing outside the server
-connects to it. If the ManQI or MQTT port is taken, it stops before starting anything and says
-which setting to change: users and sensors connect to those, so they are never moved silently.
+**Options** (`--help` lists them): `--ref` (below), `--public-url` (default
+`http://<server IP>:3000`), `--port`, `--dir` (default `/opt/manqi`), `--name` (the PDF report
+header), `--tls-cert` and `--tls-key` for [built-in HTTPS](#https), `--no-demo`, `--no-backup`.
 
-1. **Get the script onto the server.** While the repository is private, the server cannot
-   clone it anonymously. Use one of these:
-   - copy the repository to the server (`git clone` on your PC, then `scp -r` the folder) and
-     run the script from that copy: it installs from the folder it is in;
-   - or create a read-only GitHub token (fine-grained, *Contents: read* on this repository) and
-     pass `--source https://<token>@github.com/flashmood69/manqi.git`. The token stays in
-     `/opt/manqi/.git/config`, readable by root only.
+**Which version.** By default the newest release tag (`v1.2.0`); a pre-release such as
+`v1.0.0-rc.1` only while no release exists, and `main` while there are no tags at all. Another
+`--ref` (a branch, tag or commit) is remembered in `/opt/manqi/.install-ref`: later upgrades
+follow it until another `--ref` is given. A branch moves to its newest commit at every upgrade; a
+tag stays where it is.
 
-   Once the repository is public, nothing is needed:
-   `curl -fsSLO https://raw.githubusercontent.com/flashmood69/manqi/main/deploy/install-ubuntu.sh`.
-2. **Run it as root:**
+### Upgrading with `manqi-upgrade`
 
-   ```bash
-   sudo bash deploy/install-ubuntu.sh
-   ```
+```bash
+sudo manqi-upgrade                  # to the newest release (or what --ref was set to)
+sudo manqi-upgrade --ref v1.2.0     # to a given version, remembered for later upgrades
+```
 
-   Options (`--help` lists them): `--ref <tag or branch>` (default `main`),
-   `--public-url https://manqi.example.com` (default `http://<server IP>:3000`), `--port`,
-   `--dir` (default `/opt/manqi`), `--name` (the PDF report header), `--tls-cert` and
-   `--tls-key` for [built-in HTTPS](#https), `--no-demo` to start empty.
-3. **Sign in.** The script prints the demo accounts and their shared password and saves them in
-   `/opt/manqi/demo-credentials.txt` (root only). With `--no-demo` it prints the setup token
-   for [First sign-in](#first-sign-in) instead.
+It runs the installer again from the installation and:
+
+1. backs up the database with the running version (as `manqi backup` does: into the backup
+   directory shown on *Admin → System*). If the backup fails it stops and changes nothing;
+   `--no-backup` skips it;
+2. fetches the version and continues with that version's own installer;
+3. rebuilds the image (this also applies the base image's security updates, so running it with
+   no new version is useful too), restarts ManQI, which applies database changes and saves its
+   own backup before them, and waits until it answers;
+4. prints `upgraded from v1.1.0 to v1.2.0` and adds the line to `/opt/manqi/install-history.log`.
+
+Read the release notes first, as for any [upgrade](#upgrading). **To go back,** install the
+previous version (`sudo manqi-upgrade --ref <previous>`, the log names it) and
+[restore](#restoring-a-backup) the backup saved before the upgrade.
+
+`.env` and all data are kept, and the demo is never loaded into an installation that has users.
+To change a setting, edit `/opt/manqi/.env` and run `sudo manqi-upgrade` (or
+`docker compose up -d` in `/opt/manqi`). **To start over** (this deletes all data):
+`cd /opt/manqi && sudo docker compose down -v`, then `sudo manqi-upgrade`.
+
+### Ports
+
+ManQI uses 3000 (`MANQI_HOST_PORT`), MQTT 1883 (`MANQI_MQTT_HOST_PORT`, 8883 with TLS) and
+PostgreSQL 5432 on `127.0.0.1` only (`MANQI_POSTGRES_HOST_PORT`). If another program already
+listens on the PostgreSQL port, often a PostgreSQL installed on the server, the script publishes
+it on the next free port from 5433 and writes that to `.env`; nothing outside the server connects
+to it. If the ManQI or MQTT port is taken, it stops before starting anything and says which
+setting to change: users and sensors connect to those, so they are never moved silently.
+
+### HTTPS
+
+Over plain HTTP everything works in a PC browser. Phones need HTTPS for the camera, the installed
+app, offline work and push. Pass a certificate the phones trust with `--tls-cert`/`--tls-key`
+(the script copies them to `/opt/manqi/certs` and writes `compose.override.yaml`; MQTT then uses
+TLS on port 8883), or put your reverse proxy in front of port 3000.
+
+### The demo
+
+The script prints the demo accounts and their shared password and saves them in
+`/opt/manqi/demo-credentials.txt` (root only).
 
 | Account | Role | Sites |
 |---|---|---|
@@ -116,21 +157,8 @@ review), spare parts with low stock, PM templates and schedules (the PM job crea
 preventive work orders within a minute), and sensors with two days of readings and a rule that
 has fired. Everything is invented. To try the [sensor connection](#connecting-sensors-over-mqtt),
 create an API key as admin (*Admin → API keys*) and run `npm run simulate` from a PC with the
-source.
-
-**HTTPS.** Over plain HTTP everything works in a PC browser. Phones need HTTPS for the camera,
-the installed app, offline work and push. Pass a certificate the phones trust with
-`--tls-cert`/`--tls-key` (the script copies them to `/opt/manqi/certs` and writes
-`compose.override.yaml`; MQTT then uses TLS on port 8883), or put your reverse proxy in front of
-port 3000.
-
-**Run it again** to update: it fetches `--ref`, rebuilds and restarts. `.env` and all data are
-kept, and the demo is never loaded into an installation that has users. To change a setting,
-edit `/opt/manqi/.env` and run the script (or `docker compose up -d`) again. **To start over**
-(this deletes all data): `cd /opt/manqi && sudo docker compose down -v`, then run the script.
-
-Before real use, change the demo passwords or disable the demo accounts (*Admin → Users*), or
-start again with `--no-demo`.
+source. Before real use, change the demo passwords or disable the demo accounts
+(*Admin → Users*), or start again with `--no-demo`.
 
 ## Install with Docker Compose
 
@@ -674,6 +702,7 @@ keys: store it like a backup.
 
    | Install | Commands |
    |---|---|
+   | Ubuntu, one-script install | `sudo manqi-upgrade` (backs up first; [details](#upgrading-with-manqi-upgrade)) |
    | Docker | `git fetch --tags`, `git checkout <new tag>`, `docker compose up -d --build` |
    | Linux | `sudo systemctl stop manqi`, then in `/opt/manqi`: `git fetch --tags`, `git checkout <new tag>`, `npm ci`, `npm run build:web`, `npm prune --omit=dev`, then `sudo systemctl start manqi` |
    | Windows | `C:\ManQI\manqi.exe stop`, then in `C:\ManQI\app`: `git fetch --tags`, `git checkout <new tag>`, `npm ci`, `npm run build:web`, `npm prune --omit=dev`, then `C:\ManQI\manqi.exe start` |
