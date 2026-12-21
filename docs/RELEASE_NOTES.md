@@ -1,12 +1,78 @@
 # ManQI release notes
 
+## 1.0.0-rc.3 — 2026-12-21 (release candidate)
+
+The third release candidate of ManQI 1.0.0, tagged `v1.0.0-rc.3`, for user acceptance testing
+with pilot users. It contains everything described under [1.0.0](#100--draft-not-released)
+below and in the earlier candidates. Use it on test and pilot servers; the final 1.0.0 follows
+the go/no-go decision (IMPLEMENTATION_PLAN M16), with any fixes found in testing.
+
+**New since rc.2**
+- **`manqi-cert`: certificates from your own certificate authority** (DECISIONS B-113 point 7).
+  Getting or renewing the HTTPS certificate is three steps: `sudo manqi-cert request` on the
+  server (it makes the key, which never leaves the server, and prints the commands for the CA
+  with your user and server name filled in), one `certreq` on a Windows PC in the domain, and
+  `sudo manqi-cert install ~/manqi.p7b`. Before changing anything it checks that the certificate
+  belongs to the key, is for ManQI's address, is a server certificate, is valid for at most
+  825 days (iPhones refuse longer ones) and has a complete chain; then it restarts ManQI, checks
+  that ManQI serves the new certificate, and puts the old one back if not. It also takes a
+  `.pfx` exported on Windows. `sudo manqi-cert status` shows the expiry date
+  ([HTTPS with your own certificate authority](OPERATIONS.md#https-with-your-own-certificate-authority-manqi-cert)).
+- **The installer takes the certificate as the CA returns it:** `--tls-cert manqi.p7b` (or a
+  `.pfx`), with the same checks; `--tls-key` is only needed for a PEM certificate whose key was
+  made elsewhere.
+- **Fixed:** `manqi-upgrade --tls-cert` replaced the certificate files but did not restart ManQI
+  when nothing else had changed, so the old certificate stayed in use until the next restart.
+
+**Installing the release candidate**
+
+On an Ubuntu server, with HTTPS from your own certificate authority and the data on a second
+disk. First the certificate request:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/flashmood69/manqi/main/deploy/install-ubuntu.sh
+curl -fsSLO https://raw.githubusercontent.com/flashmood69/manqi/main/deploy/manqi-cert.sh
+sudo bash manqi-cert.sh request --name manqi.example.com
+```
+
+Get `manqi.p7b` from the CA with the commands it prints, then:
+
+```bash
+sudo bash install-ubuntu.sh --no-demo --data-dir /data --port 443 --public-url https://manqi.example.com --tls-cert ~/manqi.p7b
+```
+
+Leave out the options you do not need: `--data-dir` without a second disk; `--tls-cert` and
+`--port 443` without a certificate (then ManQI answers over HTTP on port 3000, and phones cannot
+use the camera, the installed app, offline work or push). Leave out `--no-demo` on a test server
+to get the demo accounts (their password is printed and saved in
+`/opt/manqi/demo-credentials.txt`). Elsewhere, check out the tag and follow
+[OPERATIONS.md](OPERATIONS.md): `git clone https://github.com/flashmood69/manqi.git`, then
+`git checkout v1.0.0-rc.3`.
+
+**Upgrading from rc.1 or rc.2:** `sudo manqi-upgrade`. Run it without `--tls-cert`: the
+certificate in use stays. Use `manqi-cert` from then on, because an upgrade starts with the
+installer of the version already installed, and the earlier installers do not know the new
+certificate formats. From rc.1, add `--data-dir /data` in a second run if you want the data on a
+second disk.
+
+**Moving to 1.0.0** when it is released: `sudo manqi-upgrade` on a server installed with the
+script (the newest release then wins over the candidate), otherwise `git checkout v1.0.0` and
+the steps of [Upgrading](OPERATIONS.md#upgrading). Data entered on the candidate is kept.
+
+**Please check during testing**, and report what you find as a GitHub issue:
+- getting and renewing the certificate with `manqi-cert` against your own CA;
+- the technician app in the field: offline work, sync, camera, push and installing the app,
+  on the phones you use (HTTPS needed);
+- each role's daily work with your own sites, assets and vocabulary;
+- screen readers and zoom;
+- the Windows Server service install on a clean machine, if you install natively on Windows.
+
+Known limitations are listed [below](#known-limitations).
+
 ## 1.0.0-rc.2 — 2026-12-21 (release candidate)
 
-The second release candidate of ManQI 1.0.0, tagged `v1.0.0-rc.2`, for user acceptance testing
-with pilot users. It contains everything described under [1.0.0](#100--draft-not-released)
-below and in [1.0.0-rc.1](#100-rc1--2026-12-21-release-candidate). Use it on test and pilot
-servers; the final 1.0.0 follows the go/no-go decision (IMPLEMENTATION_PLAN M16), with any
-fixes found in testing.
+The second release candidate, tagged `v1.0.0-rc.2`. Superseded by rc.3 above; upgrade with
+`sudo manqi-upgrade`.
 
 **New since rc.1**
 - **A separate data disk** (`--data-dir`, DECISIONS B-113 point 6): `--data-dir /data` keeps the
@@ -18,46 +84,9 @@ fixes found in testing.
 - **Old images removed:** after each install or upgrade the installer removes the ManQI image
   the rebuild replaced, so the system disk does not fill up over many upgrades.
 
-**Installing the release candidate**
-
-On an Ubuntu server, with HTTPS (a certificate from your own certificate authority, see
-[HTTPS](OPERATIONS.md#https)) and the data on a second disk:
-
-```bash
-curl -fsSLO https://raw.githubusercontent.com/flashmood69/manqi/main/deploy/install-ubuntu.sh
-sudo bash install-ubuntu.sh --no-demo --data-dir /data --port 443 \
-  --public-url https://manqi.example.com \
-  --tls-cert /root/manqi-cert/fullchain.pem --tls-key /root/manqi-cert/manqi.key
-```
-
-Leave out the options you do not need: `--data-dir` without a second disk, `--tls-cert`,
-`--tls-key` and `--port 443` without a certificate (then ManQI answers over HTTP on port 3000).
-Leave out `--no-demo` on a test server to get the demo accounts (their password is printed and
-saved in `/opt/manqi/demo-credentials.txt`). Elsewhere, check out the tag and follow
-[OPERATIONS.md](OPERATIONS.md): `git clone https://github.com/flashmood69/manqi.git`, then
-`git checkout v1.0.0-rc.2`.
-
-**Upgrading from rc.1:** `sudo manqi-upgrade`. To move the data to a second disk afterwards,
-run it a second time with the option: `sudo manqi-upgrade --data-dir /data`. Both steps are
-needed because the upgrade starts with the installer of the version already installed, and
-rc.1's installer does not know `--data-dir` yet.
-
-**Moving to 1.0.0** when it is released: `sudo manqi-upgrade` on a server installed with the
-script (the newest release then wins over the candidate), otherwise `git checkout v1.0.0` and
-the steps of [Upgrading](OPERATIONS.md#upgrading). Data entered on the candidate is kept.
-
-**Please check during testing**, and report what you find as a GitHub issue:
-- the technician app in the field: offline work, sync, camera, push and installing the app,
-  on the phones you use (HTTPS needed);
-- each role's daily work with your own sites, assets and vocabulary;
-- screen readers and zoom;
-- the Windows Server service install on a clean machine, if you install natively on Windows.
-
-Known limitations are listed [below](#known-limitations).
-
 ## 1.0.0-rc.1 — 2026-12-21 (release candidate)
 
-The first release candidate, tagged `v1.0.0-rc.1`. Superseded by rc.2 above; upgrade with
+The first release candidate, tagged `v1.0.0-rc.1`. Superseded by rc.3 above; upgrade with
 `sudo manqi-upgrade`.
 
 **New since the 1.0.0 draft**
@@ -75,7 +104,7 @@ The first release candidate, tagged `v1.0.0-rc.1`. Superseded by rc.2 above; upg
 
 ## 1.0.0 — draft, not released
 
-> **Draft.** This release is not tagged yet. The release candidate `v1.0.0-rc.2` above is being
+> **Draft.** This release is not tagged yet. The release candidate `v1.0.0-rc.3` above is being
 > tested with pilot users; 1.0.0 follows the go/no-go decision (IMPLEMENTATION_PLAN M16). The
 > date, the tag and any fixes from testing are added then.
 
