@@ -14,6 +14,7 @@ import { migrateToLatest, pendingMigrations } from './db/migrate.ts';
 import { hashPassword } from './modules/auth/service.ts';
 import { backupNow } from './modules/backup/service.ts';
 import { createUser } from './modules/users/service.ts';
+import { loadDemoActivity } from './seed/demo-activity.ts';
 import { loadDemoPlant } from './seed/demo-plant.ts';
 
 const USAGE = `Usage: manqi <command>
@@ -23,6 +24,8 @@ Commands:
   create-admin   Create an administrator with a temporary password
                  (first admin, or recovery when no admin can sign in)
   seed           Load the invented demo plant (only into an installation without assets)
+                 --with-activity: also demo users of every role (one shared password,
+                 printed once), work orders, requests, PM, parts, sensors and rules
   backup         Back up the database now (pg_dump into MANQI_BACKUP_DIR, then retention)
 `;
 
@@ -136,9 +139,25 @@ async function createAdmin(args: string[]): Promise<void> {
   }
 }
 
-/** Loads the demo plant (DECISIONS B-37); does nothing when the installation has assets. */
-async function seed(): Promise<void> {
-  const db = openDb(readConfig());
+/**
+ * Loads the demo plant (DECISIONS B-37); does nothing when the installation has assets. With
+ * `--with-activity`, then the demo users and activity (B-113), which need the demo plant.
+ */
+async function seed(args: string[]): Promise<void> {
+  let withActivity = false;
+  try {
+    const { values } = parseArgs({
+      args,
+      options: { 'with-activity': { type: 'boolean' } },
+      strict: true,
+      allowPositionals: false,
+    });
+    withActivity = values['with-activity'] === true;
+  } catch (err) {
+    fail(`${describeError(err)}\nUsage: manqi seed [--with-activity]`, 2);
+  }
+  const config = readConfig();
+  const db = openDb(config);
   try {
     if ((await pendingMigrations(db)).length > 0) {
       fail('The database has pending migrations. Run `npm run manqi -- migrate` first.');
@@ -149,6 +168,26 @@ async function seed(): Promise<void> {
       result.loaded
         ? `Loaded the demo plant: ${result.sites} sites, ${result.lookups} lookups, ${result.asset_types} asset types, ${result.assets} assets.\n`
         : `Nothing loaded: ${result.reason}. The demo plant only loads into an installation without assets.\n`,
+    );
+    if (!withActivity) return;
+    const activity = await loadDemoActivity(db, new Date());
+    if (!activity.loaded) {
+      fail(`No demo activity loaded: ${activity.reason}.`);
+    }
+    const width = Math.max(...activity.accounts.map((a) => a.email.length));
+    process.stdout.write(
+      [
+        `Loaded the demo activity: ${activity.work_orders} work orders, ${activity.requests} requests, ${activity.pm_schedules} PM schedules, ${activity.parts} parts, ${activity.sensors} sensors.`,
+        '',
+        'Demo accounts (all with the same password):',
+        ...activity.accounts.map(
+          (a) =>
+            `  ${a.email.padEnd(width)}  ${a.role.padEnd(10)}  ${a.sites.length > 0 ? a.sites.join(', ') : 'all sites'}`,
+        ),
+        `Password: ${activity.password}`,
+        `Sign in at ${config.publicUrl}. Keep the password: it is not shown again.`,
+        '',
+      ].join('\n'),
     );
   } finally {
     await db.destroy();
@@ -196,7 +235,7 @@ try {
   } else if (command === 'create-admin') {
     await createAdmin(process.argv.slice(3));
   } else if (command === 'seed') {
-    await seed();
+    await seed(process.argv.slice(3));
   } else if (command === 'backup') {
     await backup();
   } else {

@@ -8,6 +8,7 @@ What to do inside the app is in the user guides: [admin](guides/admin-guide.md),
 | Section | For |
 |---|---|
 | [Before you start](#before-you-start) | Requirements and the four things to decide first |
+| [Install on Ubuntu with one script](#install-on-ubuntu-with-one-script) | A test or first server: Docker, ManQI and demo data in one step |
 | [Install with Docker Compose](#install-with-docker-compose) | A Linux or Windows host with Docker |
 | [Install on Linux](#install-on-linux) | A native systemd service |
 | [Install on Windows Server](#install-on-windows-server) | A native Windows service, with the PostgreSQL installer |
@@ -55,6 +56,74 @@ ARCHITECTURE §14. Everything else is set by admins in the app.
 repository: `git clone https://github.com/flashmood69/manqi.git`, then
 `git checkout <version tag>` (or stay on `main` before the first tag). The Docker image is built
 from that folder on your machine. The same folder serves the native installs.
+
+## Install on Ubuntu with one script
+
+`deploy/install-ubuntu.sh` does the [Docker Compose install](#install-with-docker-compose) on a
+fresh Ubuntu server (22.04 or newer, amd64 or arm64), from Docker itself to signing in. By
+default it also loads an invented demo plant with a **demo account for every role** and sample
+work, so testers can explore ManQI right away. Use it for test and evaluation servers. For
+production, start with `--no-demo` (or follow the manual steps), and set up
+[HTTPS](#https) and [backups](#backups).
+
+**What it does:** installs Docker Engine and the Compose plugin from Docker's repository (plus
+git, curl and openssl), clones ManQI into `/opt/manqi`, writes `.env` with a random database
+password and the server's address, builds the image, starts PostgreSQL and ManQI, waits until
+ManQI answers, then runs `manqi seed --with-activity` (DECISIONS B-113).
+
+1. **Get the script onto the server.** While the repository is private, the server cannot
+   clone it anonymously. Use one of these:
+   - copy the repository to the server (`git clone` on your PC, then `scp -r` the folder) and
+     run the script from that copy: it installs from the folder it is in;
+   - or create a read-only GitHub token (fine-grained, *Contents: read* on this repository) and
+     pass `--source https://<token>@github.com/flashmood69/manqi.git`. The token stays in
+     `/opt/manqi/.git/config`, readable by root only.
+
+   Once the repository is public, nothing is needed:
+   `curl -fsSLO https://raw.githubusercontent.com/flashmood69/manqi/main/deploy/install-ubuntu.sh`.
+2. **Run it as root:**
+
+   ```bash
+   sudo bash deploy/install-ubuntu.sh
+   ```
+
+   Options (`--help` lists them): `--ref <tag or branch>` (default `main`),
+   `--public-url https://manqi.example.com` (default `http://<server IP>:3000`), `--port`,
+   `--dir` (default `/opt/manqi`), `--name` (the PDF report header), `--tls-cert` and
+   `--tls-key` for [built-in HTTPS](#https), `--no-demo` to start empty.
+3. **Sign in.** The script prints the demo accounts and their shared password and saves them in
+   `/opt/manqi/demo-credentials.txt` (root only). With `--no-demo` it prints the setup token
+   for [First sign-in](#first-sign-in) instead.
+
+| Account | Role | Sites |
+|---|---|---|
+| `admin@example.com` | Admin | All |
+| `manager.riverside@example.com` | Manager | Riverside Plant |
+| `manager.hillside@example.com` | Manager | Hillside Warehouse |
+| `tech.riverside@example.com`, `tech2.riverside@example.com` | Technician | Riverside Plant |
+| `tech.hillside@example.com` | Technician | Hillside Warehouse |
+| `requester@example.com` | Requester | Both |
+
+The demo includes work orders in every status, requests (converted, rejected, waiting for
+review), spare parts with low stock, PM templates and schedules (the PM job creates the first
+preventive work orders within a minute), and sensors with two days of readings and a rule that
+has fired. Everything is invented. To try the [sensor connection](#connecting-sensors-over-mqtt),
+create an API key as admin (*Admin → API keys*) and run `npm run simulate` from a PC with the
+source.
+
+**HTTPS.** Over plain HTTP everything works in a PC browser. Phones need HTTPS for the camera,
+the installed app, offline work and push. Pass a certificate the phones trust with
+`--tls-cert`/`--tls-key` (the script copies them to `/opt/manqi/certs` and writes
+`compose.override.yaml`; MQTT then uses TLS on port 8883), or put your reverse proxy in front of
+port 3000.
+
+**Run it again** to update: it fetches `--ref`, rebuilds and restarts. `.env` and all data are
+kept, and the demo is never loaded into an installation that has users. To change a setting,
+edit `/opt/manqi/.env` and run the script (or `docker compose up -d`) again. **To start over**
+(this deletes all data): `cd /opt/manqi && sudo docker compose down -v`, then run the script.
+
+Before real use, change the demo passwords or disable the demo accounts (*Admin → Users*), or
+start again with `--no-demo`.
 
 ## Install with Docker Compose
 

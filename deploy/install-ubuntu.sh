@@ -1,0 +1,326 @@
+#!/usr/bin/env bash
+# ManQI installer for a fresh Ubuntu server (docs/OPERATIONS.md, "Install on Ubuntu with one
+# script"). It does everything the Docker Compose install needs:
+#
+#   1. installs Docker Engine and the Compose plugin from Docker's own repository
+#      (git, curl and openssl too);
+#   2. clones ManQI into the install directory, or updates the clone that is already there;
+#   3. writes `.env` once, with a random database password and the address users open;
+#   4. builds the ManQI image, pulls PostgreSQL 18 and starts both containers;
+#   5. waits until ManQI answers;
+#   6. on a new installation, loads the invented demo plant with a demo user for every role and
+#      sample work (`manqi seed --with-activity`), and saves their sign-in details next to
+#      `.env`; with --no-demo it prints the first-run setup token instead.
+#
+# Running it again updates the installation: it fetches the requested ref, rebuilds and
+# restarts. It never deletes data and never loads the demo into an installation that has some.
+#
+# Usage (as root, e.g. with sudo):
+#   sudo bash install-ubuntu.sh [options]
+#
+# Options:
+#   --dir DIR            Install directory (default /opt/manqi)
+#   --source URL|PATH    Git repository to clone (default: the checkout this script is in,
+#                        else https://github.com/flashmood69/manqi.git)
+#   --ref REF            Branch, tag or commit to install (default main)
+#   --public-url URL     The address users open (default http(s)://<this server's IP>:<port>)
+#   --port PORT          Host port of ManQI (default 3000)
+#   --name NAME          Installation name on PDF reports (default "ManQI test")
+#   --tls-cert FILE      Built-in HTTPS: certificate chain (PEM); needs --tls-key
+#   --tls-key FILE       Built-in HTTPS: private key (PEM)
+#   --no-demo            Start empty: no demo data, create the first admin at /setup
+#   -h, --help           Show this help
+#
+# Phones need HTTPS for the camera, the installed app, offline work and push. Over plain HTTP
+# everything else works from a browser. Give a certificate with --tls-cert/--tls-key, or put
+# the HTTPS reverse proxy you already run in front of the port (docs/OPERATIONS.md, HTTPS).
+
+set -Eeuo pipefail
+
+DEFAULT_SOURCE="https://github.com/flashmood69/manqi.git"
+INSTALL_DIR="/opt/manqi"
+SOURCE=""
+REF="main"
+PUBLIC_URL=""
+PORT="3000"
+INSTALLATION_NAME="ManQI test"
+TLS_CERT=""
+TLS_KEY=""
+DEMO=1
+
+# ── Output ────────────────────────────────────────────────────────
+step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
+info() { printf '    %s\n' "$*"; }
+warn() { printf '\033[1;33mWarning:\033[0m %s\n' "$*" >&2; }
+die() {
+  printf '\033[1;31mError:\033[0m %s\n' "$*" >&2
+  exit 1
+}
+trap 'die "the installer stopped at line $LINENO (exit code $?). Fix the cause and run it again: it continues where it can."' ERR
+
+usage() {
+  sed -n '/^# Usage/,/^# Phones/p' "$0" | sed '$d; s/^# \{0,1\}//'
+}
+
+# ── Options ───────────────────────────────────────────────────────
+need_value() { [[ $# -ge 2 && -n "$2" ]] || die "$1 needs a value (see --help)"; }
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dir) need_value "$@"; INSTALL_DIR="$2"; shift 2 ;;
+    --source) need_value "$@"; SOURCE="$2"; shift 2 ;;
+    --ref) need_value "$@"; REF="$2"; shift 2 ;;
+    --public-url) need_value "$@"; PUBLIC_URL="${2%/}"; shift 2 ;;
+    --port) need_value "$@"; PORT="$2"; shift 2 ;;
+    --name) need_value "$@"; INSTALLATION_NAME="$2"; shift 2 ;;
+    --tls-cert) need_value "$@"; TLS_CERT="$2"; shift 2 ;;
+    --tls-key) need_value "$@"; TLS_KEY="$2"; shift 2 ;;
+    --no-demo) DEMO=0; shift ;;
+    -h | --help) usage; exit 0 ;;
+    *) die "unknown option $1 (see --help)" ;;
+  esac
+done
+
+[[ "$PORT" =~ ^[0-9]+$ && "$PORT" -ge 1 && "$PORT" -le 65535 ]] || die "--port must be a port number"
+if [[ -n "$TLS_CERT" && -z "$TLS_KEY" ]]; then die "--tls-cert needs --tls-key"; fi
+if [[ -z "$TLS_CERT" && -n "$TLS_KEY" ]]; then die "--tls-key needs --tls-cert"; fi
+if [[ -n "$TLS_CERT" ]]; then
+  [[ -r "$TLS_CERT" ]] || die "cannot read $TLS_CERT"
+  [[ -r "$TLS_KEY" ]] || die "cannot read $TLS_KEY"
+fi
+[[ "$INSTALLATION_NAME" != *$'\n'* && "$INSTALLATION_NAME" != *'"'* ]] ||
+  die "--name must be one line without double quotes"
+
+# ── Checks ────────────────────────────────────────────────────────
+step "Checking the server"
+[[ $EUID -eq 0 ]] || die "run as root, e.g. sudo bash $0"
+[[ -r /etc/os-release ]] || die "cannot read /etc/os-release"
+# shellcheck source=/dev/null
+. /etc/os-release
+[[ "${ID:-}" == "ubuntu" ]] || die "this script is for Ubuntu (found ${PRETTY_NAME:-unknown}); see docs/OPERATIONS.md for other systems"
+CODENAME="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
+[[ -n "$CODENAME" ]] || die "cannot tell the Ubuntu release codename"
+ARCH="$(dpkg --print-architecture)"
+[[ "$ARCH" == "amd64" || "$ARCH" == "arm64" ]] || die "unsupported architecture $ARCH (amd64 or arm64)"
+info "${PRETTY_NAME} (${CODENAME}, ${ARCH})"
+
+MEM_MB=$(awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo)
+[[ "$MEM_MB" -ge 1800 ]] || warn "only ${MEM_MB} MB of memory: 4 GB are recommended, building the image may fail below 2 GB"
+DISK_PARENT="$(dirname "$INSTALL_DIR")"
+mkdir -p "$DISK_PARENT"
+FREE_GB=$(df -Pk "$DISK_PARENT" | awk 'NR == 2 { print int($4 / 1048576) }')
+[[ "$FREE_GB" -ge 10 ]] || warn "only ${FREE_GB} GB free under ${DISK_PARENT}: 40 GB are recommended"
+
+# The source: an explicit one; for an existing clone, its own origin; else the checkout this
+# script lives in; else GitHub.
+SOURCE_GIVEN=0
+if [[ -n "$SOURCE" ]]; then SOURCE_GIVEN=1; fi
+if [[ -z "$SOURCE" && -d "$INSTALL_DIR/.git" ]]; then
+  SOURCE="$(git -C "$INSTALL_DIR" remote get-url origin 2>/dev/null || true)"
+fi
+if [[ -z "$SOURCE" ]]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
+  if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/../compose.yaml" && -d "$SCRIPT_DIR/../.git" ]]; then
+    SOURCE="$(cd "$SCRIPT_DIR/.." && pwd)"
+  else
+    SOURCE="$DEFAULT_SOURCE"
+  fi
+fi
+# Never print a token given in the URL.
+info "Source: $(echo "$SOURCE" | sed -E 's#://[^/@]+@#://***@#') ($REF)"
+info "Install directory: $INSTALL_DIR"
+
+# ── Packages ──────────────────────────────────────────────────────
+export DEBIAN_FRONTEND=noninteractive
+apt_install() { apt-get install -y --no-install-recommends "$@"; }
+
+step "Installing git, curl and openssl"
+apt-get update -q
+apt_install ca-certificates curl git openssl gnupg
+
+step "Installing Docker Engine and the Compose plugin"
+if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+  info "Already installed: $(docker --version)"
+else
+  # Ubuntu's own docker.io / podman-docker packages conflict with Docker's (dev/docker-on-linux.md).
+  for pkg in docker.io docker-doc docker-compose docker-compose-v2 podman-docker containerd runc; do
+    if dpkg -s "$pkg" >/dev/null 2>&1; then
+      info "Removing conflicting package $pkg"
+      apt-get remove -y "$pkg"
+    fi
+  done
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  chmod a+r /etc/apt/keyrings/docker.asc
+  echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${CODENAME} stable" \
+    >/etc/apt/sources.list.d/docker.list
+  apt-get update -q
+  apt_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  info "Installed: $(docker --version)"
+fi
+systemctl enable --now docker >/dev/null 2>&1 || true
+docker info >/dev/null 2>&1 || die "Docker is installed but not running: see 'systemctl status docker'"
+
+# ── ManQI source ──────────────────────────────────────────────────
+step "Getting ManQI"
+# Root runs git on folders it may not own: a checkout used as --source, the clone itself.
+trust_dir() {
+  git config --global --get-all safe.directory 2>/dev/null | grep -qxF "$1" ||
+    git config --global --add safe.directory "$1"
+}
+trust_dir "$INSTALL_DIR"
+if [[ -d "$SOURCE" ]]; then trust_dir "$SOURCE"; fi
+if [[ -d "$INSTALL_DIR/.git" ]]; then
+  info "Updating the existing clone"
+  if [[ "$SOURCE_GIVEN" -eq 1 ]]; then git -C "$INSTALL_DIR" remote set-url origin "$SOURCE"; fi
+  GIT_TERMINAL_PROMPT=0 git -C "$INSTALL_DIR" fetch --tags --prune origin
+elif [[ -e "$INSTALL_DIR" && -n "$(ls -A "$INSTALL_DIR" 2>/dev/null)" ]]; then
+  die "$INSTALL_DIR exists, is not empty and is not a ManQI clone; choose another --dir"
+else
+  # A private repository needs credentials in the URL (a read-only token) or an SSH URL.
+  GIT_TERMINAL_PROMPT=0 git clone "$SOURCE" "$INSTALL_DIR" ||
+    die "cannot clone $SOURCE. For a private repository use --source https://<token>@github.com/... or copy the repository to the server and pass its path"
+fi
+cd "$INSTALL_DIR"
+# A branch follows its remote; a tag or commit is checked out as it is.
+if git rev-parse --verify --quiet "refs/remotes/origin/$REF" >/dev/null; then
+  git checkout -q -B "$REF" "origin/$REF"
+else
+  git checkout -q --detach "$REF" || die "no branch, tag or commit $REF in $SOURCE"
+fi
+info "At $(git log -1 --format='%h %s')"
+
+# ── Configuration ─────────────────────────────────────────────────
+step "Writing the configuration"
+NEW_INSTALL=0
+if [[ -f .env ]]; then
+  info ".env exists: kept as it is (edit it and run this script again to change settings)"
+  # The port and address of the existing installation, for the checks below.
+  PORT="$(sed -n 's/^MANQI_HOST_PORT=//p' .env | tail -n 1)"
+  PORT="${PORT:-3000}"
+  PUBLIC_URL="$(sed -n 's/^MANQI_PUBLIC_URL=//p' .env | tail -n 1)"
+else
+  NEW_INSTALL=1
+  if [[ -z "$PUBLIC_URL" ]]; then
+    IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1) }' | head -n 1)"
+    IP="${IP:-$(hostname -I | awk '{ print $1 }')}"
+    PUBLIC_URL="$([[ -n "$TLS_CERT" ]] && echo https || echo http)://${IP}:${PORT}"
+  fi
+  # Letters and digits only: the password is placed in a connection URL.
+  DB_PASSWORD="$(openssl rand -hex 24)"
+  umask 077
+  cat >.env <<EOF
+# Written by deploy/install-ubuntu.sh on $(date -u +%Y-%m-%dT%H:%M:%SZ). Every setting is
+# described in .env.example. After a change: sudo bash deploy/install-ubuntu.sh (or
+# docker compose up -d).
+POSTGRES_PASSWORD=${DB_PASSWORD}
+MANQI_PUBLIC_URL=${PUBLIC_URL}
+MANQI_HOST_PORT=${PORT}
+MANQI_INSTALLATION_NAME="${INSTALLATION_NAME}"
+EOF
+  umask 022
+  info "Wrote .env (readable by root only) with a random database password"
+fi
+info "Address: ${PUBLIC_URL}"
+
+if [[ -n "$TLS_CERT" ]]; then
+  # The container runs as the `node` user (uid 1000): it must read the key.
+  install -d -m 0750 -o 1000 -g 1000 certs
+  install -m 0644 -o 1000 -g 1000 "$TLS_CERT" certs/manqi.crt
+  install -m 0600 -o 1000 -g 1000 "$TLS_KEY" certs/manqi.key
+  if [[ -f compose.override.yaml ]] && ! grep -q 'install-ubuntu.sh' compose.override.yaml; then
+    warn "compose.override.yaml exists and was not written by this script: add the TLS settings to it yourself (docs/OPERATIONS.md, HTTPS)"
+  else
+    cat >compose.override.yaml <<'EOF'
+# Written by deploy/install-ubuntu.sh: built-in HTTPS with the certificate in ./certs, and MQTT
+# over TLS on 8883 (the plain MQTT port is closed when TLS is on). Replace the files in ./certs
+# and run `docker compose up -d --force-recreate manqi` to renew the certificate.
+services:
+  manqi:
+    environment:
+      MANQI_TLS_CERT_FILE: /certs/manqi.crt
+      MANQI_TLS_KEY_FILE: /certs/manqi.key
+    volumes:
+      - ./certs:/certs:ro
+    ports:
+      - "8883:8883"
+EOF
+    info "Built-in HTTPS on with the given certificate (compose.override.yaml)"
+  fi
+fi
+if [[ -f certs/manqi.crt ]]; then SCHEME=https; else SCHEME=http; fi
+
+# ── Containers ────────────────────────────────────────────────────
+step "Building ManQI and starting PostgreSQL and ManQI (the first build takes a few minutes)"
+docker compose pull postgres
+docker compose build --pull manqi
+docker compose up -d --remove-orphans
+
+step "Waiting for ManQI to answer"
+HEALTH_URL="${SCHEME}://127.0.0.1:${PORT}/health"
+for attempt in $(seq 1 90); do
+  if curl -fsSk --max-time 3 "$HEALTH_URL" >/dev/null 2>&1; then
+    info "ManQI is up ($HEALTH_URL)"
+    break
+  fi
+  if [[ $attempt -eq 90 ]]; then
+    docker compose ps
+    docker compose logs --tail 40 manqi
+    die "ManQI did not answer within 3 minutes; the log above shows why"
+  fi
+  sleep 2
+done
+
+# ── Demo data or first admin ─────────────────────────────────────
+CREDENTIALS="$INSTALL_DIR/demo-credentials.txt"
+manqi_cli() { docker compose exec -T manqi node src/server/cli.ts "$@"; }
+USERS=$(docker compose exec -T postgres sh -c 'psql -tAq -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select count(*) from users"' | tr -d '[:space:]')
+
+if [[ "$DEMO" -eq 1 && "$USERS" == "0" ]]; then
+  step "Loading the demo plant, demo users and sample work"
+  umask 077
+  if OUTPUT="$(manqi_cli seed --with-activity 2>&1)"; then
+    {
+      echo "ManQI demo accounts, created $(date -u +%Y-%m-%dT%H:%M:%SZ). Invented data for testing."
+      echo "Change the passwords (or disable the accounts) before real use."
+      echo
+      echo "$OUTPUT"
+    } >"$CREDENTIALS"
+    umask 022
+    echo "$OUTPUT" | sed 's/^/    /'
+    info ""
+    info "Saved to $CREDENTIALS (readable by root only)."
+  else
+    umask 022
+    echo "$OUTPUT" | sed 's/^/    /' >&2
+    die "the demo data could not be loaded. Start over with: cd $INSTALL_DIR && docker compose down -v && sudo bash deploy/install-ubuntu.sh"
+  fi
+elif [[ "$USERS" == "0" ]]; then
+  step "First sign-in"
+  TOKEN_LINE="$(docker compose logs --no-color manqi 2>/dev/null | grep 'First-run setup' | tail -n 1 || true)"
+  info "Open ${PUBLIC_URL}/setup and create the first administrator with the setup token:"
+  info "${TOKEN_LINE:-(not found yet: see 'docker compose logs manqi | grep First-run')}"
+else
+  info "The installation has ${USERS} users: no demo data loaded."
+  if [[ -f "$CREDENTIALS" ]]; then info "Demo sign-in details: $CREDENTIALS"; fi
+fi
+
+# ── Summary ───────────────────────────────────────────────────────
+step "Done"
+info "ManQI:          ${PUBLIC_URL}"
+info "Request portal: ${PUBLIC_URL}/request"
+info "Install dir:    ${INSTALL_DIR} (settings in .env)"
+info "Status:         cd ${INSTALL_DIR} && docker compose ps"
+info "Logs:           cd ${INSTALL_DIR} && docker compose logs -f manqi"
+info "Update:         sudo bash ${INSTALL_DIR}/deploy/install-ubuntu.sh --ref <tag or branch>"
+info "Start over:     cd ${INSTALL_DIR} && docker compose down -v   (deletes all data)"
+if [[ "$SCHEME" == "http" ]]; then
+  info ""
+  info "Plain HTTP: fine for browsers on PCs. Phones need HTTPS for the camera, the installed"
+  info "app, offline work and push: run again with --tls-cert/--tls-key, or put a reverse proxy"
+  info "with a certificate in front of port ${PORT}."
+fi
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+  info ""
+  info "ufw is active. Docker publishes ports past ufw: ${PORT} and MQTT (1883 or 8883) are"
+  info "reachable from the network regardless of ufw rules."
+fi

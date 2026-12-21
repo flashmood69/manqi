@@ -65,6 +65,8 @@ Read only the sections relevant to the current task, but always read ARCHITECTUR
 | `npm start` | Run the server (`node src/server/main.ts`, reads `.env` if present) |
 | `npm run manqi -- <cmd>` | CLI: `migrate`, `create-admin`, `seed`, `backup` (M14) |
 | `npm run seed` | Load the invented demo plant (2 sites, lookups, asset types, assets); only into an installation without assets (`manqi seed`) |
+| `npm run seed -- --with-activity` | Demo plant plus demo users of every role (one shared password, printed once), work orders, requests, PM, parts, sensors and rules (DECISIONS B-113); only into an installation without work orders |
+| `sudo bash deploy/install-ubuntu.sh [--ref …] [--public-url …] [--tls-cert … --tls-key …] [--no-demo]` | One-script install or update on an Ubuntu server: Docker, clone, `.env`, containers, demo data (B-113, OPERATIONS *Install on Ubuntu with one script*) |
 
 Start the database once per session with `docker compose up -d postgres`. Docker setup guides: `docs/dev/docker-on-windows.md`, `docs/dev/docker-on-linux.md`. For manual single sign-on tests, a development-only Keycloak: `docker compose -f compose.keycloak.yaml up -d` (`docs/dev/oidc-keycloak.md`).
 
