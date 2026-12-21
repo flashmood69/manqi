@@ -68,8 +68,15 @@ production, start with `--no-demo` (or follow the manual steps), and set up
 
 **What it does:** installs Docker Engine and the Compose plugin from Docker's repository (plus
 git, curl and openssl), clones ManQI into `/opt/manqi`, writes `.env` with a random database
-password and the server's address, builds the image, starts PostgreSQL and ManQI, waits until
-ManQI answers, then runs `manqi seed --with-activity` (DECISIONS B-113).
+password and the server's address, checks the host ports, builds the image, starts PostgreSQL
+and ManQI, waits until ManQI answers, then runs `manqi seed --with-activity` (DECISIONS B-113).
+
+**Ports.** ManQI uses 3000 (`MANQI_HOST_PORT`), MQTT 1883 (`MANQI_MQTT_HOST_PORT`, 8883 with
+TLS) and PostgreSQL 5432 on `127.0.0.1` only (`MANQI_POSTGRES_HOST_PORT`). If another program
+already listens on the PostgreSQL port, often a PostgreSQL installed on the server, the script
+publishes it on the next free port from 5433 and writes that to `.env`; nothing outside the server
+connects to it. If the ManQI or MQTT port is taken, it stops before starting anything and says
+which setting to change: users and sensors connect to those, so they are never moved silently.
 
 1. **Get the script onto the server.** While the repository is private, the server cannot
    clone it anonymously. Use one of these:

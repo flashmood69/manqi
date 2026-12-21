@@ -7,7 +7,8 @@
 #   2. clones ManQI into the install directory, or updates the clone that is already there;
 #   3. writes `.env` once, with a random database password and the address users open;
 #   4. builds the ManQI image, pulls PostgreSQL 18 and starts both containers;
-#   5. waits until ManQI answers;
+#   5. checks the host ports first (PostgreSQL moves to a free one; ManQI and MQTT stop the
+#      install with a message), then waits until ManQI answers;
 #   6. on a new installation, loads the invented demo plant with a demo user for every role and
 #      sample work (`manqi seed --with-activity`), and saves their sign-in details next to
 #      `.env`; with --no-demo it prints the first-run setup token instead.
@@ -168,7 +169,11 @@ trust_dir() {
     git config --global --add safe.directory "$1"
 }
 trust_dir "$INSTALL_DIR"
-if [[ -d "$SOURCE" ]]; then trust_dir "$SOURCE"; fi
+# A local source is checked as the folder when cloning, and as its .git when fetching.
+if [[ -d "$SOURCE" ]]; then
+  trust_dir "$SOURCE"
+  trust_dir "${SOURCE%/}/.git"
+fi
 if [[ -d "$INSTALL_DIR/.git" ]]; then
   info "Updating the existing clone"
   if [[ "$SOURCE_GIVEN" -eq 1 ]]; then git -C "$INSTALL_DIR" remote set-url origin "$SOURCE"; fi
@@ -248,6 +253,69 @@ EOF
   fi
 fi
 if [[ -f certs/manqi.crt ]]; then SCHEME=https; else SCHEME=http; fi
+
+# ── Host ports ────────────────────────────────────────────────────
+step "Checking the host ports"
+# The value of KEY in .env (last one wins, quotes removed), or DEFAULT.
+env_value() {
+  local value
+  value="$(sed -n "s/^$1=//p" .env | tail -n 1 | tr -d '"'"'")"
+  echo "${value:-$2}"
+}
+# Sets KEY=VALUE in .env, replacing an earlier value.
+set_env() {
+  if grep -q "^$1=" .env; then
+    sed -i "s/^$1=.*/$1=$2/" .env
+  else
+    echo "$1=$2" >>.env
+  fi
+}
+# Host ports published by this installation's own containers: in use by us, not a conflict.
+# None when the containers are not running (a first install): grep then finds nothing.
+OWN_PORTS=" $(docker ps --filter label=com.docker.compose.project=manqi --format '{{.Ports}}' |
+  { grep -oE ':[0-9]+->' || true; } | tr -d ':>-' | sort -u | tr '\n' ' ')"
+port_taken() {
+  [[ "$OWN_PORTS" != *" $1 "* ]] && [[ -n "$(ss -ltnH "( sport = :$1 )" 2>/dev/null)" ]]
+}
+# "by <program>" for the listener on a port, as far as ss can tell.
+holder() {
+  local name
+  name="$(ss -ltnpH "( sport = :$1 )" 2>/dev/null | grep -oE '"[^"]+"' | head -n 1 | tr -d '"')"
+  echo "by ${name:-another program}"
+}
+
+# PostgreSQL is published on 127.0.0.1 for administration only; nothing outside the server
+# connects to it, so another free port is chosen (an existing PostgreSQL often holds 5432).
+PG_PORT="$(env_value MANQI_POSTGRES_HOST_PORT 5432)"
+if port_taken "$PG_PORT"; then
+  FREE=""
+  for candidate in $(seq 5433 5532); do
+    if ! port_taken "$candidate"; then FREE="$candidate"; break; fi
+  done
+  [[ -n "$FREE" ]] || die "port $PG_PORT is in use and no free port was found in 5433–5532 for PostgreSQL"
+  info "Port $PG_PORT is used $(holder "$PG_PORT"): PostgreSQL is published on 127.0.0.1:$FREE instead (MANQI_POSTGRES_HOST_PORT in .env)"
+  set_env MANQI_POSTGRES_HOST_PORT "$FREE"
+  PG_PORT="$FREE"
+fi
+# ManQI and MQTT are what users and sensors connect to: never moved silently.
+MQTT_PORT="$(env_value MANQI_MQTT_HOST_PORT 1883)"
+CONFLICTS=()
+if port_taken "$PORT"; then
+  CONFLICTS+=("ManQI port $PORT is used $(holder "$PORT"): set MANQI_HOST_PORT in $INSTALL_DIR/.env (or --port on a first install)")
+fi
+if port_taken "$MQTT_PORT"; then
+  CONFLICTS+=("MQTT port $MQTT_PORT is used $(holder "$MQTT_PORT") (often a Mosquitto broker): set MANQI_MQTT_HOST_PORT in $INSTALL_DIR/.env")
+fi
+if [[ "$SCHEME" == "https" ]] && port_taken 8883; then
+  CONFLICTS+=("MQTT over TLS port 8883 is used $(holder 8883): change it in $INSTALL_DIR/compose.override.yaml")
+fi
+if [[ ${#CONFLICTS[@]} -gt 0 ]]; then
+  for conflict in "${CONFLICTS[@]}"; do warn "$conflict"; done
+  die "free the ports above or change them as shown, then run the script again"
+fi
+MQTTS_NOTE=""
+if [[ "$SCHEME" == "https" ]]; then MQTTS_NOTE=", MQTT/TLS 8883"; fi
+info "Free: ManQI $PORT, MQTT $MQTT_PORT$MQTTS_NOTE, PostgreSQL 127.0.0.1:$PG_PORT"
 
 # ── Containers ────────────────────────────────────────────────────
 step "Building ManQI and starting PostgreSQL and ManQI (the first build takes a few minutes)"
