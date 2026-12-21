@@ -87,7 +87,8 @@ loads the demo (`manqi seed --with-activity`), or with `--no-demo` prints the se
 
 **Options** (`--help` lists them): `--ref` (below), `--public-url` (default
 `http://<server IP>:3000`), `--port`, `--dir` (default `/opt/manqi`), `--name` (the PDF report
-header), `--tls-cert` and `--tls-key` for [built-in HTTPS](#https), `--no-demo`, `--no-backup`.
+header), `--tls-cert` and `--tls-key` for [built-in HTTPS](#https), `--no-demo`, `--no-backup`,
+`--data-dir` ([a separate data disk](#a-separate-data-disk)).
 
 **Which version.** By default the newest release tag (`v1.2.0`); a pre-release such as
 `v1.0.0-rc.1` only while no release exists, and `main` while there are no tags at all. Another
@@ -121,6 +122,46 @@ previous version (`sudo manqi-upgrade --ref <previous>`, the log names it) and
 To change a setting, edit `/opt/manqi/.env` and run `sudo manqi-upgrade` (or
 `docker compose up -d` in `/opt/manqi`). **To start over** (this deletes all data):
 `cd /opt/manqi && sudo docker compose down -v`, then `sudo manqi-upgrade`.
+
+### A separate data disk
+
+Everything that grows with use (the database, uploaded files, the automatic backups) lives in
+Docker's volumes, in `/var/lib/docker` on the system disk. On a server with a second disk for
+data, give `--data-dir`, e.g. `--data-dir /data`: Docker then keeps them in `/data/docker`.
+`/opt/manqi` (code, `.env`, certificate) stays on the system disk, and so do the Docker images
+and build cache, a few GB that do not grow with use (Docker 29 and newer keep them in
+`/var/lib/containerd`). After each upgrade the installer removes the ManQI image the rebuild
+replaced, so they do not pile up.
+
+The installer checks that the folder is on a separately mounted filesystem listed in
+`/etc/fstab`, and refuses otherwise: an unmounted disk leaves an empty `/data` on the system
+disk, where ManQI would start with a new, empty database. It writes `data-root` into
+`/etc/docker/daemon.json` (other settings there are kept) and makes Docker require the disk
+(`RequiresMountsFor` in `/etc/systemd/system/docker.service.d/manqi-data-dir.conf`): when the
+disk is missing at boot, Docker and ManQI do not start, instead of starting empty. Docker
+remembers the setting; give it once.
+
+**Preparing the disk.** Look at it first (`lsblk -f`, `df -h`, `findmnt /data`). If it already
+has a filesystem mounted on `/data` through `/etc/fstab`, nothing is needed. If it is new and
+empty, check its name and size in `lsblk -f`; then (this erases the disk, here `/dev/sdb`):
+
+```bash
+sudo mkfs.ext4 -L manqi-data /dev/sdb
+sudo mkdir -p /data
+echo 'LABEL=manqi-data /data ext4 defaults,nofail 0 2' | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload && sudo mount /data && df -h /data
+```
+
+`nofail` keeps a missing disk from stopping the boot, so the server stays reachable over SSH;
+Docker still refuses to start without it (see above).
+
+**On an existing installation,** `sudo manqi-upgrade --data-dir /data` moves the data: it stops
+ManQI, copies Docker's data folder to the disk, restarts Docker there and starts ManQI again.
+The old copy stays in `/var/lib/docker`; delete it once ManQI shows your data.
+
+The backups are then on the same disk as the database: they protect against mistakes and failed
+upgrades, not against losing that disk. Keep a copy elsewhere ([Backups](#backups)), e.g. the
+virtual machine's own backup.
 
 ### Ports
 

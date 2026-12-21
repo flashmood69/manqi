@@ -40,6 +40,11 @@
 #   --tls-key FILE       Built-in HTTPS: private key (PEM)
 #   --no-demo            Start empty: no demo data, create the first admin at /setup
 #   --no-backup          Upgrade without backing up the database first (not recommended)
+#   --data-dir DIR       Keep Docker's data (database, uploaded files, backups) under
+#                        DIR/docker, e.g. /data on a separate data disk. DIR must be on a
+#                        mounted filesystem listed in /etc/fstab, not the system disk. Existing
+#                        Docker data is copied there (ManQI stops for the copy); Docker then
+#                        waits for that disk at boot. Remembered by Docker: give it once
 #   -h, --help           Show this help
 #
 # Phones need HTTPS for the camera, the installed app, offline work and push. Over plain HTTP
@@ -59,6 +64,7 @@ TLS_CERT=""
 TLS_KEY=""
 DEMO=1
 BACKUP=1
+DATA_DIR=""
 # The arguments as given, for continuing with the installed version's installer.
 ORIGINAL_ARGS=("$@")
 
@@ -90,6 +96,7 @@ while [[ $# -gt 0 ]]; do
     --tls-key) need_value "$@"; TLS_KEY="$2"; shift 2 ;;
     --no-demo) DEMO=0; shift ;;
     --no-backup) BACKUP=0; shift ;;
+    --data-dir) need_value "$@"; DATA_DIR="${2%/}"; shift 2 ;;
     -h | --help) usage; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
@@ -130,8 +137,30 @@ MEM_MB=$(awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo)
 [[ "$MEM_MB" -ge 1800 ]] || warn "only ${MEM_MB} MB of memory: 4 GB are recommended, building the image may fail below 2 GB"
 DISK_PARENT="$(dirname "$INSTALL_DIR")"
 mkdir -p "$DISK_PARENT"
-FREE_GB=$(df -Pk "$DISK_PARENT" | awk 'NR == 2 { print int($4 / 1048576) }')
-[[ "$FREE_GB" -ge 10 ]] || warn "only ${FREE_GB} GB free under ${DISK_PARENT}: 40 GB are recommended"
+
+# --data-dir: a separately mounted filesystem that comes back after a reboot. Checked on the
+# nearest existing folder, before anything is created: an unmounted disk leaves an empty folder
+# on the system disk, where Docker would otherwise start a new, empty database.
+DOCKER_ROOT=""
+if [[ -n "$DATA_DIR" ]]; then
+  [[ "$DATA_DIR" == /* ]] || die "--data-dir must be an absolute path, e.g. /data"
+  PROBE="$DATA_DIR"
+  while [[ ! -e "$PROBE" ]]; do PROBE="$(dirname "$PROBE")"; done
+  DATA_MOUNT="$(findmnt -n -o TARGET --target "$PROBE")"
+  if [[ "$DATA_MOUNT" == "/" ]]; then
+    die "$DATA_DIR is on the system disk, not on a separate one. Mount the data disk first (docs/OPERATIONS.md, \"A separate data disk\"), or leave out --data-dir"
+  fi
+  findmnt --fstab -n "$DATA_MOUNT" >/dev/null ||
+    die "$DATA_MOUNT is mounted but not listed in /etc/fstab, so it would be missing after a reboot. Add it to /etc/fstab first"
+  mkdir -p "$DATA_DIR"
+  DOCKER_ROOT="$DATA_DIR/docker"
+  info "Data: $DOCKER_ROOT (disk $(findmnt -n -o SOURCE --target "$DATA_DIR") on $DATA_MOUNT)"
+fi
+
+# Free space where the data will grow.
+SPACE_DIR="${DATA_DIR:-$DISK_PARENT}"
+FREE_GB=$(df -Pk "$SPACE_DIR" | awk 'NR == 2 { print int($4 / 1048576) }')
+[[ "$FREE_GB" -ge 10 ]] || warn "only ${FREE_GB} GB free under ${SPACE_DIR}: 40 GB are recommended"
 
 # The source: an explicit one; for an existing clone, its own origin; else the checkout this
 # script lives in; else GitHub.
@@ -163,7 +192,61 @@ apt_install() { apt-get install -y --no-install-recommends "$@"; }
 
 step "Installing git, curl and openssl"
 apt-get update -q
-apt_install ca-certificates curl git openssl gnupg
+apt_install ca-certificates curl git openssl gnupg rsync python3
+
+# Docker's data root (--data-dir), written before Docker first starts. A drop-in makes Docker
+# need the data disk: without it mounted Docker does not start, instead of starting empty.
+configure_docker_root() {
+  mkdir -p /etc/docker "$DOCKER_ROOT"
+  # Keeps any other setting already in daemon.json.
+  python3 - "$DOCKER_ROOT" <<'PY' || die "cannot update /etc/docker/daemon.json (is it valid JSON?)"
+import json, os, sys
+path = "/etc/docker/daemon.json"
+config = {}
+if os.path.exists(path) and os.path.getsize(path) > 0:
+    with open(path) as f:
+        config = json.load(f)
+config["data-root"] = sys.argv[1]
+with open(path, "w") as f:
+    json.dump(config, f, indent=2)
+    f.write("\n")
+PY
+  mkdir -p /etc/systemd/system/docker.service.d
+  printf '# Written by ManQI'"'"'s deploy/install-ubuntu.sh (--data-dir).\n[Unit]\nRequiresMountsFor=%s\n' \
+    "$DATA_DIR" >/etc/systemd/system/docker.service.d/manqi-data-dir.conf
+  systemctl daemon-reload
+}
+if [[ -n "$DOCKER_ROOT" ]]; then
+  CURRENT_ROOT=""
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    CURRENT_ROOT="$(docker info --format '{{.DockerRootDir}}')"
+  elif [[ -n "$(ls -A /var/lib/docker/volumes 2>/dev/null | grep -v -e '^metadata.db$' -e '^backingFsBlockDev$' || true)" ]]; then
+    die "Docker is not running but has data in /var/lib/docker. Start it (systemctl start docker) and run this again, so the data can be moved"
+  fi
+  if [[ -z "$CURRENT_ROOT" || "$CURRENT_ROOT" == "$DOCKER_ROOT" ]]; then
+    step "Keeping Docker's data in $DOCKER_ROOT"
+    configure_docker_root
+    if [[ -n "$CURRENT_ROOT" ]]; then info "Already there"; fi
+  else
+    step "Moving Docker's data from $CURRENT_ROOT to $DOCKER_ROOT"
+    NEEDED_KB=$(du -sxk "$CURRENT_ROOT" | awk '{ print $1 }')
+    FREE_KB=$(df -Pk "$DATA_DIR" | awk 'NR == 2 { print $4 }')
+    [[ "$FREE_KB" -gt $((NEEDED_KB + 1048576)) ]] ||
+      die "$DATA_DIR has $((FREE_KB / 1048576)) GB free; Docker's data needs $((NEEDED_KB / 1048576)) GB plus room to grow"
+    if [[ -f "$INSTALL_DIR/compose.yaml" ]]; then
+      info "Stopping ManQI for the copy"
+      (cd "$INSTALL_DIR" && docker compose stop)
+    fi
+    systemctl stop docker.socket docker
+    info "Copying $((NEEDED_KB / 1024)) MB"
+    rsync -aHAX --numeric-ids --delete "$CURRENT_ROOT/" "$DOCKER_ROOT/"
+    configure_docker_root
+    systemctl start docker
+    [[ "$(docker info --format '{{.DockerRootDir}}')" == "$DOCKER_ROOT" ]] ||
+      die "Docker did not start on $DOCKER_ROOT; the old data is unchanged in $CURRENT_ROOT"
+    info "Moved. The old copy stays in $CURRENT_ROOT: delete it (sudo rm -rf $CURRENT_ROOT) once ManQI shows your data"
+  fi
+fi
 
 step "Installing Docker Engine and the Compose plugin"
 if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
@@ -187,6 +270,10 @@ else
 fi
 systemctl enable --now docker >/dev/null 2>&1 || true
 docker info >/dev/null 2>&1 || die "Docker is installed but not running: see 'systemctl status docker'"
+info "Docker's data: $(docker info --format '{{.DockerRootDir}}')"
+if [[ -n "$DOCKER_ROOT" && "$(docker info --format '{{.DockerRootDir}}')" != "$DOCKER_ROOT" ]]; then
+  die "Docker does not use $DOCKER_ROOT; check /etc/docker/daemon.json"
+fi
 
 # ── ManQI source ──────────────────────────────────────────────────
 step "Getting ManQI"
@@ -444,6 +531,10 @@ fi
 
 # ── Version and the upgrade command ──────────────────────────────
 echo "$REF" >"$REF_FILE"
+# The image each rebuild replaces stays behind untagged; remove those so the system disk, where
+# Docker keeps images, does not fill up over many upgrades. Tagged images are left alone.
+PRUNED="$(docker image prune -f 2>/dev/null | sed -n 's/^Total reclaimed space: //p')"
+if [[ -n "$PRUNED" && "$PRUNED" != "0B" ]]; then info "Removed superseded images: $PRUNED"; fi
 if [[ -z "$FROM_VERSION" ]]; then
   CHANGE="installed $TO_VERSION"
 elif [[ "$FROM_VERSION" == "$TO_VERSION" ]]; then
