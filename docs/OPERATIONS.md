@@ -62,7 +62,8 @@ install](#install-on-ubuntu-with-one-script) does all of this.
 
 `deploy/install-ubuntu.sh` does the [Docker Compose install](#install-with-docker-compose) on an
 Ubuntu server (22.04 or newer, amd64 or arm64), from Docker itself to signing in, and installs
-the command `manqi-upgrade` for every later upgrade (DECISIONS B-113).
+the command `manqi-upgrade` for every later upgrade and `manqi-cert` for the HTTPS certificate
+(DECISIONS B-113).
 
 **A company installation** starts empty and gets the newest release:
 
@@ -87,7 +88,7 @@ loads the demo (`manqi seed --with-activity`), or with `--no-demo` prints the se
 
 **Options** (`--help` lists them): `--ref` (below), `--public-url` (default
 `http://<server IP>:3000`), `--port`, `--dir` (default `/opt/manqi`), `--name` (the PDF report
-header), `--tls-cert` and `--tls-key` for [built-in HTTPS](#https), `--no-demo`, `--no-backup`,
+header), `--tls-cert` (and `--tls-key`) for [built-in HTTPS](#https-with-your-own-certificate-authority-manqi-cert), `--no-demo`, `--no-backup`,
 `--data-dir` ([a separate data disk](#a-separate-data-disk)).
 
 **Which version.** By default the newest release tag (`v1.2.0`); a pre-release such as
@@ -172,12 +173,67 @@ it on the next free port from 5433 and writes that to `.env`; nothing outside th
 to it. If the ManQI or MQTT port is taken, it stops before starting anything and says which
 setting to change: users and sensors connect to those, so they are never moved silently.
 
-### HTTPS
+### HTTPS with your own certificate authority (`manqi-cert`)
 
 Over plain HTTP everything works in a PC browser. Phones need HTTPS for the camera, the installed
-app, offline work and push. Pass a certificate the phones trust with `--tls-cert`/`--tls-key`
-(the script copies them to `/opt/manqi/certs` and writes `compose.override.yaml`; MQTT then uses
-TLS on port 8883), or put your reverse proxy in front of port 3000.
+app, offline work and push. Where the organization runs its own certificate authority (for
+example Active Directory Certificate Services), the command `manqi-cert` does the certificate
+work (`deploy/manqi-cert.sh`). Or put your reverse proxy in front of port 3000 ([HTTPS](#https)).
+
+**Getting a certificate, and renewing it,** is the same three steps:
+
+1. On the server:
+
+   ```bash
+   sudo manqi-cert request
+   ```
+
+   It makes a new private key that never leaves the server (`/var/lib/manqi-cert`, root only)
+   and the request `manqi.csr` in your home folder, for the host of `MANQI_PUBLIC_URL`, and prints
+   the next commands with your user and the server's name filled in.
+2. On a Windows PC in the domain, after copying `manqi.csr` there:
+
+   ```powershell
+   certreq -submit -attrib "CertificateTemplate:WebServer" manqi.csr manqi.cer manqi.p7b
+   ```
+
+   certreq asks which CA to use; `manqi.p7b` holds the certificate with its whole chain. Copy it
+   back to your home folder on the server. (If the CA holds the request for approval, fetch it
+   once issued with `certreq -retrieve <number> manqi.cer manqi.p7b`.)
+3. On the server:
+
+   ```bash
+   sudo manqi-cert install ~/manqi.p7b
+   ```
+
+**Before changing anything,** `install` checks that the certificate belongs to a key on the
+server, is for ManQI's address, is a server certificate, is valid now and for at most 825 days
+(iPhones refuse longer ones; `--force` accepts it anyway), and that its chain reaches the CA. It
+then keeps the old certificate, restarts ManQI (a few seconds without service), checks that
+ManQI answers with the new one, and **puts the old one back** if it does not. It also takes a
+`.pfx` exported on Windows with its private key (it asks for the password), or PEM and `.cer`
+files, with `--key` for a key made elsewhere. `sudo manqi-cert status` shows the certificate in
+use and the days left.
+
+**On a new server,** make the request before installing, then give the certificate to the
+installer, which runs the same checks:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/flashmood69/manqi/main/deploy/manqi-cert.sh
+sudo bash manqi-cert.sh request --name manqi.example.com
+```
+
+```bash
+sudo bash install-ubuntu.sh --no-demo --port 443 --public-url https://manqi.example.com --tls-cert ~/manqi.p7b
+```
+
+**An installation on plain HTTP:** set `MANQI_PUBLIC_URL=https://…` and `MANQI_HOST_PORT=443`
+in `/opt/manqi/.env`, then `sudo manqi-upgrade --tls-cert ~/manqi.p7b`.
+
+The certificate and key end up in `/opt/manqi/certs`, `compose.override.yaml` turns built-in
+HTTPS on, and MQTT then uses TLS on port 8883. Devices must trust the organization's root CA:
+domain PCs usually do through Group Policy; phones through device management, or by installing
+the root certificate by hand (on an iPhone also under *Certificate Trust Settings*).
 
 ### The demo
 
@@ -562,7 +618,9 @@ With any proxy:
 can read (certificate chain and private key), and `MANQI_PUBLIC_URL` to the `https://` address
 with its port (e.g. `https://manqi.example.com:3000`, or `MANQI_PORT=443` where the service may
 use it). The embedded MQTT broker then uses TLS too, on port 8883. ManQI reads the files at
-start-up only: **restart it after each certificate renewal**.
+start-up only: **restart it after each certificate renewal**. On a server installed with
+`deploy/install-ubuntu.sh`, `manqi-cert` does all of this, including the restart
+([HTTPS with your own certificate authority](#https-with-your-own-certificate-authority-manqi-cert)).
 
 ## Using an existing PostgreSQL server
 

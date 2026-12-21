@@ -19,6 +19,10 @@
 # "upgraded from … to …" (also in install-history.log). It never deletes data and never loads
 # the demo into an installation that has some.
 #
+# And the command `manqi-cert` for the HTTPS certificate from your own CA (deploy/manqi-cert.sh):
+# `sudo manqi-cert request` makes the key and the request, `sudo manqi-cert install FILE` checks
+# and installs what the CA returned, `sudo manqi-cert status` shows the expiry date.
+#
 # Which version: the newest release tag (vX.Y.Z; a pre-release such as v1.0.0-rc.1 only while no
 # release exists; `main` while there are no tags). Another --ref is remembered: later upgrades
 # follow it (a branch: its newest commit; a tag: stays there) until another --ref is given.
@@ -36,8 +40,11 @@
 #   --port PORT          Host port of ManQI (default 3000)
 #   --name NAME          Installation name on PDF reports (default "ManQI test", with
 #                        --no-demo "ManQI")
-#   --tls-cert FILE      Built-in HTTPS: certificate chain (PEM); needs --tls-key
-#   --tls-key FILE       Built-in HTTPS: private key (PEM)
+#   --tls-cert FILE      Built-in HTTPS: the certificate from your CA: the .p7b certreq wrote
+#                        (with the chain), a .pfx with its key (asks for its password), or a
+#                        PEM chain. Its key: from `manqi-cert request` on this server, in the
+#                        .pfx, or --tls-key. Checked before use (deploy/manqi-cert.sh)
+#   --tls-key FILE       Built-in HTTPS: private key (PEM), for a certificate requested elsewhere
 #   --no-demo            Start empty: no demo data, create the first admin at /setup
 #   --no-backup          Upgrade without backing up the database first (not recommended)
 #   --data-dir DIR       Keep Docker's data (database, uploaded files, backups) under
@@ -103,11 +110,15 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ "$PORT" =~ ^[0-9]+$ && "$PORT" -ge 1 && "$PORT" -le 65535 ]] || die "--port must be a port number"
-if [[ -n "$TLS_CERT" && -z "$TLS_KEY" ]]; then die "--tls-cert needs --tls-key"; fi
 if [[ -z "$TLS_CERT" && -n "$TLS_KEY" ]]; then die "--tls-key needs --tls-cert"; fi
+# Absolute paths: the script changes into the install directory before using them.
 if [[ -n "$TLS_CERT" ]]; then
   [[ -r "$TLS_CERT" ]] || die "cannot read $TLS_CERT"
+  TLS_CERT="$(realpath "$TLS_CERT")"
+fi
+if [[ -n "$TLS_KEY" ]]; then
   [[ -r "$TLS_KEY" ]] || die "cannot read $TLS_KEY"
+  TLS_KEY="$(realpath "$TLS_KEY")"
 fi
 [[ "$INSTALLATION_NAME" != *$'\n'* && "$INSTALLATION_NAME" != *'"'* ]] ||
   die "--name must be one line without double quotes"
@@ -369,11 +380,24 @@ EOF
 fi
 info "Address: ${PUBLIC_URL}"
 
+TLS_REQUEST=""
 if [[ -n "$TLS_CERT" ]]; then
+  # Read and checked by manqi-cert (any format, the key it belongs to, the name in
+  # MANQI_PUBLIC_URL, the chain, the dates) before anything is changed.
+  TLS_READY="$(mktemp -d)"
+  TLS_HOST="${PUBLIC_URL#*://}"
+  TLS_HOST="${TLS_HOST%%/*}"
+  TLS_HOST="${TLS_HOST%%:*}"
+  TLS_ARGS=(prepare --dir "$INSTALL_DIR" --out "$TLS_READY/out" --name "$TLS_HOST")
+  if [[ -n "$TLS_KEY" ]]; then TLS_ARGS+=(--key "$TLS_KEY"); fi
+  bash deploy/manqi-cert.sh "${TLS_ARGS[@]}" "$TLS_CERT" ||
+    die "the certificate was not installed (see above); nothing else was changed"
   # The container runs as the `node` user (uid 1000): it must read the key.
   install -d -m 0750 -o 1000 -g 1000 certs
-  install -m 0644 -o 1000 -g 1000 "$TLS_CERT" certs/manqi.crt
-  install -m 0600 -o 1000 -g 1000 "$TLS_KEY" certs/manqi.key
+  install -m 0644 -o 1000 -g 1000 "$TLS_READY/out/fullchain.pem" certs/manqi.crt
+  install -m 0600 -o 1000 -g 1000 "$TLS_READY/out/manqi.key" certs/manqi.key
+  TLS_REQUEST="$(cat "$TLS_READY/out/request")"
+  rm -rf "$TLS_READY"
   if [[ -f compose.override.yaml ]] && ! grep -q 'install-ubuntu.sh' compose.override.yaml; then
     warn "compose.override.yaml exists and was not written by this script: add the TLS settings to it yourself (docs/OPERATIONS.md, HTTPS)"
   else
@@ -480,12 +504,16 @@ step "Building ManQI and starting PostgreSQL and ManQI (the first build takes a 
 docker compose pull postgres
 docker compose build --pull manqi
 docker compose up -d --remove-orphans
+# ManQI reads the certificate at start-up only, and `up` leaves an unchanged container running.
+if [[ -n "$TLS_CERT" ]]; then docker compose up -d --no-deps --force-recreate manqi; fi
 
 step "Waiting for ManQI to answer"
 HEALTH_URL="${SCHEME}://127.0.0.1:${PORT}/health"
 for attempt in $(seq 1 90); do
   if curl -fsSk --max-time 3 "$HEALTH_URL" >/dev/null 2>&1; then
     info "ManQI is up ($HEALTH_URL)"
+    # The key of a request made with manqi-cert is in certs/ now.
+    if [[ -n "$TLS_REQUEST" ]]; then rm -f "$TLS_REQUEST".key "$TLS_REQUEST".csr "$TLS_REQUEST".name; fi
     break
   fi
   if [[ $attempt -eq 90 ]]; then
@@ -550,6 +578,13 @@ cat >/usr/local/bin/manqi-upgrade <<UPGRADE
 exec bash "$INSTALL_DIR/deploy/install-ubuntu.sh" --dir "$INSTALL_DIR" "\$@"
 UPGRADE
 chmod 0755 /usr/local/bin/manqi-upgrade
+cat >/usr/local/bin/manqi-cert <<CERT
+#!/bin/sh
+# Written by ManQI's deploy/install-ubuntu.sh: the HTTPS certificate of the ManQI installed in
+# $INSTALL_DIR (request, install, status; see --help).
+exec bash "$INSTALL_DIR/deploy/manqi-cert.sh" --dir "$INSTALL_DIR" "\$@"
+CERT
+chmod 0755 /usr/local/bin/manqi-cert
 
 # ── Summary ───────────────────────────────────────────────────────
 step "Done: $CHANGE"
@@ -559,12 +594,15 @@ info "Install dir:    ${INSTALL_DIR} (settings in .env)"
 info "Status:         cd ${INSTALL_DIR} && docker compose ps"
 info "Logs:           cd ${INSTALL_DIR} && docker compose logs -f manqi"
 info "Upgrade:        sudo manqi-upgrade   (follows: $REF; history in install-history.log)"
+if [[ "$SCHEME" == "https" ]]; then
+  info "Certificate:    sudo manqi-cert status   (renew: sudo manqi-cert request)"
+fi
 info "Start over:     cd ${INSTALL_DIR} && docker compose down -v   (deletes all data)"
 if [[ "$SCHEME" == "http" ]]; then
   info ""
   info "Plain HTTP: fine for browsers on PCs. Phones need HTTPS for the camera, the installed"
-  info "app, offline work and push: run again with --tls-cert/--tls-key, or put a reverse proxy"
-  info "with a certificate in front of port ${PORT}."
+  info "app, offline work and push. For a certificate from your own CA: sudo manqi-cert request"
+  info "(it shows the steps), or put a reverse proxy with a certificate in front of port ${PORT}."
 fi
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
   info ""

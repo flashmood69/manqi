@@ -66,8 +66,9 @@ Read only the sections relevant to the current task, but always read ARCHITECTUR
 | `npm run manqi -- <cmd>` | CLI: `migrate`, `create-admin`, `seed`, `backup` (M14) |
 | `npm run seed` | Load the invented demo plant (2 sites, lookups, asset types, assets); only into an installation without assets (`manqi seed`) |
 | `npm run seed -- --with-activity` | Demo plant plus demo users of every role (one shared password, printed once), work orders, requests, PM, parts, sensors and rules (DECISIONS B-113); only into an installation without work orders |
-| `sudo bash deploy/install-ubuntu.sh [--ref latest\|<branch/tag>] [--public-url …] [--tls-cert … --tls-key …] [--no-demo] [--no-backup] [--data-dir /data]` | One-script install on an Ubuntu server: Docker, clone, `.env`, port check, containers, demo data; installs `manqi-upgrade` (B-113, OPERATIONS *Install on Ubuntu with one script*) |
+| `sudo bash deploy/install-ubuntu.sh [--ref latest\|<branch/tag>] [--public-url …] [--tls-cert manqi.p7b] [--no-demo] [--no-backup] [--data-dir /data]` | One-script install on an Ubuntu server: Docker, clone, `.env`, port check, containers, demo data; installs `manqi-upgrade` (B-113, OPERATIONS *Install on Ubuntu with one script*) |
 | `sudo manqi-upgrade [--ref …]` | On a server installed with the script: backup, newest release (or the remembered `--ref`), rebuild, restart; logged in `install-history.log` |
+| `sudo manqi-cert request` / `install FILE` / `status` | On a server installed with the script: HTTPS certificate from the organization's own CA (`deploy/manqi-cert.sh`, B-113 point 7): key and request, check and install the `.p7b`/`.pfx` with automatic rollback, expiry date (OPERATIONS *HTTPS with your own certificate authority*) |
 
 Start the database once per session with `docker compose up -d postgres`. Docker setup guides: `docs/dev/docker-on-windows.md`, `docs/dev/docker-on-linux.md`. For manual single sign-on tests, a development-only Keycloak: `docker compose -f compose.keycloak.yaml up -d` (`docs/dev/oidc-keycloak.md`).
 
