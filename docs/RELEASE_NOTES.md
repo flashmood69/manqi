@@ -1,10 +1,57 @@
 # ManQI release notes
 
+## 1.0.0-rc.1 — 2026-12-21 (release candidate)
+
+The first release candidate of ManQI 1.0.0, tagged `v1.0.0-rc.1`, for user acceptance testing
+with pilot users. It contains everything described under [1.0.0](#100--draft-not-released)
+below. Use it on test and pilot servers; the final 1.0.0 follows the go/no-go decision
+(IMPLEMENTATION_PLAN M16), with any fixes found in testing.
+
+**New since the 1.0.0 draft**
+- **Install and upgrade on Ubuntu with one script** (DECISIONS B-113): `deploy/install-ubuntu.sh`
+  installs Docker, ManQI and PostgreSQL on Ubuntu 22.04 or newer, checks the ports, and starts
+  everything. It installs the newest release tag; while 1.0.0 is not out, that is this release
+  candidate. Later versions come with `sudo manqi-upgrade`, which backs up the database first
+  and records each upgrade in `install-history.log`.
+- **Demo data for every role**: `manqi seed --with-activity` (and the installer, unless
+  `--no-demo`) adds the invented demo plant with one account per role and site, and work to
+  explore: work orders in every status, requests, PM, spare parts with low stock, and sensors
+  with readings and a rule that has fired.
+- **Repository public, contributions paused** until release 1 has been tested in practice. Bug
+  reports as GitHub issues are welcome (DECISIONS B-112).
+
+**Installing the release candidate**
+
+On an Ubuntu server:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/flashmood69/manqi/main/deploy/install-ubuntu.sh
+sudo bash install-ubuntu.sh --no-demo --public-url https://manqi.example.com
+```
+
+Leave out `--no-demo` on a test server to get the demo accounts (their password is printed and
+saved in `/opt/manqi/demo-credentials.txt`). Elsewhere, check out the tag and follow
+[OPERATIONS.md](OPERATIONS.md): `git clone https://github.com/flashmood69/manqi.git`, then
+`git checkout v1.0.0-rc.1`.
+
+**Moving to 1.0.0** when it is released: `sudo manqi-upgrade` on a server installed with the
+script (the newest release then wins over the candidate), otherwise `git checkout v1.0.0` and
+the steps of [Upgrading](OPERATIONS.md#upgrading). Data entered on the candidate is kept.
+
+**Please check during testing**, and report what you find as a GitHub issue:
+- the technician app in the field: offline work, sync, camera, push and installing the app,
+  on the phones you use (HTTPS needed);
+- each role's daily work with your own sites, assets and vocabulary;
+- screen readers and zoom;
+- the Windows Server service install on a clean machine, if you install natively on Windows.
+
+Known limitations are listed [below](#known-limitations).
+
 ## 1.0.0 — draft, not released
 
-> **Draft.** This release is not tagged yet. It waits for user acceptance testing with pilot
-> users and the go/no-go decision (IMPLEMENTATION_PLAN M16). The date, the tag and any fixes
-> from UAT are added then.
+> **Draft.** This release is not tagged yet. The release candidate `v1.0.0-rc.1` above is being
+> tested with pilot users; 1.0.0 follows the go/no-go decision (IMPLEMENTATION_PLAN M16). The
+> date, the tag and any fixes from testing are added then.
 
 The first release of ManQI: a self-hosted maintenance management system (CMMS) for small and
 medium plants. It runs as one Node.js process with one PostgreSQL database, in Docker or as a
@@ -147,6 +194,10 @@ The full list, with workarounds, is in [docs/KNOWN_LIMITATIONS.md](KNOWN_LIMITAT
   keyboard-only pass.
 - **Installation** (B-109): from an empty folder to the dashboard in under a minute with Docker
   Compose and natively, not counting downloads of the base images and prerequisites.
+- **Ubuntu install and upgrade** (B-113): the script on a fresh Ubuntu 24.04 (in WSL), from no
+  Docker to the dashboard with the demo, then upgrades to a new tag, a re-run with nothing new,
+  following `main`, and back to the newest release; taken ports and re-runs from a local copy
+  were checked as well.
 - **Licenses** (B-111): every one of the 328 packages a release ships is under an allowed
   license; their texts are in [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES), also in the image
   and at `/third-party-notices.txt`.
