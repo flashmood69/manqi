@@ -63,7 +63,14 @@ test('the sign-in page offers the languages for this device', async () => {
   fakeServer('requester', () => undefined, { me: () => apiError(401, 'UNAUTHENTICATED') });
   renderApp('/login');
   const picker = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Language' });
-  expect([...picker.options].map((o) => o.text)).toEqual(['English', 'Italiano']);
+  expect([...picker.options].map((o) => o.text)).toEqual([
+    'Deutsch',
+    'English',
+    'Español',
+    'Français',
+    'Italiano',
+    'Português (Brasil)',
+  ]);
   fireEvent.change(picker, { target: { value: 'it' } });
   expect(choose).toHaveBeenCalledWith('it');
 });

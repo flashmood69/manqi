@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from 'vitest';
+import german from './de.json' with { type: 'json' };
 import en from './en.json' with { type: 'json' };
+import spanish from './es.json' with { type: 'json' };
+import french from './fr.json' with { type: 'json' };
 import {
   createTranslator,
   currentLocale,
@@ -9,7 +12,8 @@ import {
   t,
 } from './index.ts';
 import italian from './it.json' with { type: 'json' };
-import { matchLocale } from './locales.ts';
+import { LOCALES, type Locale, matchLocale } from './locales.ts';
+import portuguese from './pt.json' with { type: 'json' };
 
 const messages = {
   'wo.title': 'Work order {number}',
@@ -94,7 +98,19 @@ describe('setLanguage', () => {
 
 // B-114 point 2: a language ships complete, with the same placeholders as English and every
 // plural form its rules need.
-describe.each([['it', italian as Messages]] as const)('%s.json', (locale, dictionary) => {
+const DICTIONARIES: Record<Exclude<Locale, 'en'>, Messages> = {
+  de: german,
+  es: spanish,
+  fr: french,
+  it: italian,
+  pt: portuguese,
+};
+
+test('every language but English has a dictionary', () => {
+  expect(Object.keys(DICTIONARIES)).toEqual(LOCALES.filter((locale) => locale !== 'en'));
+});
+
+describe.each(Object.entries(DICTIONARIES))('%s.json', (locale, dictionary) => {
   const reference: Messages = en;
   const forms = (message: Message | undefined) =>
     typeof message === 'object' ? Object.values(message) : [message ?? ''];
@@ -126,7 +142,8 @@ describe.each([['it', italian as Messages]] as const)('%s.json', (locale, dictio
 
 test('matchLocale takes the first language ManQI has, else English', () => {
   expect(matchLocale(['it-CH', 'en'])).toBe('it');
-  expect(matchLocale(['de-DE', 'EN-us', 'it'])).toBe('en');
-  expect(matchLocale(['de', 'fr'])).toBe('en');
+  expect(matchLocale(['nl-NL', 'EN-us', 'it'])).toBe('en');
+  expect(matchLocale(['pt-PT'])).toBe('pt');
+  expect(matchLocale(['nl', 'pl'])).toBe('en');
   expect(matchLocale([])).toBe('en');
 });

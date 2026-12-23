@@ -2,11 +2,19 @@
 // of every translation and the fallback. A new language needs its dictionary next to en.json,
 // an entry here, a loader in src/web/lib/language.ts and a migration of `users_locale_check`.
 
-export const LOCALES = ['en', 'it'] as const;
+/** In the order the pickers show them: by their own names. */
+export const LOCALES = ['de', 'en', 'es', 'fr', 'it', 'pt'] as const;
 export type Locale = (typeof LOCALES)[number];
 
 /** Each language in its own words, so people find theirs; never translated. */
-export const LOCALE_NAMES: Record<Locale, string> = { en: 'English', it: 'Italiano' };
+export const LOCALE_NAMES: Record<Locale, string> = {
+  de: 'Deutsch',
+  en: 'English',
+  es: 'Español',
+  fr: 'Français',
+  it: 'Italiano',
+  pt: 'Português (Brasil)',
+};
 
 export function isLocale(value: unknown): value is Locale {
   return (LOCALES as readonly unknown[]).includes(value);

@@ -1,21 +1,26 @@
 # ManQI release notes
 
-## 1.0.0-rc.6 — 2026-12-23 (release candidate)
+## 1.0.0-rc.7 — 2026-12-23 (release candidate)
 
-The sixth release candidate of ManQI 1.0.0, tagged `v1.0.0-rc.6`, for user acceptance testing
+The seventh release candidate of ManQI 1.0.0, tagged `v1.0.0-rc.7`, for user acceptance testing
 with pilot users. It contains everything described under [1.0.0](#100--draft-not-released)
 below and in the earlier candidates. Use it on test and pilot servers; the final 1.0.0 follows
 the go/no-go decision (IMPLEMENTATION_PLAN M16), with any fixes found in testing.
 
-**New since rc.5**
-- **Fixed:** the *Language* box fits the sidebar; it stuck out over the page.
-- **Fixed:** `manqi-upgrade` stopped with "would clobber existing tag" when a release tag had been
-  replaced on GitHub. The upgrade to rc.6 itself still starts with the earlier installer: if it
-  stops with this message, refresh the tags once
-  ([Upgrading with `manqi-upgrade`](OPERATIONS.md#upgrading-with-manqi-upgrade)).
+**New since rc.6**
+- **German, Spanish, French and Brazilian Portuguese** (DECISIONS B-114 point 11), next to English
+  and Italian. Each user chooses *Language* under their name (on a phone, under *More*); without a
+  choice ManQI follows the browser, so people with a browser in one of these languages see it right
+  after the upgrade.
+- **All translations are first drafts.** Nobody who knows the maintenance terms has reviewed them
+  yet, Italian included; that review is part of this test. A language nobody reviews is left out of
+  1.0.
+- **Still in English only,** in every language: PDFs, printed labels, push notifications, CSV
+  import errors and some error messages of the server.
 
-The database stays as in rc.4. From rc.3 or earlier, the upgrade also brings what is new in
-[rc.4](#100-rc4--2026-12-23-release-candidate), above all Italian.
+The upgrade changes the database (migration `0026_more_locales`: accounts accept the new
+languages). No existing data is changed. From rc.3 or earlier, it also brings what is new in
+[rc.4](#100-rc4--2026-12-23-release-candidate).
 
 **Installing the release candidate**
 
@@ -40,7 +45,7 @@ use the camera, the installed app, offline work or push). Leave out `--no-demo` 
 to get the demo accounts (their password is printed and saved in
 `/opt/manqi/demo-credentials.txt`). Elsewhere, check out the tag and follow
 [OPERATIONS.md](OPERATIONS.md): `git clone https://github.com/flashmood69/manqi.git`, then
-`git checkout v1.0.0-rc.6`.
+`git checkout v1.0.0-rc.7`.
 
 **Upgrading from an earlier candidate:** `sudo manqi-upgrade`. All data is kept, and the database
 is backed up first. Before the upgrade, let technicians open ManQI with a connection until
@@ -58,7 +63,7 @@ script (the newest release then wins over the candidate), otherwise `git checkou
 the steps of [Upgrading](OPERATIONS.md#upgrading). Data entered on the candidate is kept.
 
 **Please check during testing**, and report what you find as a GitHub issue:
-- the Italian text: wrong or unusual maintenance terms, and texts that are cut off;
+- the texts in each language you use: wrong or unusual maintenance terms, and texts that are cut off;
 - getting and renewing the certificate with `manqi-cert` against your own CA;
 - the technician app in the field: offline work, sync, camera, push and installing the app,
   on the phones you use (HTTPS needed);
@@ -68,9 +73,24 @@ the steps of [Upgrading](OPERATIONS.md#upgrading). Data entered on the candidate
 
 Known limitations are listed [below](#known-limitations).
 
+## 1.0.0-rc.6 — 2026-12-23 (release candidate)
+
+The sixth release candidate, tagged `v1.0.0-rc.6`. Superseded by rc.7 above; upgrade with
+`sudo manqi-upgrade`.
+
+**New since rc.5**
+- **Fixed:** the *Language* box fits the sidebar; it stuck out over the page.
+- **Fixed:** `manqi-upgrade` stopped with "would clobber existing tag" when a release tag had been
+  replaced on GitHub. The upgrade to rc.6 itself still starts with the earlier installer: if it
+  stops with this message, refresh the tags once
+  ([Upgrading with `manqi-upgrade`](OPERATIONS.md#upgrading-with-manqi-upgrade)).
+
+The database stays as in rc.4. From rc.3 or earlier, the upgrade also brings what is new in
+[rc.4](#100-rc4--2026-12-23-release-candidate), above all Italian.
+
 ## 1.0.0-rc.5 — 2026-12-23 (release candidate)
 
-The fifth release candidate, tagged `v1.0.0-rc.5`. Superseded by rc.6 above; upgrade with
+The fifth release candidate, tagged `v1.0.0-rc.5`. Superseded by rc.7 above; upgrade with
 `sudo manqi-upgrade`.
 
 **New since rc.4**
@@ -82,7 +102,7 @@ brings what is new in [rc.4](#100-rc4--2026-12-23-release-candidate), above all 
 
 ## 1.0.0-rc.4 — 2026-12-23 (release candidate)
 
-The fourth release candidate, tagged `v1.0.0-rc.4`. Superseded by rc.6 above; upgrade with
+The fourth release candidate, tagged `v1.0.0-rc.4`. Superseded by rc.7 above; upgrade with
 `sudo manqi-upgrade`.
 
 **New since rc.3**
@@ -105,7 +125,7 @@ language of each user). No existing data is changed.
 
 ## 1.0.0-rc.3 — 2026-12-21 (release candidate)
 
-The third release candidate, tagged `v1.0.0-rc.3`. Superseded by rc.6 above; upgrade with
+The third release candidate, tagged `v1.0.0-rc.3`. Superseded by rc.7 above; upgrade with
 `sudo manqi-upgrade`.
 
 **New since rc.2**
@@ -127,7 +147,7 @@ The third release candidate, tagged `v1.0.0-rc.3`. Superseded by rc.6 above; upg
 
 ## 1.0.0-rc.2 — 2026-12-21 (release candidate)
 
-The second release candidate, tagged `v1.0.0-rc.2`. Superseded by rc.6 above; upgrade with
+The second release candidate, tagged `v1.0.0-rc.2`. Superseded by rc.7 above; upgrade with
 `sudo manqi-upgrade`.
 
 **New since rc.1**
@@ -142,7 +162,7 @@ The second release candidate, tagged `v1.0.0-rc.2`. Superseded by rc.6 above; up
 
 ## 1.0.0-rc.1 — 2026-12-21 (release candidate)
 
-The first release candidate, tagged `v1.0.0-rc.1`. Superseded by rc.6 above; upgrade with
+The first release candidate, tagged `v1.0.0-rc.1`. Superseded by rc.7 above; upgrade with
 `sudo manqi-upgrade`.
 
 **New since the 1.0.0 draft**
@@ -160,7 +180,7 @@ The first release candidate, tagged `v1.0.0-rc.1`. Superseded by rc.6 above; upg
 
 ## 1.0.0 — draft, not released
 
-> **Draft.** This release is not tagged yet. The release candidate `v1.0.0-rc.6` above is being
+> **Draft.** This release is not tagged yet. The release candidate `v1.0.0-rc.7` above is being
 > tested with pilot users; 1.0.0 follows the go/no-go decision (IMPLEMENTATION_PLAN M16). The
 > date, the tag and any fixes from testing are added then.
 
@@ -234,7 +254,8 @@ Linux or Windows service, and is free software under the MIT License.
 - Daily automatic backups (7 kept by default), a full export in open formats, and health
   endpoints for monitoring.
 
-The screens are in English or Italian, chosen by each user. Times are shown in each site's time zone.
+The screens are in English, German, Spanish, French, Italian or Brazilian Portuguese, chosen by
+each user. Times are shown in each site's time zone.
 
 ### Requirements
 
@@ -287,8 +308,8 @@ The full list, with workarounds, is in [docs/KNOWN_LIMITATIONS.md](KNOWN_LIMITAT
   target (about 0.3 to 0.5 s).
 - PDFs, printed labels, push notifications and some error messages are in English only.
 - Not in this release: bills of materials beyond linking parts to assets, part reservations,
-  several storerooms per site, purchasing, email notifications, languages beyond English and
-  Italian, Modbus and OPC-UA (planned as bridges to MQTT, not native protocols).
+  several storerooms per site, purchasing, email notifications, more languages, Modbus and
+  OPC-UA (planned as bridges to MQTT, not native protocols).
 
 ### How it was tested
 

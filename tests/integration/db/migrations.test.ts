@@ -15,6 +15,7 @@ import type {
   WorkOrdersTable,
   WorkRequestsTable,
 } from '../../../src/server/db/schema.ts';
+import { LOCALES } from '../../../src/shared/i18n/locales.ts';
 import { newId } from '../../../src/shared/ids.ts';
 import {
   FACTORY_NOW,
@@ -81,6 +82,7 @@ const ALL_MIGRATIONS = [
   '0023_backup_notifications',
   '0024_oidc',
   '0025_user_locale',
+  '0026_more_locales',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -2817,10 +2819,12 @@ describe('0024_oidc', () => {
   });
 });
 
-describe('0025_user_locale', () => {
+describe('0025_user_locale, 0026_more_locales', () => {
   test('users have no language until they choose a shipped one', async () => {
     expect((await insertUser(fresh.db)).locale).toBeNull();
-    expect((await insertUser(fresh.db, { locale: 'it' })).locale).toBe('it');
+    for (const locale of LOCALES) {
+      expect((await insertUser(fresh.db, { locale })).locale).toBe(locale);
+    }
     const err = await insertUser(fresh.db, { locale: 'xx' as 'it' }).then(
       () => null,
       (e: unknown) => e,

@@ -110,7 +110,7 @@ describe('GET /system/status', () => {
     };
     expect(body).toMatchObject({
       version: pkg.version,
-      migrations: { latest: '0025_user_locale', pending: 0 },
+      migrations: { latest: '0026_more_locales', pending: 0 },
       time_zone: 'Europe/Rome',
       data_dir: { path: t.dataDir, files_count: 2, files_bytes: 2000 },
       mqtt: 'off',

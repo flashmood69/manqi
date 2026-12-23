@@ -14,7 +14,11 @@ const DEVICE_KEY = 'manqi.locale';
 
 /** English is part of the app; every other language is a file of its own, loaded when used. */
 const DICTIONARIES: Record<Exclude<Locale, 'en'>, () => Promise<{ default: Messages }>> = {
+  de: () => import('../../shared/i18n/de.json', { with: { type: 'json' } }),
+  es: () => import('../../shared/i18n/es.json', { with: { type: 'json' } }),
+  fr: () => import('../../shared/i18n/fr.json', { with: { type: 'json' } }),
   it: () => import('../../shared/i18n/it.json', { with: { type: 'json' } }),
+  pt: () => import('../../shared/i18n/pt.json', { with: { type: 'json' } }),
 };
 
 function read(key: string): Locale | null {

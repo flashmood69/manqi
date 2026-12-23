@@ -85,7 +85,7 @@ function Account() {
 }
 
 const barItemClass =
-  'flex min-h-16 flex-col items-center justify-center gap-1 text-xs text-muted-foreground';
+  'flex min-h-16 flex-col items-center justify-center gap-1 text-center text-xs text-muted-foreground';
 
 function MoreDialog() {
   const [open, setOpen] = useState(false);

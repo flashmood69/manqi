@@ -43,9 +43,9 @@ export function formatInstantHere(iso: string): string {
   }).format(new Date(iso));
 }
 
-/** A typed decimal number as a number (NaN if it is none); Italian writes a comma. */
+/** A typed decimal number as a number (NaN if it is none); all but English write a comma. */
 export function parseDecimal(text: string): number {
-  return Number(currentLocale() === 'it' ? text.replace(',', '.') : text);
+  return Number(currentLocale() === 'en' ? text : text.replace(',', '.'));
 }
 
 /** A ratio from 0 to 1 as a whole percentage, e.g. 0.5 → "50%". */
