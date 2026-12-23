@@ -55,7 +55,7 @@ function SidebarLink({ section, onNavigate }: { section: Section; onNavigate?: (
 function Account() {
   const { user, signOut } = useSession();
   return (
-    <div className="grid gap-2 border-t border-sidebar-border pt-3">
+    <div className="grid grid-cols-1 gap-2 border-t border-sidebar-border pt-3">
       <p className="px-3 text-sm">
         <span className="sr-only">{t('session.signed_in_as', { name: user.name })}</span>
         <span aria-hidden className="block truncate font-medium">

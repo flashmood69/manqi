@@ -37,17 +37,18 @@ export function AccountLanguage() {
       <div className="flex min-h-11 items-center gap-3">
         <Languages className="size-5 shrink-0" aria-hidden />
         <label htmlFor={id}>{t('language.label')}</label>
-        <select
-          id={id}
-          className={`${SELECT} h-11 min-w-0 flex-1`}
-          value={user.locale ?? ''}
-          disabled={offline || save.isPending}
-          onChange={(e) => save.mutate(isLocale(e.target.value) ? e.target.value : null)}
-        >
-          <option value="">{t('language.browser')}</option>
-          <LocaleOptions />
-        </select>
       </div>
+      {/* On its own line: the sidebar is too narrow for the longest option next to the label. */}
+      <select
+        id={id}
+        className={`${SELECT} h-11 w-full`}
+        value={user.locale ?? ''}
+        disabled={offline || save.isPending}
+        onChange={(e) => save.mutate(isLocale(e.target.value) ? e.target.value : null)}
+      >
+        <option value="">{t('language.browser')}</option>
+        <LocaleOptions />
+      </select>
       {save.isError && (
         <p role="alert" className="text-destructive">
           {save.error instanceof ApiError && save.error.code === 'NETWORK'

@@ -50,6 +50,47 @@ test('a technician chooses Italian, which also opens without a connection', asyn
   }
 });
 
+for (const locale of ['en-GB', 'it-IT']) {
+  test(`the language choice stays inside the account area (${locale})`, async ({
+    browser,
+  }, testInfo) => {
+    const { baseURL: _, ...device } = testInfo.project.use;
+    const context = await browser.newContext({ ...device, locale });
+    try {
+      const page = await context.newPage();
+      await page.goto('/');
+      const label = locale === 'en-GB' ? 'Language' : 'Lingua';
+      const more = page.getByRole('button', { name: locale === 'en-GB' ? 'More' : 'Altro' });
+      await expect(page.locator('main')).toBeVisible();
+      const isPhone = await more.isVisible();
+      if (isPhone) await more.click();
+      const area = isPhone ? page.getByRole('dialog') : page.locator('aside');
+      const picker = area.getByLabel(label);
+      await picker.scrollIntoViewIfNeeded();
+      const [outer, inner] = [await area.boundingBox(), await picker.boundingBox()];
+      if (!outer || !inner) throw new Error('not visible');
+      expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+      expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+      // Wide enough for its longest option, with the arrow.
+      const needed = await picker.evaluate((select: HTMLSelectElement) => {
+        const copy = select.cloneNode(true) as HTMLSelectElement;
+        copy.style.cssText = 'position:absolute;width:auto;flex:none';
+        document.body.append(copy);
+        const width = copy.getBoundingClientRect().width;
+        copy.remove();
+        return width;
+      });
+      expect(inner.width).toBeGreaterThanOrEqual(needed);
+      await testInfo.attach('account area', {
+        body: await area.screenshot(),
+        contentType: 'image/png',
+      });
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 // The shared admin has no language of their own, so the browser's applies.
 test.describe('with an Italian browser', () => {
   test.use({ locale: 'it-IT' });
