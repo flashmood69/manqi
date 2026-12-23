@@ -82,6 +82,16 @@ async function backupEnded(): Promise<string | null> {
 
 const SETTINGS = { enabled: true, time: '03:30', keep: 5, reserve_gb: 4 };
 
+test('the version shown is the newest one in the release notes', async () => {
+  const pkg = JSON.parse(await readFile(path.resolve('package.json'), 'utf8')) as {
+    version: string;
+  };
+  const notes = await readFile(path.resolve('docs/RELEASE_NOTES.md'), 'utf8');
+  // Fails when a release gets its notes but not its version: `npm version <version>
+  // --no-git-tag-version` sets it.
+  expect(pkg.version).toBe(/^## (\S+)/m.exec(notes)?.[1]);
+});
+
 describe('GET /system/status', () => {
   test('version, migration level, PostgreSQL, data directory, MQTT, scheduler and jobs', async () => {
     await insertFile(t.db, { size_bytes: 1500 });
