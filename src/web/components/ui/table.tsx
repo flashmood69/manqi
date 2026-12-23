@@ -1,11 +1,27 @@
 // shadcn/ui Table (MIT, https://ui.shadcn.com), copied into the project as shadcn intends.
 
-import type { ComponentProps } from 'react';
+import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/utils.ts';
 
 export function Table({ className, ...props }: ComponentProps<'table'>) {
+  const box = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  // A table wider than the screen can be scrolled with the keyboard too (WCAG 2.1.1): it takes
+  // the focus only then, so other tables add no tab stop.
+  useEffect(() => {
+    const el = box.current;
+    if (!el?.firstElementChild || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setScrolls(el.scrollWidth > el.clientWidth));
+    observer.observe(el);
+    observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
   return (
-    <div className="relative w-full overflow-x-auto">
+    <div
+      ref={box}
+      className="relative w-full overflow-x-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+      {...(scrolls ? { tabIndex: 0 } : {})}
+    >
       <table className={cn('w-full caption-bottom text-sm', className)} {...props} />
     </div>
   );

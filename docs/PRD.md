@@ -93,7 +93,8 @@ The implementation-principles document includes industry benchmarks as contextua
 - Extensive customer-specific code customizations.
 - Horizontal scaling, clustering or high-availability multi-node deployment (one process per installation).
 - Use as a process historian or high-frequency data store (design target ≤ 1 reading per sensor per minute).
-- Email notifications and non-English UI languages (planned later; UI text is prepared for translation).
+- Email notifications (planned later).
+- UI languages beyond English and Italian (NFR-17, DECISIONS B-114); in this release PDFs, push messages and some server error messages are English only.
 - Guaranteed business, safety, regulatory, or financial outcomes independent of implementation and operating practices.
 
 ## 5. Users and Stakeholders
@@ -427,6 +428,7 @@ The binding technical design is [ARCHITECTURE.md](ARCHITECTURE.md). Summary:
 | NFR-14 | Availability and recovery | Product supports RPO 24 h / RTO 4 h through automatic daily `pg_dump` backups; operators may set stricter objectives. |
 | NFR-15 | Database | PostgreSQL is the only supported engine (DECISIONS A-19); database conventions in ARCHITECTURE §6 are enforced by review and CI. |
 | NFR-16 | Simplicity | Runtime dependencies are limited to the budget in ARCHITECTURE §3; any addition requires a recorded decision. A new team member can run the app and the tests from a clean checkout in under 30 minutes. |
+| NFR-17 | Language | Each user can use the app in English or Italian (DECISIONS B-114), chosen in their own account, online and offline; dates and numbers follow the language. Signed-out pages follow the browser's language and offer a choice. Automated tests show that every UI message exists in both languages. |
 
 ## 12. Analytics and KPI Definitions
 

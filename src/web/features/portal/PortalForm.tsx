@@ -14,6 +14,7 @@ import type {
 } from '../../../shared/schemas/portal.ts';
 import { REQUEST_DESCRIPTION_MAX, requestNumber } from '../../../shared/schemas/requests.ts';
 import logoUrl from '../../assets/brand/manqi.svg';
+import { DeviceLanguage } from '../../components/LanguagePicker.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Input, Label } from '../../components/ui/input.tsx';
 import { ApiError, api } from '../../lib/api.ts';
@@ -23,8 +24,9 @@ import { SELECT_CLASS } from '../assets/common.tsx';
 export function PortalLayout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh bg-background">
-      <header className="flex items-center gap-2 border-b px-4 py-3">
+      <header className="flex items-center justify-between gap-2 border-b px-4 py-2">
         <img src={logoUrl} alt="ManQI" className="h-7 w-auto" />
+        <DeviceLanguage />
       </header>
       <main className="mx-auto max-w-xl p-4 sm:p-6">{children}</main>
     </div>

@@ -53,7 +53,7 @@ describe('manqi migrate (cli.ts)', () => {
     expect(first).toEqual({
       code: 0,
       stdout:
-        'Applied migrations: 0001_platform, 0002_identity, 0003_op_ids, 0004_api_key_op_id, 0005_assets, 0006_work, 0007_site_portal, 0008_wo_photos, 0009_labor_checklist_results, 0010_failure_codes, 0011_parent_wo, 0012_wo_asset_idx, 0013_pm, 0014_inventory, 0015_low_stock, 0016_notifications, 0017_push, 0018_sync_ops, 0019_telemetry, 0020_rollup_pending, 0021_rules, 0022_meter_pm, 0023_backup_notifications, 0024_oidc\n',
+        'Applied migrations: 0001_platform, 0002_identity, 0003_op_ids, 0004_api_key_op_id, 0005_assets, 0006_work, 0007_site_portal, 0008_wo_photos, 0009_labor_checklist_results, 0010_failure_codes, 0011_parent_wo, 0012_wo_asset_idx, 0013_pm, 0014_inventory, 0015_low_stock, 0016_notifications, 0017_push, 0018_sync_ops, 0019_telemetry, 0020_rollup_pending, 0021_rules, 0022_meter_pm, 0023_backup_notifications, 0024_oidc, 0025_user_locale\n',
       stderr: '',
     });
     expect(await pendingMigrations(fresh.db)).toEqual([]);
@@ -253,7 +253,7 @@ describe('start-up (main.ts)', () => {
     expect(await server.exited).toBe(1);
     const fatal = server.logs.find((l) => l.level === 60);
     expect(fatal?.msg).toBe(
-      'The database has pending migrations (0001_platform, 0002_identity, 0003_op_ids, 0004_api_key_op_id, 0005_assets, 0006_work, 0007_site_portal, 0008_wo_photos, 0009_labor_checklist_results, 0010_failure_codes, 0011_parent_wo, 0012_wo_asset_idx, 0013_pm, 0014_inventory, 0015_low_stock, 0016_notifications, 0017_push, 0018_sync_ops, 0019_telemetry, 0020_rollup_pending, 0021_rules, 0022_meter_pm, 0023_backup_notifications, 0024_oidc) and MANQI_AUTO_MIGRATE is false. Run `npm run manqi -- migrate` first.',
+      'The database has pending migrations (0001_platform, 0002_identity, 0003_op_ids, 0004_api_key_op_id, 0005_assets, 0006_work, 0007_site_portal, 0008_wo_photos, 0009_labor_checklist_results, 0010_failure_codes, 0011_parent_wo, 0012_wo_asset_idx, 0013_pm, 0014_inventory, 0015_low_stock, 0016_notifications, 0017_push, 0018_sync_ops, 0019_telemetry, 0020_rollup_pending, 0021_rules, 0022_meter_pm, 0023_backup_notifications, 0024_oidc, 0025_user_locale) and MANQI_AUTO_MIGRATE is false. Run `npm run manqi -- migrate` first.',
     );
     expect(await pendingMigrations(fresh.db)).toEqual([
       '0001_platform',
@@ -280,6 +280,7 @@ describe('start-up (main.ts)', () => {
       '0022_meter_pm',
       '0023_backup_notifications',
       '0024_oidc',
+      '0025_user_locale',
     ]);
   });
 
@@ -312,6 +313,7 @@ describe('start-up (main.ts)', () => {
       '0022_meter_pm',
       '0023_backup_notifications',
       '0024_oidc',
+      '0025_user_locale',
     ]);
     // No users yet: the one-time setup token is printed, with the address to use it at.
     const setup = await server.waitForLog((l) => l.msg.startsWith('First-run setup'));
@@ -454,7 +456,7 @@ describe('pre-migration backup at start-up (main.ts, B-101)', () => {
     fresh = await createFreshDatabase();
     dataDir = await mkdtemp(path.join(os.tmpdir(), 'manqi-premigration-test-'));
     // A database of the previous release: every migration but the newest applied.
-    await migrateTo(fresh.db, '0023_backup_notifications');
+    await migrateTo(fresh.db, '0024_oidc');
   });
   afterAll(async () => {
     await fresh.drop();
@@ -479,7 +481,7 @@ describe('pre-migration backup at start-up (main.ts, B-101)', () => {
     expect(fatal?.msg).toMatch(
       /^The backup before the database migrations failed: pg_dump not found or not working: .+ Fix the cause, or set MANQI_AUTO_MIGRATE=false and run `npm run manqi -- migrate` deliberately\.$/,
     );
-    expect(await pendingMigrations(fresh.db)).toEqual(['0024_oidc']);
+    expect(await pendingMigrations(fresh.db)).toEqual(['0025_user_locale']);
   });
 
   test('the backup is saved, then the migrations run', async () => {
@@ -490,7 +492,7 @@ describe('pre-migration backup at start-up (main.ts, B-101)', () => {
       (l) => l.msg === 'Saved the backup before the database migrations',
     );
     const migrated = await server.waitForLog((l) => l.msg === 'Applied database migrations');
-    expect(migrated.migrations).toEqual(['0024_oidc']);
+    expect(migrated.migrations).toEqual(['0025_user_locale']);
     expect(server.logs.indexOf(saved)).toBeLessThan(server.logs.indexOf(migrated));
     expect(await readdir(path.join(dataDir, 'data', 'backups'))).toContain(saved.file);
     await server.waitForLog((l) => l.msg.startsWith('Server listening'));

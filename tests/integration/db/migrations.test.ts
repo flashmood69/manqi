@@ -80,6 +80,7 @@ const ALL_MIGRATIONS = [
   '0022_meter_pm',
   '0023_backup_notifications',
   '0024_oidc',
+  '0025_user_locale',
 ];
 const SHA = 'a'.repeat(64);
 const FILE_ID = '019a8c7e-0000-7000-8000-000000000001';
@@ -2813,5 +2814,17 @@ describe('0024_oidc', () => {
       insertSession(fresh.db, { user_id: user.id, auth_method: 'saml' as 'oidc' }),
     );
     expect(isCheckViolation(err, 'sessions_auth_method_check')).toBe(true);
+  });
+});
+
+describe('0025_user_locale', () => {
+  test('users have no language until they choose a shipped one', async () => {
+    expect((await insertUser(fresh.db)).locale).toBeNull();
+    expect((await insertUser(fresh.db, { locale: 'it' })).locale).toBe('it');
+    const err = await insertUser(fresh.db, { locale: 'xx' as 'it' }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(isCheckViolation(err, 'users_locale_check')).toBe(true);
   });
 });

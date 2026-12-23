@@ -19,6 +19,7 @@ import {
   visibleSections,
 } from '../navigation.ts';
 import { useSession } from '../session.tsx';
+import { AccountLanguage } from './LanguagePicker.tsx';
 
 function Logo({ className }: { className?: string }) {
   return (
@@ -69,6 +70,7 @@ function Account() {
         <KeyRound className="size-5" aria-hidden />
         {t('session.change_password')}
       </Link>
+      <AccountLanguage />
       <InstallApp />
       <button
         type="button"
@@ -166,7 +168,7 @@ export function AppShell() {
         </div>
       </header>
 
-      <main id="main" className="flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+      <main id="main" className="min-w-0 flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
         <Outlet />
       </main>
 

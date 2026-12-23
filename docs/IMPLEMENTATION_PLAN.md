@@ -291,13 +291,15 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 ## M16 — Hardening, UAT and release
 
-**PRD:** §16.5 acceptance gate; NFR-01–16.
+**PRD:** §16.5 acceptance gate; NFR-01–17.
 
 - [x] Performance: load script (`scripts/load.ts` with autocannon or k6) on the reference workload; compare with B-12; fix hot spots (indexes, `EXPLAIN ANALYZE`) on PostgreSQL with the reference-workload hardware. (Done 2026-12-19: `npm run test:load`, built without autocannon or k6, method DECISIONS B-104; results B-105: every B-12 target measured is met after batching the offline work package's reads, except work-order search in all statuses, improved to p95 323 ms and accepted as a known limitation for the release notes, B-106.)
 - [x] Security: review against ARCHITECTURE §9; dependency audit; container scan; manual test of auth, uploads, sync, ingest abuse; fix all high/critical. (Done 2026-12-20: DECISIONS B-107; the image's fixable highs removed by `apt-get upgrade` and dropping npm from the runtime image, no open high or critical.)
 - [x] Accessibility: axe on all main screens + manual keyboard pass (B-13). (Done 2026-12-20: DECISIONS B-108; 30 screens, 12 dialogs and 3 signed-out pages pass axe, a scripted keyboard pass; fixed tab contrast, filter-tab panels and focus return after dialogs. A screen-reader and zoom pass by a person moves to UAT.)
 - [x] Clean-install timing test (< 10 min to dashboard) on Docker and on Windows native. (Done 2026-12-20: `npm run test:install`, DECISIONS B-109: Docker Compose 50 s, Windows native 19 s from clone to dashboard, prerequisites installed; the Windows Server service install by a person on a clean VM remains for the release.)
 - [x] User guides: technician quick start, manager guide, admin guide (short, task-oriented, in `docs/guides/`). (Done 2026-12-20: every quoted UI label checked against `en.json`, the claims against the code; found that the admin-changeable settings of PRD §13 had no screen: *Admin → Technician permissions* added, DECISIONS B-110.)
+- [ ] UI languages, plumbing (NFR-17, B-114): migration for `users.locale`, own-account language setting, language in `/auth/me`, picker on signed-out pages, dictionary loaded before render, `<html lang>`, all date and number formats from the locale; dictionary tests (keys, placeholders, plural forms). Tests include starting offline in the chosen language. (Built 2026-12-23, tests pass; **open: `npm run lint`**, left to CI (decided by the developer) because Windows blocks biome.exe on the developer PC; tick when CI is green: DECISIONS B-114, `src/web/lib/language.ts`, `tests/e2e/language.spec.ts`.)
+- [ ] UI languages, Italian (NFR-17, B-114): the complete dictionary, reviewed by a person who knows the maintenance terms; e2e and axe on the main screens in that language, with no clipped text or sideways scrolling at phone size. Update the guides, KNOWN_LIMITATIONS and RELEASE_NOTES (what is still English in 1.0). (2026-12-23: `it.json` drafted by the agent, complete; every main screen passes axe and fits in Italian at desktop and phone size; docs updated. **Open: the review of the terms by a person.**)
 - [ ] UAT with pilot users across PRD §16.3 scenarios; fix release blockers.
 - [x] License compliance (B-17): verify every production dependency's license against the allowed list; generate `THIRD_PARTY_NOTICES` for the Docker image and SPA bundle. (Done 2026-12-20: `npm run licenses`, checked in CI; 328 packages, none disallowed; the notices ship in the image and at `/third-party-notices.txt`, DECISIONS B-111.)
 - [ ] Community files and repository settings per B-17 (`README.md` final version, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`; private vulnerability reporting, Discussions, branch protection, DCO check). Do this earlier if the repository is made public before M16. (2026-12-20: files and the DCO check done. 2026-12-21: conduct contact set; going public early with contributions paused, the repository settings are set at the switch, DECISIONS B-112. 2026-12-23: contributions suspended with no date for reopening.)
@@ -305,6 +307,19 @@ The agent writes code, tests and docs. Humans decide, review, accept and release
 
 **Done when:** every item of PRD §16.5 has evidence (link to CI run, report or signed UAT sheet).
 **Human checkpoint:** go/no-go meeting (product owner + developer + pilot IT admin).
+
+---
+
+## M17 — More UI languages
+
+**PRD:** NFR-17. **Decisions:** A-18, B-114. Starts after 1.0; the plumbing and Italian are M16 tasks, before UAT. **Goal:** nothing ManQI says to a user is English only.
+
+- [ ] Server-made text: PDFs (move the hardcoded text of `src/server/pdf/` and the report titles to `t()` keys) and Web Push in the reader's language, with the translator passed as an argument; test two users with different languages.
+- [ ] Errors: code and params for validation issues, CSV import errors and sync rejections, translated in the browser; `message` stays English.
+- [ ] Docs: guides, OPERATIONS and KNOWN_LIMITATIONS; how to add a language, in `CONTRIBUTING.md`.
+
+**Done when:** a user with the new language sees no English text from ManQI on the main screens, in PDFs, push messages or errors, and an English user sees no change.
+**Human checkpoint:** a technician and a planner who speak the language use it on their own devices and confirm the terms; the developer reviews the migration and the offline start.
 
 ---
 

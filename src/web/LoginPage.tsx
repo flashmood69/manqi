@@ -7,6 +7,7 @@ import { type FormEvent, type MouseEvent, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { type MessageKey, t } from '../shared/i18n/index.ts';
 import { type OidcLoginInfo, SSO_LOGIN_ERRORS, type SsoLoginError } from '../shared/schemas/sso.ts';
+import { DeviceLanguage } from './components/LanguagePicker.tsx';
 import { Button } from './components/ui/button.tsx';
 import { clearPendingLogout, endPendingLogout, isLogoutPending } from './lib/pending-logout.ts';
 import { safeNext } from './lib/redirect.ts';
@@ -113,6 +114,9 @@ export function LoginPage() {
 
   return (
     <main className="mx-auto max-w-md p-6">
+      <div className="mb-4 flex justify-end">
+        <DeviceLanguage />
+      </div>
       <h1 className="text-2xl font-semibold">{t('login.title')}</h1>
       {sso?.enabled && (
         <div className="mt-4">

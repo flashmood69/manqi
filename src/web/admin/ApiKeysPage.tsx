@@ -21,21 +21,13 @@ import {
   TableRow,
 } from '../components/ui/table.tsx';
 import { api } from '../lib/api.ts';
+import { formatInstantHere } from '../lib/format.ts';
 import { useSession } from '../session.tsx';
 import { saveErrorMessage } from './errors.ts';
 import { ExportButtons } from './ImportExport.tsx';
 import { IngestReportDialog } from './IngestReportDialog.tsx';
 
 const KEYS_KEY = ['api-keys'] as const;
-
-const formatTime = new Intl.DateTimeFormat('en', {
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZoneName: 'short',
-});
 
 function CreateDialog({
   sites,
@@ -288,18 +280,14 @@ export function ApiKeysPage() {
                   {key.site_ids.map((id) => siteCode.get(id) ?? '?').join(', ')}
                 </TableCell>
                 <TableCell>
-                  <time dateTime={key.created_at}>
-                    {formatTime.format(new Date(key.created_at))}
-                  </time>
+                  <time dateTime={key.created_at}>{formatInstantHere(key.created_at)}</time>
                   <span className="block text-xs text-muted-foreground">
                     {t('api_keys.by', { name: key.created_by_name })}
                   </span>
                 </TableCell>
                 <TableCell>
                   {key.last_used_at ? (
-                    <time dateTime={key.last_used_at}>
-                      {formatTime.format(new Date(key.last_used_at))}
-                    </time>
+                    <time dateTime={key.last_used_at}>{formatInstantHere(key.last_used_at)}</time>
                   ) : (
                     t('api_keys.never')
                   )}

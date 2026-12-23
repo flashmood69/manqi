@@ -27,6 +27,7 @@ import {
 } from '../../components/ui/dialog.tsx';
 import { Input, Label } from '../../components/ui/input.tsx';
 import { ApiError, api } from '../../lib/api.ts';
+import { parseDecimal } from '../../lib/format.ts';
 import { useSession } from '../../session.tsx';
 import {
   ASSETS_KEY,
@@ -77,7 +78,7 @@ function customPayload(defs: FieldDef[], values: Record<string, string>) {
   for (const def of defs) {
     const raw = (values[def.key] ?? '').trim();
     if (raw === '') out[def.key] = null;
-    else out[def.key] = def.type === 'number' ? Number(raw) : raw;
+    else out[def.key] = def.type === 'number' ? parseDecimal(raw) : raw;
   }
   return out;
 }

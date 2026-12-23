@@ -7,6 +7,7 @@
 
 import { createHash, randomBytes, type ScryptOptions, scrypt, timingSafeEqual } from 'node:crypto';
 import { AppError } from '../../../shared/errors.ts';
+import type { Locale } from '../../../shared/i18n/locales.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { SessionUser } from '../../../shared/schemas/auth.ts';
 import { audit } from '../../audit.ts';
@@ -94,7 +95,7 @@ async function loadSessionUser(
 ): Promise<SessionUser> {
   const user = await db
     .selectFrom('users')
-    .select(['id', 'email', 'name', 'role', 'is_password_temporary'])
+    .select(['id', 'email', 'name', 'role', 'is_password_temporary', 'locale'])
     .where('id', '=', userId)
     .executeTakeFirstOrThrow();
   const sites = await db
@@ -287,4 +288,39 @@ export async function changePassword(
     );
   });
   return loadSessionUser(ctx.db, userId);
+}
+
+/**
+ * The signed-in user chooses their own UI language (B-114); null follows the browser. The same
+ * value again changes nothing and writes no audit event, so the request needs no `op_id`.
+ */
+export async function changeLocale(
+  ctx: AuthContext,
+  userId: string,
+  locale: Locale | null,
+): Promise<void> {
+  await ctx.db.transaction().execute(async (trx) => {
+    const row = await trx
+      .selectFrom('users')
+      .select(['locale', 'version'])
+      .where('id', '=', userId)
+      .forUpdate()
+      .executeTakeFirstOrThrow();
+    if (row.locale === locale) return;
+    await trx
+      .updateTable('users')
+      .set({ locale, version: row.version + 1, updated_at: ctx.now })
+      .where('id', '=', userId)
+      .execute();
+    await audit(
+      trx,
+      { now: ctx.now, actor: { type: 'user', id: userId } },
+      {
+        action: 'user.locale_change',
+        entity_type: 'user',
+        entity_id: userId,
+        details: { before: row.locale, after: locale },
+      },
+    );
+  });
 }

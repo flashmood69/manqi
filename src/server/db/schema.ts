@@ -7,6 +7,7 @@
 import type { ColumnType, Generated } from 'kysely';
 import type { UserRole } from '../../shared/domain/permissions.ts';
 import type { FileMimeType } from '../../shared/files.ts';
+import type { Locale } from '../../shared/i18n/locales.ts';
 import type { AssetKind, AssetStatus } from '../../shared/schemas/assets.ts';
 import type { StockMovementType } from '../../shared/schemas/inventory.ts';
 import type { LookupCategory } from '../../shared/schemas/lookups.ts';
@@ -154,6 +155,8 @@ export type UsersTable = {
   /** OIDC identity the user is bound to (both or neither, unique together; 0024, B-103). */
   oidc_issuer: WithDefault<string | null>;
   oidc_subject: WithDefault<string | null>;
+  /** The UI language the user chose; null: the browser's (0025, B-114). */
+  locale: WithDefault<Locale | null>;
   version: WithDefault<number>;
   created_at: WithDefault<Date>;
   updated_at: WithDefault<Date>;

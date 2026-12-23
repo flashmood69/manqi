@@ -13,6 +13,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { SeriesRange } from '../../../shared/domain/telemetry.ts';
+import { currentLocale } from '../../../shared/i18n/index.ts';
 import type { SeriesPoint } from '../../../shared/schemas/telemetry.ts';
 import { formatNumber } from '../../lib/format.ts';
 
@@ -47,8 +48,8 @@ export default function SeriesChart({
     { length: TICKS },
     (_, i) => start + Math.round(((end - start) * i) / (TICKS - 1)),
   );
-  const tick = new Intl.DateTimeFormat('en', { ...TICK_FORMAT[range], timeZone });
-  const full = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone });
+  const tick = new Intl.DateTimeFormat(currentLocale(), { ...TICK_FORMAT[range], timeZone });
+  const full = new Intl.DateTimeFormat(currentLocale(), { dateStyle: 'medium', timeStyle: 'short', timeZone });
   const data = points.map((p) => ({
     t: new Date(p.at).getTime(),
     avg: p.avg,

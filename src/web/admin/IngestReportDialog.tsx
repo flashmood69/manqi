@@ -4,7 +4,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import type { ReadingRejection } from '../../shared/domain/ingest.ts';
-import { type MessageKey, t } from '../../shared/i18n/index.ts';
+import { currentLocale, type MessageKey, t } from '../../shared/i18n/index.ts';
 import type { ApiKey } from '../../shared/schemas/api-keys.ts';
 import type { IngestReport } from '../../shared/schemas/ingest.ts';
 import { Button } from '../components/ui/button.tsx';
@@ -20,14 +20,16 @@ import {
 import { api } from '../lib/api.ts';
 import { formatNumber } from '../lib/format.ts';
 
-const formatTime = new Intl.DateTimeFormat('en', {
-  month: 'short',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  timeZoneName: 'short',
-});
+function formatTime(iso: string): string {
+  return new Intl.DateTimeFormat(currentLocale(), {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZoneName: 'short',
+  }).format(new Date(iso));
+}
 
 const CODE_TEXT: Record<ReadingRejection, MessageKey> = {
   ASSET_UNKNOWN: 'ingest.code.asset_unknown',
@@ -70,7 +72,7 @@ export function IngestReportDialog({ apiKey, onClose }: { apiKey: ApiKey; onClos
           <>
             <p>
               {t('ingest.report_counts', {
-                since: formatTime.format(new Date(data.since)),
+                since: formatTime(data.since),
                 accepted: formatNumber(data.accepted),
                 duplicates: formatNumber(data.duplicates),
                 rate_limited: formatNumber(data.rate_limited),
@@ -103,9 +105,7 @@ export function IngestReportDialog({ apiKey, onClose }: { apiKey: ApiKey; onClos
                     // biome-ignore lint/suspicious/noArrayIndexKey: a static list per load
                     <TableRow key={i}>
                       <TableCell>
-                        <time dateTime={entry.occurred_at}>
-                          {formatTime.format(new Date(entry.occurred_at))}
-                        </time>
+                        <time dateTime={entry.occurred_at}>{formatTime(entry.occurred_at)}</time>
                       </TableCell>
                       <TableCell>{entry.channel === 'rest' ? 'REST' : 'MQTT'}</TableCell>
                       <TableCell>{codeText(entry.code)}</TableCell>

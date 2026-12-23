@@ -16,6 +16,7 @@ import { can } from '../shared/domain/permissions.ts';
 import { t } from '../shared/i18n/index.ts';
 import type { SessionUser } from '../shared/schemas/auth.ts';
 import { DeviceOwnerScreen, SignOutDialog } from './features/sync/DeviceDialogs.tsx';
+import { applyAccountLanguage, forgetAccountLanguage } from './lib/language.ts';
 import { useLiveEvents } from './lib/live-events.ts';
 import { endPendingLogout, endSession } from './lib/pending-logout.ts';
 import { loginPath } from './lib/redirect.ts';
@@ -44,7 +45,10 @@ export function useSession(): Session {
 /** The server could not be reached at all (no answer, not an error answer). */
 export class SessionUnreachable extends Error {}
 
-/** The signed-in user, null when signed out; throws on network or server errors. */
+/**
+ * The signed-in user, with the UI switched to their language (B-114); null when signed out;
+ * throws on network or server errors.
+ */
 export async function fetchSessionUser(): Promise<SessionUser | null> {
   let res: Response;
   try {
@@ -52,9 +56,14 @@ export async function fetchSessionUser(): Promise<SessionUser | null> {
   } catch {
     throw new SessionUnreachable('GET /api/v1/auth/me: no answer');
   }
-  if (res.status === 401) return null;
+  if (res.status === 401) {
+    forgetAccountLanguage();
+    return null;
+  }
   if (!res.ok) throw new Error(`GET /api/v1/auth/me: ${res.status}`);
-  return ((await res.json()) as { user: SessionUser }).user;
+  const { user } = (await res.json()) as { user: SessionUser };
+  await applyAccountLanguage(user.locale ?? null);
+  return user;
 }
 
 /** The store, or null where IndexedDB cannot be used (then there is nothing to check). */

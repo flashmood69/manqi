@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { ROLES } from '../domain/permissions.ts';
+import { LOCALES } from '../i18n/locales.ts';
 import { permissionSettingsSchema } from './settings.ts';
 
 /** Minimum length of a new password (no composition rules, NIST SP 800-63B). */
@@ -39,8 +40,14 @@ export const sessionUserSchema = z.object({
   is_password_temporary: z.boolean(),
   /** The installation's matrix settings (B-110); missing in packages stored before them. */
   permission_settings: permissionSettingsSchema.optional(),
+  /** The UI language the user chose (B-114); null: the browser's. Missing in older packages. */
+  locale: z.enum(LOCALES).nullable().optional(),
 });
 export type SessionUser = z.infer<typeof sessionUserSchema>;
 
 export const sessionResponseSchema = z.object({ user: sessionUserSchema });
 export type SessionResponse = z.infer<typeof sessionResponseSchema>;
+
+/** `PUT /auth/locale`: one's own UI language; null goes back to the browser's. */
+export const changeLocaleSchema = z.object({ locale: z.enum(LOCALES).nullable() }).strict();
+export type ChangeLocale = z.infer<typeof changeLocaleSchema>;

@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router';
 import { t } from '../shared/i18n/index.ts';
 import { newId } from '../shared/ids.ts';
 import { PASSWORD_MIN_LENGTH } from '../shared/schemas/auth.ts';
+import { DeviceLanguage } from './components/LanguagePicker.tsx';
 import { Button } from './components/ui/button.tsx';
 
 type Status = 'loading' | 'needed' | 'done' | 'error';
@@ -97,6 +98,9 @@ export function SetupPage() {
 
   return (
     <main className="mx-auto max-w-md p-6">
+      <div className="mb-4 flex justify-end">
+        <DeviceLanguage />
+      </div>
       <h1 className="text-2xl font-semibold">{t('setup.title')}</h1>
       {status === 'loading' && <p className="mt-4 text-muted-foreground">{t('setup.loading')}</p>}
       {status === 'error' && (

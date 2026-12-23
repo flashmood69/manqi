@@ -4,6 +4,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import { listenForInstallPrompt } from './install/install.ts';
+import { startLanguage } from './lib/language.ts';
 import { serviceWorker } from './push/client.ts';
 import { routes } from './router.tsx';
 import './styles.css';
@@ -18,6 +19,9 @@ if ('serviceWorker' in navigator) {
     // No worker (e.g. not a secure context): the app still works online.
   });
 }
+
+// The dictionary first, so no text appears in another language (B-114).
+await startLanguage();
 
 createRoot(root).render(
   <StrictMode>

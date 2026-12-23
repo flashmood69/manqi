@@ -80,6 +80,7 @@ describe('POST /api/v1/auth/login', () => {
         site_ids: [site.id],
         is_password_temporary: false,
         permission_settings: DEFAULT_PERMISSION_SETTINGS,
+        locale: null,
       },
     });
 
@@ -351,4 +352,62 @@ test('without an https public URL the cookie is not Secure (plain-http localhost
   } finally {
     await local.close();
   }
+});
+
+describe('PUT /api/v1/auth/locale', () => {
+  async function change(token: string, payload: unknown) {
+    return t.app.inject({
+      method: 'PUT',
+      url: '/api/v1/auth/locale',
+      headers: { ...HOST, origin: ORIGIN, cookie: `manqi_session=${token}` },
+      payload: payload as object,
+    });
+  }
+  function events(userId: string) {
+    return t.db
+      .selectFrom('audit_events')
+      .select(['action', 'actor_id', 'details'])
+      .where('entity_id', '=', userId)
+      .where('action', '=', 'user.locale_change')
+      .orderBy('id')
+      .execute();
+  }
+
+  test('saves the language of the own account only; repeating it changes nothing', async () => {
+    const user = await newUser({ email: 'lingua@example.test', role: 'requester' });
+    const other = await newUser({ email: 'other-language@example.test' });
+    const token = sessionCookie(await login('lingua@example.test'));
+    expect((await me(token)).json().user.locale).toBeNull();
+
+    for (let i = 0; i < 2; i++) {
+      const res = await change(token, { locale: 'it' });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().user).toMatchObject({ id: user.id, locale: 'it' });
+    }
+    expect((await me(token)).json().user.locale).toBe('it');
+    expect(await events(user.id)).toEqual([
+      { action: 'user.locale_change', actor_id: user.id, details: { before: null, after: 'it' } },
+    ]);
+    const row = await t.db
+      .selectFrom('users')
+      .select('locale')
+      .where('id', '=', other.id)
+      .executeTakeFirstOrThrow();
+    expect(row.locale).toBeNull();
+
+    // Back to the browser's language.
+    expect((await change(token, { locale: null })).json().user.locale).toBeNull();
+    expect(await events(user.id)).toHaveLength(2);
+  });
+
+  test('refuses unknown languages, other fields and signed-out callers', async () => {
+    await newUser({ email: 'lingua2@example.test' });
+    const token = sessionCookie(await login('lingua2@example.test'));
+    for (const payload of [{ locale: 'xx' }, {}, { locale: 'it', user_id: 'x' }]) {
+      const res = await change(token, payload);
+      expect(res.statusCode, JSON.stringify(payload)).toBe(400);
+      expect(res.json().error.code).toBe('VALIDATION_FAILED');
+    }
+    expect((await change('unknown', { locale: 'it' })).statusCode).toBe(401);
+  });
 });

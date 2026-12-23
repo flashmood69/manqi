@@ -178,7 +178,7 @@ Linux or Windows service, and is free software under the MIT License.
 - Daily automatic backups (7 kept by default), a full export in open formats, and health
   endpoints for monitoring.
 
-The screens are in English. Times are shown in each site's time zone.
+The screens are in English or Italian, chosen by each user. Times are shown in each site's time zone.
 
 ### Requirements
 
@@ -229,9 +229,10 @@ The full list, with workarounds, is in [docs/KNOWN_LIMITATIONS.md](KNOWN_LIMITAT
 - The phone keeps only the work assigned to its user, together with the whole parts catalog.
 - Searching work orders in all statuses at 200,000 work orders is slightly slower than the
   target (about 0.3 to 0.5 s).
+- PDFs, printed labels, push notifications and some error messages are in English only.
 - Not in this release: bills of materials beyond linking parts to assets, part reservations,
-  several storerooms per site, purchasing, email notifications, other languages, Modbus and
-  OPC-UA (planned as bridges to MQTT, not native protocols).
+  several storerooms per site, purchasing, email notifications, languages beyond English and
+  Italian, Modbus and OPC-UA (planned as bridges to MQTT, not native protocols).
 
 ### How it was tested
 

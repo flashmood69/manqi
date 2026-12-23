@@ -45,6 +45,7 @@ const ACCESS: Record<string, Access> = {
   'POST /api/v1/auth/logout': 'public',
   'GET /api/v1/auth/me': ALL,
   'POST /api/v1/auth/password': ALL,
+  'PUT /api/v1/auth/locale': ALL,
   'GET /api/v1/setup': 'public',
   'POST /api/v1/setup': 'public',
   // OIDC single sign-on (B-103): the browser's sign-in is public; its settings are Admin only.
@@ -650,6 +651,7 @@ describe('sessions', () => {
  * other mutating route must go through `expectAudited` below (M5 audit coverage review).
  */
 const AUDITED_ELSEWHERE: Record<string, string> = {
+  'PUT /api/v1/auth/locale': 'auth.test.ts: user.locale_change by the user',
   'POST /api/v1/setup': 'setup.test.ts: user.create by the system (via setup) on an empty database',
   'POST /api/v1/public/requests':
     'portal.test.ts: work_request.create by the system (via label/form)',

@@ -20,6 +20,7 @@ import {
   TableRow,
 } from '../components/ui/table.tsx';
 import { api } from '../lib/api.ts';
+import { formatInstantHere } from '../lib/format.ts';
 import { useSession } from '../session.tsx';
 import { ExportButtons } from './ImportExport.tsx';
 
@@ -41,6 +42,7 @@ const KNOWN_ACTIONS = [
   'user.create',
   'user.disable',
   'user.enable',
+  'user.locale_change',
   'user.password_change',
   'user.password_reset',
   'user.sso_link',
@@ -50,16 +52,6 @@ const KNOWN_ACTIONS = [
 
 const SELECT =
   'h-9 rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm';
-
-// Explicit fields: `timeZoneName` cannot be combined with dateStyle/timeStyle.
-const formatTime = new Intl.DateTimeFormat('en', {
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZoneName: 'short',
-});
 
 type Filters = {
   action: string;
@@ -264,9 +256,7 @@ export function AuditPage() {
               return (
                 <TableRow key={event.id} className="align-top">
                   <TableCell className="whitespace-nowrap">
-                    <time dateTime={event.occurred_at}>
-                      {formatTime.format(new Date(event.occurred_at))}
-                    </time>
+                    <time dateTime={event.occurred_at}>{formatInstantHere(event.occurred_at)}</time>
                   </TableCell>
                   <TableCell>
                     {event.actor_id ? (

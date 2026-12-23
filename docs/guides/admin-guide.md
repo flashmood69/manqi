@@ -49,6 +49,10 @@ Under *Database backups* check that *pg_dump* shows its version and "ready". If 
 found or too old, the server needs the PostgreSQL client tools: see
 [Backups](../OPERATIONS.md#backups).
 
+To use ManQI in Italian or English, choose *Language* under your name in the sidebar (on a phone:
+under *More*). Every user chooses their own; without a choice ManQI follows the browser. PDFs, push
+notifications and some error messages are in English only.
+
 To change your own password later, use *Change password* under your name in the sidebar (on a
 phone: under *More*).
 

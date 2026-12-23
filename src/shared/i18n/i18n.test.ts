@@ -1,6 +1,15 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import en from './en.json' with { type: 'json' };
-import { createTranslator, t } from './index.ts';
+import {
+  createTranslator,
+  currentLocale,
+  type Message,
+  type Messages,
+  setLanguage,
+  t,
+} from './index.ts';
+import italian from './it.json' with { type: 'json' };
+import { matchLocale } from './locales.ts';
 
 const messages = {
   'wo.title': 'Work order {number}',
@@ -68,4 +77,56 @@ describe('t (English)', () => {
       }
     }
   });
+});
+
+describe('setLanguage', () => {
+  afterEach(() => setLanguage('en'));
+
+  test('switches t and its locale, and back to English', () => {
+    expect(currentLocale()).toBe('en');
+    setLanguage('it', italian);
+    expect(currentLocale()).toBe('it');
+    expect(t('common.save')).toBe('Salva');
+    setLanguage('en');
+    expect(t('common.save')).toBe('Save');
+  });
+});
+
+// B-114 point 2: a language ships complete, with the same placeholders as English and every
+// plural form its rules need.
+describe.each([['it', italian as Messages]] as const)('%s.json', (locale, dictionary) => {
+  const reference: Messages = en;
+  const forms = (message: Message | undefined) =>
+    typeof message === 'object' ? Object.values(message) : [message ?? ''];
+  const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+
+  test('has exactly the keys of en.json, none empty', () => {
+    expect(Object.keys(dictionary).sort()).toEqual(Object.keys(reference).sort());
+    for (const [key, message] of Object.entries(dictionary)) {
+      for (const text of forms(message)) expect(text.trim(), key).not.toBe('');
+    }
+  });
+
+  test('has the placeholders of English', () => {
+    for (const [key, message] of Object.entries(reference)) {
+      const expected = new Set(forms(message).flatMap(placeholders));
+      const actual = new Set(forms(dictionary[key]).flatMap(placeholders));
+      expect(actual, key).toEqual(expected);
+    }
+  });
+
+  test('has the plural forms of the language', () => {
+    const categories = new Intl.PluralRules(locale).resolvedOptions().pluralCategories;
+    for (const [key, message] of Object.entries(reference)) {
+      if (typeof message === 'string') expect(typeof dictionary[key], key).toBe('string');
+      else expect(Object.keys(dictionary[key] ?? {}).sort(), key).toEqual([...categories].sort());
+    }
+  });
+});
+
+test('matchLocale takes the first language ManQI has, else English', () => {
+  expect(matchLocale(['it-CH', 'en'])).toBe('it');
+  expect(matchLocale(['de-DE', 'EN-us', 'it'])).toBe('en');
+  expect(matchLocale(['de', 'fr'])).toBe('en');
+  expect(matchLocale([])).toBe('en');
 });

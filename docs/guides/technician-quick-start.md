@@ -5,7 +5,7 @@ Planners and managers read the [manager guide](manager-guide.md); the people who
 read the [admin guide](admin-guide.md).
 
 On a phone, the bar at the bottom has *My work*, *Scan QR*, *Requests*, *Assets* and *More*.
-*More* lists the other sections and has *Sign out*. At the top right are the sync icon (a cloud)
+*More* lists the other sections and has *Language* (English or Italiano) and *Sign out*. At the top right are the sync icon (a cloud)
 and the bell (*Notifications*).
 
 ## Find today's work
