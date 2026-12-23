@@ -119,6 +119,14 @@ Read the release notes first, as for any [upgrade](#upgrading). **To go back,** 
 previous version (`sudo manqi-upgrade --ref <previous>`, the log names it) and
 [restore](#restoring-a-backup) the backup saved before the upgrade.
 
+**"would clobber existing tag".** An upgrade from rc.5 or earlier stops with this message, before
+changing anything, when a release tag was replaced on GitHub after the installation. Refresh the
+tags once, then upgrade again; later versions do this themselves:
+
+```bash
+sudo git -C /opt/manqi fetch --tags --force --prune origin
+```
+
 `.env` and all data are kept, and the demo is never loaded into an installation that has users.
 To change a setting, edit `/opt/manqi/.env` and run `sudo manqi-upgrade` (or
 `docker compose up -d` in `/opt/manqi`). **To start over** (this deletes all data):

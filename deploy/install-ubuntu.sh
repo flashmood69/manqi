@@ -307,7 +307,9 @@ fi
 if [[ -d "$INSTALL_DIR/.git" ]]; then
   info "Updating the existing clone"
   if [[ "$SOURCE_GIVEN" -eq 1 ]]; then git -C "$INSTALL_DIR" remote set-url origin "$SOURCE"; fi
-  GIT_TERMINAL_PROMPT=0 git -C "$INSTALL_DIR" fetch --tags --prune origin
+  # --force: a tag that was replaced in the source is updated here; without it git refuses it
+  # ("would clobber existing tag") and the upgrade stops.
+  GIT_TERMINAL_PROMPT=0 git -C "$INSTALL_DIR" fetch --tags --force --prune origin
 elif [[ -e "$INSTALL_DIR" && -n "$(ls -A "$INSTALL_DIR" 2>/dev/null)" ]]; then
   die "$INSTALL_DIR exists, is not empty and is not a ManQI clone; choose another --dir"
 else
