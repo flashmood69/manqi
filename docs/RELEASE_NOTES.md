@@ -1,18 +1,21 @@
 # ManQI release notes
 
-## 1.0.0-rc.5 — 2026-12-23 (release candidate)
+## 1.0.0-rc.6 — 2026-12-23 (release candidate)
 
-The fifth release candidate of ManQI 1.0.0, tagged `v1.0.0-rc.5`, for user acceptance testing
+The sixth release candidate of ManQI 1.0.0, tagged `v1.0.0-rc.6`, for user acceptance testing
 with pilot users. It contains everything described under [1.0.0](#100--draft-not-released)
 below and in the earlier candidates. Use it on test and pilot servers; the final 1.0.0 follows
 the go/no-go decision (IMPLEMENTATION_PLAN M16), with any fixes found in testing.
 
-**New since rc.4**
-- **Fixed:** *Admin → System* shows the installed release. Up to rc.4 it showed 0.1.0 for every
-  release.
+**New since rc.5**
+- **Fixed:** the *Language* box fits the sidebar; it stuck out over the page.
+- **Fixed:** `manqi-upgrade` stopped with "would clobber existing tag" when a release tag had been
+  replaced on GitHub. The upgrade to rc.6 itself still starts with the earlier installer: if it
+  stops with this message, refresh the tags once
+  ([Upgrading with `manqi-upgrade`](OPERATIONS.md#upgrading-with-manqi-upgrade)).
 
-Nothing else changed, and the database stays as in rc.4. From rc.3 or earlier, the upgrade also
-brings what is new in [rc.4](#100-rc4--2026-12-23-release-candidate), above all Italian.
+The database stays as in rc.4. From rc.3 or earlier, the upgrade also brings what is new in
+[rc.4](#100-rc4--2026-12-23-release-candidate), above all Italian.
 
 **Installing the release candidate**
 
@@ -37,7 +40,7 @@ use the camera, the installed app, offline work or push). Leave out `--no-demo` 
 to get the demo accounts (their password is printed and saved in
 `/opt/manqi/demo-credentials.txt`). Elsewhere, check out the tag and follow
 [OPERATIONS.md](OPERATIONS.md): `git clone https://github.com/flashmood69/manqi.git`, then
-`git checkout v1.0.0-rc.5`.
+`git checkout v1.0.0-rc.6`.
 
 **Upgrading from an earlier candidate:** `sudo manqi-upgrade`. All data is kept, and the database
 is backed up first. Before the upgrade, let technicians open ManQI with a connection until
@@ -65,9 +68,21 @@ the steps of [Upgrading](OPERATIONS.md#upgrading). Data entered on the candidate
 
 Known limitations are listed [below](#known-limitations).
 
+## 1.0.0-rc.5 — 2026-12-23 (release candidate)
+
+The fifth release candidate, tagged `v1.0.0-rc.5`. Superseded by rc.6 above; upgrade with
+`sudo manqi-upgrade`.
+
+**New since rc.4**
+- **Fixed:** *Admin → System* shows the installed release. Up to rc.4 it showed 0.1.0 for every
+  release.
+
+Nothing else changed, and the database stays as in rc.4. From rc.3 or earlier, the upgrade also
+brings what is new in [rc.4](#100-rc4--2026-12-23-release-candidate), above all Italian.
+
 ## 1.0.0-rc.4 — 2026-12-23 (release candidate)
 
-The fourth release candidate, tagged `v1.0.0-rc.4`. Superseded by rc.5 above; upgrade with
+The fourth release candidate, tagged `v1.0.0-rc.4`. Superseded by rc.6 above; upgrade with
 `sudo manqi-upgrade`.
 
 **New since rc.3**
@@ -90,7 +105,7 @@ language of each user). No existing data is changed.
 
 ## 1.0.0-rc.3 — 2026-12-21 (release candidate)
 
-The third release candidate, tagged `v1.0.0-rc.3`. Superseded by rc.5 above; upgrade with
+The third release candidate, tagged `v1.0.0-rc.3`. Superseded by rc.6 above; upgrade with
 `sudo manqi-upgrade`.
 
 **New since rc.2**
@@ -112,7 +127,7 @@ The third release candidate, tagged `v1.0.0-rc.3`. Superseded by rc.5 above; upg
 
 ## 1.0.0-rc.2 — 2026-12-21 (release candidate)
 
-The second release candidate, tagged `v1.0.0-rc.2`. Superseded by rc.5 above; upgrade with
+The second release candidate, tagged `v1.0.0-rc.2`. Superseded by rc.6 above; upgrade with
 `sudo manqi-upgrade`.
 
 **New since rc.1**
@@ -127,7 +142,7 @@ The second release candidate, tagged `v1.0.0-rc.2`. Superseded by rc.5 above; up
 
 ## 1.0.0-rc.1 — 2026-12-21 (release candidate)
 
-The first release candidate, tagged `v1.0.0-rc.1`. Superseded by rc.5 above; upgrade with
+The first release candidate, tagged `v1.0.0-rc.1`. Superseded by rc.6 above; upgrade with
 `sudo manqi-upgrade`.
 
 **New since the 1.0.0 draft**
@@ -145,7 +160,7 @@ The first release candidate, tagged `v1.0.0-rc.1`. Superseded by rc.5 above; upg
 
 ## 1.0.0 — draft, not released
 
-> **Draft.** This release is not tagged yet. The release candidate `v1.0.0-rc.5` above is being
+> **Draft.** This release is not tagged yet. The release candidate `v1.0.0-rc.6` above is being
 > tested with pilot users; 1.0.0 follows the go/no-go decision (IMPLEMENTATION_PLAN M16). The
 > date, the tag and any fixes from testing are added then.
 

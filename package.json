@@ -1,6 +1,6 @@
 {
   "name": "manqi",
-  "version": "1.0.0-rc.5",
+  "version": "1.0.0-rc.6",
   "private": true,
   "description": "Self-hosted maintenance management system (CMMS)",
   "license": "MIT",
