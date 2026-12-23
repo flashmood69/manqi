@@ -1,28 +1,29 @@
 # ManQI release notes
 
-## 1.0.0-rc.3 — 2026-12-21 (release candidate)
+## 1.0.0-rc.4 — 2026-12-23 (release candidate)
 
-The third release candidate of ManQI 1.0.0, tagged `v1.0.0-rc.3`, for user acceptance testing
+The fourth release candidate of ManQI 1.0.0, tagged `v1.0.0-rc.4`, for user acceptance testing
 with pilot users. It contains everything described under [1.0.0](#100--draft-not-released)
 below and in the earlier candidates. Use it on test and pilot servers; the final 1.0.0 follows
 the go/no-go decision (IMPLEMENTATION_PLAN M16), with any fixes found in testing.
 
-**New since rc.2**
-- **`manqi-cert`: certificates from your own certificate authority** (DECISIONS B-113 point 7).
-  Getting or renewing the HTTPS certificate is three steps: `sudo manqi-cert request` on the
-  server (it makes the key, which never leaves the server, and prints the commands for the CA
-  with your user and server name filled in), one `certreq` on a Windows PC in the domain, and
-  `sudo manqi-cert install ~/manqi.p7b`. Before changing anything it checks that the certificate
-  belongs to the key, is for ManQI's address, is a server certificate, is valid for at most
-  825 days (iPhones refuse longer ones) and has a complete chain; then it restarts ManQI, checks
-  that ManQI serves the new certificate, and puts the old one back if not. It also takes a
-  `.pfx` exported on Windows. `sudo manqi-cert status` shows the expiry date
-  ([HTTPS with your own certificate authority](OPERATIONS.md#https-with-your-own-certificate-authority-manqi-cert)).
-- **The installer takes the certificate as the CA returns it:** `--tls-cert manqi.p7b` (or a
-  `.pfx`), with the same checks; `--tls-key` is only needed for a PEM certificate whose key was
-  made elsewhere.
-- **Fixed:** `manqi-upgrade --tls-cert` replaced the certificate files but did not restart ManQI
-  when nothing else had changed, so the old certificate stayed in use until the next restart.
+**New since rc.3**
+- **Italian** (DECISIONS B-114, PRD NFR-17): each user chooses *Language* under their name (on a
+  phone, under *More*): English, Italiano or the browser's language. Without a choice ManQI
+  follows the browser, so people with an Italian browser see Italian right after the upgrade.
+  The sign-in, setup and request portal pages have their own choice, kept on the device. Dates
+  and numbers follow the language, and the technician app also starts in it without a
+  connection.
+- **Still in English only:** PDFs, printed labels, push notifications, CSV import errors and some
+  error messages of the server. What people type (asset names, checklists, notes) is not
+  translated.
+- **The Italian text is a first draft.** It has not been reviewed yet by a person who knows the
+  maintenance terms; that review is part of this test.
+- **Fixed:** wide tables scroll inside the page instead of widening it, and can be scrolled with
+  the keyboard.
+
+The upgrade changes the database (migration `0025_user_locale`: one new, empty column for the
+language of each user). No existing data is changed.
 
 **Installing the release candidate**
 
@@ -47,19 +48,25 @@ use the camera, the installed app, offline work or push). Leave out `--no-demo` 
 to get the demo accounts (their password is printed and saved in
 `/opt/manqi/demo-credentials.txt`). Elsewhere, check out the tag and follow
 [OPERATIONS.md](OPERATIONS.md): `git clone https://github.com/flashmood69/manqi.git`, then
-`git checkout v1.0.0-rc.3`.
+`git checkout v1.0.0-rc.4`.
 
-**Upgrading from rc.1 or rc.2:** `sudo manqi-upgrade`. Run it without `--tls-cert`: the
-certificate in use stays. Use `manqi-cert` from then on, because an upgrade starts with the
-installer of the version already installed, and the earlier installers do not know the new
-certificate formats. From rc.1, add `--data-dir /data` in a second run if you want the data on a
-second disk.
+**Upgrading from an earlier candidate:** `sudo manqi-upgrade`. All data is kept, and the database
+is backed up first. Before the upgrade, let technicians open ManQI with a connection until
+nothing is waiting on their *Sync* page; afterwards open it once on each phone, so the installed
+app updates itself. If the server was set to a fixed version or a branch with `--ref`, add
+`--ref latest`.
+
+From rc.1 or rc.2, run it without `--tls-cert`: the certificate in use stays. Use `manqi-cert`
+from then on, because an upgrade starts with the installer of the version already installed, and
+those installers do not know the new certificate formats. From rc.1, add `--data-dir /data` in a
+second run if you want the data on a second disk.
 
 **Moving to 1.0.0** when it is released: `sudo manqi-upgrade` on a server installed with the
 script (the newest release then wins over the candidate), otherwise `git checkout v1.0.0` and
 the steps of [Upgrading](OPERATIONS.md#upgrading). Data entered on the candidate is kept.
 
 **Please check during testing**, and report what you find as a GitHub issue:
+- the Italian text: wrong or unusual maintenance terms, and texts that are cut off;
 - getting and renewing the certificate with `manqi-cert` against your own CA;
 - the technician app in the field: offline work, sync, camera, push and installing the app,
   on the phones you use (HTTPS needed);
@@ -69,9 +76,31 @@ the steps of [Upgrading](OPERATIONS.md#upgrading). Data entered on the candidate
 
 Known limitations are listed [below](#known-limitations).
 
+## 1.0.0-rc.3 — 2026-12-21 (release candidate)
+
+The third release candidate, tagged `v1.0.0-rc.3`. Superseded by rc.4 above; upgrade with
+`sudo manqi-upgrade`.
+
+**New since rc.2**
+- **`manqi-cert`: certificates from your own certificate authority** (DECISIONS B-113 point 7).
+  Getting or renewing the HTTPS certificate is three steps: `sudo manqi-cert request` on the
+  server (it makes the key, which never leaves the server, and prints the commands for the CA
+  with your user and server name filled in), one `certreq` on a Windows PC in the domain, and
+  `sudo manqi-cert install ~/manqi.p7b`. Before changing anything it checks that the certificate
+  belongs to the key, is for ManQI's address, is a server certificate, is valid for at most
+  825 days (iPhones refuse longer ones) and has a complete chain; then it restarts ManQI, checks
+  that ManQI serves the new certificate, and puts the old one back if not. It also takes a
+  `.pfx` exported on Windows. `sudo manqi-cert status` shows the expiry date
+  ([HTTPS with your own certificate authority](OPERATIONS.md#https-with-your-own-certificate-authority-manqi-cert)).
+- **The installer takes the certificate as the CA returns it:** `--tls-cert manqi.p7b` (or a
+  `.pfx`), with the same checks; `--tls-key` is only needed for a PEM certificate whose key was
+  made elsewhere.
+- **Fixed:** `manqi-upgrade --tls-cert` replaced the certificate files but did not restart ManQI
+  when nothing else had changed, so the old certificate stayed in use until the next restart.
+
 ## 1.0.0-rc.2 — 2026-12-21 (release candidate)
 
-The second release candidate, tagged `v1.0.0-rc.2`. Superseded by rc.3 above; upgrade with
+The second release candidate, tagged `v1.0.0-rc.2`. Superseded by rc.4 above; upgrade with
 `sudo manqi-upgrade`.
 
 **New since rc.1**
@@ -86,7 +115,7 @@ The second release candidate, tagged `v1.0.0-rc.2`. Superseded by rc.3 above; up
 
 ## 1.0.0-rc.1 — 2026-12-21 (release candidate)
 
-The first release candidate, tagged `v1.0.0-rc.1`. Superseded by rc.3 above; upgrade with
+The first release candidate, tagged `v1.0.0-rc.1`. Superseded by rc.4 above; upgrade with
 `sudo manqi-upgrade`.
 
 **New since the 1.0.0 draft**
@@ -104,7 +133,7 @@ The first release candidate, tagged `v1.0.0-rc.1`. Superseded by rc.3 above; upg
 
 ## 1.0.0 — draft, not released
 
-> **Draft.** This release is not tagged yet. The release candidate `v1.0.0-rc.3` above is being
+> **Draft.** This release is not tagged yet. The release candidate `v1.0.0-rc.4` above is being
 > tested with pilot users; 1.0.0 follows the go/no-go decision (IMPLEMENTATION_PLAN M16). The
 > date, the tag and any fixes from testing are added then.
 
