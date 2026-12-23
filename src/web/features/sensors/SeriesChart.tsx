@@ -49,7 +49,11 @@ export default function SeriesChart({
     (_, i) => start + Math.round(((end - start) * i) / (TICKS - 1)),
   );
   const tick = new Intl.DateTimeFormat(currentLocale(), { ...TICK_FORMAT[range], timeZone });
-  const full = new Intl.DateTimeFormat(currentLocale(), { dateStyle: 'medium', timeStyle: 'short', timeZone });
+  const full = new Intl.DateTimeFormat(currentLocale(), {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone,
+  });
   const data = points.map((p) => ({
     t: new Date(p.at).getTime(),
     avg: p.avg,

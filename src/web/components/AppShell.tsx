@@ -168,7 +168,10 @@ export function AppShell() {
         </div>
       </header>
 
-      <main id="main" className="min-w-0 flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+      <main
+        id="main"
+        className="min-w-0 flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0"
+      >
         <Outlet />
       </main>
 
