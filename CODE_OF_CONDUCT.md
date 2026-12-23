@@ -14,7 +14,8 @@ at the link above is what counts.
 Report conduct that breaks this code with GitHub's own tool: open the **…** menu of the issue
 or comment and choose **Report content**. The report goes to GitHub, not to the maintainers.
 
-The maintainers decide on the consequences following the Covenant's enforcement guidelines:
+For conduct they see in ManQI's spaces, the maintainers decide on the consequences following
+the Covenant's enforcement guidelines:
 correction, warning, temporary ban or permanent ban.
 
 For security problems, follow [SECURITY.md](SECURITY.md) instead.

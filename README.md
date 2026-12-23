@@ -90,8 +90,7 @@ Without a `.env` file, Compose uses development defaults. For anything beyond a 
 
 ## Development
 
-Contributions are paused until release 1 has been tested in practice; bug reports as issues
-are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)). The steps below set up a development copy.
+Contributions are suspended; bug reports as issues are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)). The steps below set up a development copy.
 
 ### Requirements
 
@@ -151,8 +150,7 @@ On Windows, Playwright's WebKit build needs a system library that is usually mis
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to propose a change, the rules every change follows,
   and the sign-off every commit needs (Developer Certificate of Origin). **Contributions are
-  paused** until release 1 has been tested in practice: pull requests are limited to the
-  maintainer for now, bug reports as issues are welcome.
+  suspended**: pull requests are limited to the maintainer, bug reports as issues are welcome.
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): the Contributor Covenant 2.1.
 - [SECURITY.md](SECURITY.md): report vulnerabilities privately, never in public issues.
 - Support is best effort through GitHub Issues, with no guaranteed response times.

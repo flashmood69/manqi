@@ -262,7 +262,7 @@ zoom, and the Windows Server service install on a clean machine.
 
 ### License
 
-ManQI is released under the [MIT License](../LICENSE). Contributions are paused until
-release 1 has been tested in practice; bug reports as issues are welcome
+ManQI is released under the [MIT License](../LICENSE). Contributions are
+suspended; bug reports as issues are welcome
 ([CONTRIBUTING.md](../CONTRIBUTING.md)). Report security problems privately as
 [SECURITY.md](../SECURITY.md) describes.

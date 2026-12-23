@@ -1,8 +1,9 @@
 # Contributing to ManQI
 
-> **Contributions are paused** until release 1 has been tested in practice. Pull requests are
-> limited to the maintainer for now. Bug reports as GitHub issues are welcome. This page
-> describes how contributing will work once it reopens.
+> **Contributions are suspended**, with no date for reopening. ManQI is maintained by one
+> person, who cannot review outside changes. Pull requests are limited to the maintainer. Bug
+> reports as GitHub issues are welcome, and the MIT License lets you change your own copy. The
+> rules below apply to the maintainer's changes, and to everyone's if contributions ever reopen.
 
 Thank you for helping. ManQI is a spare-time open-source project, kept small on purpose so
 that one person can maintain it. That shapes what gets accepted, so please read this page
@@ -12,10 +13,10 @@ before you start on a change.
 
 | You want to… | Go to |
 |---|---|
-| Ask a question or discuss an idea | A GitHub issue (Discussions open once contributions reopen) |
+| Ask a question or discuss an idea | A GitHub issue |
 | Report a bug | A GitHub issue: what you did, what you expected, what happened, the ManQI version, and how it runs (Docker or native, browser, phone) |
 | Report a security problem | **Not an issue.** Follow [SECURITY.md](SECURITY.md) |
-| Change code or docs | A pull request, as described below, once contributions reopen. Until then, describe the change in an issue |
+| Change code or docs | Not possible while contributions are suspended. Describe the change in an issue |
 
 Support is best effort: there are no guaranteed response times (DECISIONS B-17).
 

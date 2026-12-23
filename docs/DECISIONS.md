@@ -186,7 +186,7 @@ Obligations this creates for ManQI releases:
 
 **Project status and ownership.** ManQI is an independent spare-time project. Copyright stays with its contributors ("The ManQI contributors"). Any organization, including the author's employer, uses it under the same MIT license as everyone else; no separate transfer or agreement is needed. Organization-specific setup lives in each installation's configuration and data, never in this repository. The repository must never contain an organization's real data (asset lists, names, plant layouts, screenshots of real installations).
 
-**Contribution policy.**
+**Contribution policy.** Outside contributions are suspended (B-112 point 3); this applies if they reopen.
 
 - **Inbound = outbound.** Every contribution is accepted under the MIT License, the same license the project is distributed under. There is no separate contributor license agreement (CLA).
 - **Developer Certificate of Origin (DCO 1.1, <https://developercertificate.org>).** Every commit carries a `Signed-off-by: Name <email>` line (`git commit -s`). By adding it, the contributor certifies they have the right to submit the code under the project license. This matters for contributors whose employers may have rights to their work: the sign-off confirms they checked. Use a name you are known by and an email you control (GitHub's `noreply` address is fine).
@@ -206,7 +206,7 @@ Obligations this creates for ManQI releases:
 |---|---|
 | `README.md` | What ManQI is, screenshot, quick start (Docker Compose), links to docs, license badge |
 | `CONTRIBUTING.md` | Dev setup (links to `docs/dev/`), workflow, DCO sign-off, PR checklist mirroring the CLAUDE.md Definition of Done |
-| `CODE_OF_CONDUCT.md` | Contributor Covenant 2.1, with a contact address for reports |
+| `CODE_OF_CONDUCT.md` | Contributor Covenant 2.1, and how to report conduct |
 | `SECURITY.md` | Supported versions and private vulnerability reporting, as above |
 
 Repository settings when going public: enable private vulnerability reporting, Discussions, branch protection on `main` (CI green + review required), and a DCO check on pull requests.
@@ -1446,7 +1446,7 @@ Implements the community files of B-17 (M16 task).
 **Decided:**
 1. **Conduct contact:** GitHub's *Report content* tool; the project publishes no email address. Commits use the maintainer's GitHub `noreply` address.
 2. **Branch protection with one maintainer:** B-17 asks for "CI green + review required" on `main`, but GitHub does not let an author approve their own pull request. Until there is a second maintainer the maintainer keeps committing directly to `main`, so `main` is protected against force-pushes and deletion only; CI green and a review are required once pull requests from others are accepted (option (a) of the earlier choice, applied when contributions reopen).
-3. **Public early, contributions paused.** The repository goes public before release 1 is tested in practice, so a server installs and upgrades without credentials (B-113). Until the maintainer reopens contributions: CONTRIBUTING, README and the release notes say so; pull requests are limited to collaborators (*Settings → General → Pull requests: Collaborators only*); issues stay open for bug reports and questions; Discussions stay off (an amendment of B-17's support channel until then). Settings at the switch: private vulnerability reporting on (SECURITY.md relies on it), secret scanning and push protection on, Actions approval required for all external contributors, `main` protected as in point 2. Before the switch, the whole history is scanned for secrets with gitleaks.
+3. **Public early, contributions suspended** (amended 2026-12-23: suspended with no date for reopening, instead of paused until release 1 is tested in practice; one maintainer cannot review outside changes). The repository goes public before release 1 is tested in practice, so a server installs and upgrades without credentials (B-113). Unless the maintainer reopens contributions: CONTRIBUTING, README and the release notes say so; pull requests are limited to collaborators (*Settings → General → Pull requests: Collaborators only*); issues stay open for bug reports and questions; Discussions stay off (an amendment of B-17's support channel until then). Settings at the switch: private vulnerability reporting on (SECURITY.md relies on it), secret scanning and push protection on, Actions approval required for all external contributors, `main` protected as in point 2. Before the switch, the whole history is scanned for secrets with gitleaks.
 
 ### B-113 Demo users and activity, one-script install on Ubuntu — Accepted (2026-12-21, requested by the developer for the first test server)
 
